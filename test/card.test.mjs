@@ -4287,3 +4287,32 @@ test("animations pause while the card is out of view", async () => {
   assert.equal(states.away.play, "paused", "the dots keep running off screen");
   assert.equal(states.back, "running", "the dots stay paused after the card is back");
 });
+
+test("a push that changes only numbers measures no text and writes little", async () => {
+  await page.goto(`${previewUrl}?layout=full`);
+  const cost = await page.evaluate(() => {
+    const card = document.getElementById("card-full");
+    const root = card.shadowRoot;
+    const textProto = SVGTextContentElement.prototype;
+    const originalLength = textProto.getComputedTextLength;
+    let reads = 0;
+    textProto.getComputedTextLength = function (...args) {
+      reads += 1;
+      return originalLength.apply(this, args);
+    };
+    const originalSet = Element.prototype.setAttribute;
+    let writes = 0;
+    Element.prototype.setAttribute = function (...args) {
+      if (this.getRootNode() === root) writes += 1;
+      return originalSet.apply(this, args);
+    };
+    const hass = window.makeHass("en");
+    hass.states["sensor.hp_power"] = { ...window.demoStates["sensor.hp_power"], state: "2345" };
+    card.hass = hass;
+    textProto.getComputedTextLength = originalLength;
+    Element.prototype.setAttribute = originalSet;
+    return { reads, writes };
+  });
+  assert.equal(cost.reads, 0, "text was measured for a change of numbers");
+  assert.ok(cost.writes < 20, `${cost.writes} attribute writes for one number`);
+});

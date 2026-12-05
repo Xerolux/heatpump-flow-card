@@ -1377,17 +1377,52 @@ function textWidth(node) {
  * Shortens a label to the room its neighbour leaves it. Unlike fitText this
  * runs on every update, because the room depends on a value that changes - and
  * on the language: "Zusatzheizung" needs half again the width of "Aux heat".
+ * The same text in the same room is already fitted: no write, no measurement.
  */
+const fitted = new WeakMap();
+
 function shrinkToFit(node, text, maxWidth) {
-  node.textContent = text;
-  if (!(maxWidth > 0)) return;
+  const done = fitted.get(node);
+  if (done && done.text === text && done.maxWidth === maxWidth) return;
+  setText(node, text);
+  if (!(maxWidth > 0)) {
+    fitted.set(node, { text, maxWidth });
+    return;
+  }
   const width = textWidth(node);
-  if (!width || width <= maxWidth) return;
+  // 0 means the node is not laid out yet: the next pass measures again.
+  if (!width) {
+    fitted.delete(node);
+    return;
+  }
+  fitted.set(node, { text, maxWidth });
+  if (width <= maxWidth) return;
   let content = text;
   while (content.length > 1 && textWidth(node) > maxWidth) {
     content = content.slice(0, -1);
     node.textContent = `${content.trimEnd()}…`;
   }
+}
+
+/*
+ * Writes that repeat what is already there are skipped: a push that moves one
+ * number must not touch the other hundred nodes of the drawing.
+ */
+function setAttr(node, name, value) {
+  const text = String(value);
+  if (node.getAttribute(name) !== text) node.setAttribute(name, text);
+}
+
+function setText(node, text) {
+  if (node.textContent !== text) node.textContent = text;
+}
+
+function setStyle(node, property, value) {
+  if (node.style[property] !== value) node.style[property] = value;
+}
+
+function setClass(node, name, on) {
+  if (node.classList.contains(name) !== on) node.classList.toggle(name, on);
 }
 
 function fitText(scene, node, text, maxWidth) {
@@ -1465,21 +1500,23 @@ function createSparkline(scene, block, x, y, field, options) {
         spanV === 0 ? (top + bottom) / 2 : top + 1 + (1 - (point.v - min) / spanV) * (bottom - top - 2);
       const coords = points.map((point) => `${px(point).toFixed(1)} ${py(point).toFixed(1)}`);
       const lastX = left + 1 + inner;
-      line.setAttribute("d", `M ${coords.join(" L ")}`);
-      area.setAttribute(
+      setAttr(line, "d", `M ${coords.join(" L ")}`);
+      setAttr(
+        area,
         "d",
         `M ${left + 1} ${bottom} L ${coords.join(" L ")} L ${lastX} ${bottom} Z`
       );
       const live = entry.store.live;
       if (live !== null && live !== undefined && Number.isFinite(live)) {
-        tip.setAttribute("cx", lastX.toFixed(1));
-        tip.setAttribute(
+        setAttr(tip, "cx", lastX.toFixed(1));
+        setAttr(
+          tip,
           "cy",
           (spanV === 0 ? (top + bottom) / 2 : top + 1 + (1 - (live - min) / spanV) * (bottom - top - 2)).toFixed(1)
         );
-        tip.style.display = "";
+        setStyle(tip, "display", "");
       } else {
-        tip.style.display = "none";
+        setStyle(tip, "display", "none");
       }
       // The wording a hover or a screen reader gets: window, average, range.
       const texts = textsFor(hass);
@@ -1496,7 +1533,10 @@ function createSparkline(scene, block, x, y, field, options) {
         return unit ? `${text} ${unit}` : text;
       };
       const avg = sum / points.length;
-      title.textContent = `${texts.spark_last} ${entry.hours} h · ⌀ ${fmt(avg)} · ↓ ${fmt(min)} · ↑ ${fmt(max)}`;
+      setText(
+        title,
+        `${texts.spark_last} ${entry.hours} h · ⌀ ${fmt(avg)} · ↓ ${fmt(min)} · ↑ ${fmt(max)}`
+      );
     },
   };
   entry.update(scene.hass());
@@ -1527,6 +1567,9 @@ function drawReadout(scene, group, x, y, label, field, options) {
   });
   block.appendChild(affordance);
   group.appendChild(block);
+
+  // what the underline was fitted to
+  const underline = { text: null, width: 0 };
 
   // The day's curve, when the field's long form asks for it.
   if (sparkAvailable(field)) {
@@ -1562,29 +1605,37 @@ function drawReadout(scene, group, x, y, label, field, options) {
       text = displayValue(hass, field);
       unset = !field || !field.entity || isMissing(stateOf(hass, field));
     }
-    value.textContent = text;
-    block.classList.toggle("hpfc-unset", unset);
+    setText(value, text);
+    setClass(block, "hpfc-unset", unset);
     if (opts.colorize) {
-      const num = tempCelsius(hass, field);
       const colored =
         scene.config.temperature_colors !== false && isTemperatureUnit(unitOf(hass, field));
-      value.style.fill = (colored ? tempTextColor(num) : null) || "";
+      setStyle(value, "fill", (colored ? tempTextColor(tempCelsius(hass, field)) : null) || "");
     }
     const operable =
       scene.config.controls !== false && field && field.entity && isControllable(hass, field.entity);
-    let width = 0;
-    if (operable) {
-      try {
-        width = value.getComputedTextLength();
-      } catch (err) {
-        width = String(value.textContent).length * 6.6;
+    // The underline follows the value: it is measured when the value or the
+    // operability changed, not on every pass.
+    const key = operable ? text : null;
+    if (underline.text !== key) {
+      underline.text = key;
+      underline.width = 0;
+      if (operable) {
+        try {
+          underline.width = value.getComputedTextLength();
+        } catch (err) {
+          underline.width = String(value.textContent).length * 6.6;
+        }
+        // 0 means the value is not laid out yet: the next pass measures again.
+        if (!(underline.width > 0)) underline.text = null;
       }
     }
-    affordance.style.display = operable && width > 0 ? "" : "none";
-    if (operable && width > 0) {
-      const start = anchor === "middle" ? valueX - width / 2 : anchor === "end" ? valueX - width : valueX;
-      affordance.setAttribute("x1", String(start));
-      affordance.setAttribute("x2", String(start + width));
+    const shown = operable && underline.width > 0;
+    setStyle(affordance, "display", shown ? "" : "none");
+    if (shown) {
+      const start = anchor === "middle" ? valueX - underline.width / 2 : anchor === "end" ? valueX - underline.width : valueX;
+      setAttr(affordance, "x1", start);
+      setAttr(affordance, "x2", start + underline.width);
     }
   });
   return block;
@@ -1626,21 +1677,20 @@ function drawBadge(scene, x, y, field, options) {
   scene.add(() => {
     const hass = scene.hass();
     const value = displayValue(hass, field);
-    text.textContent = value;
+    setText(text, value);
     const width = Math.max(46, value.length * 6.6 + 16);
     const cx = center(width);
     for (const plate of [under, rect]) {
-      plate.setAttribute("x", String(cx - width / 2));
-      plate.setAttribute("width", String(width));
+      setAttr(plate, "x", cx - width / 2);
+      setAttr(plate, "width", width);
     }
-    text.setAttribute("x", String(cx));
-    const num = tempCelsius(hass, field);
+    setAttr(text, "x", cx);
     const colored =
       scene.config.temperature_colors !== false && isTemperatureUnit(unitOf(hass, field));
-    const color = colored ? tempColor(num) : null;
-    rect.style.fill = color || "";
-    group.classList.toggle("hpfc-badge-plain", !color);
-    group.classList.toggle("hpfc-unset", !field || !field.entity || isMissing(stateOf(hass, field)));
+    const color = colored ? tempColor(tempCelsius(hass, field)) : null;
+    setStyle(rect, "fill", color || "");
+    setClass(group, "hpfc-badge-plain", !color);
+    setClass(group, "hpfc-unset", !field || !field.entity || isMissing(stateOf(hass, field)));
   });
   return group;
 }
@@ -1719,8 +1769,8 @@ function drawPipe(scene, options) {
     const cTo = colored ? tempColor(tempCelsius(hass, options.to)) : null;
     const start = cFrom || fallback;
     const end = cTo || start;
-    stopA.setAttribute("stop-color", start);
-    stopB.setAttribute("stop-color", end);
+    setAttr(stopA, "stop-color", start);
+    setAttr(stopB, "stop-color", end);
 
     const running =
       options.active === undefined
@@ -1731,7 +1781,7 @@ function drawPipe(scene, options) {
     if (reverseFn) dots.classList.toggle("hpfc-dots-reverse", Boolean(reverseFn(hass)));
     group.classList.toggle("hpfc-idle", !running && scene.config.dim_inactive !== false);
     group.classList.toggle("hpfc-stopped", !running);
-    dots.style.display = running && scene.config.animation !== false ? "" : "none";
+    setStyle(dots, "display", running && scene.config.animation !== false ? "" : "none");
   });
 
   return group;
@@ -2251,7 +2301,7 @@ function drawPump(scene, group, cx, cy, field, options) {
           ? opts.running(hass)
           : Boolean(opts.fallbackRunning);
     wrap.classList.toggle("hpfc-running", running);
-    spin.inner.style.animationDuration = `${opts.duration || 1.4}s`;
+    setStyle(spin.inner, "animationDuration", `${opts.duration || 1.4}s`);
   });
   return wrap;
 }
@@ -2262,7 +2312,7 @@ function drawStatusDot(scene, group, cx, cy, resolver) {
   group.appendChild(dot);
   scene.add(() => {
     const state = resolver(scene.hass());
-    dot.setAttribute("class", `hpfc-status hpfc-status-${state}`);
+    setAttr(dot, "class", `hpfc-status hpfc-status-${state}`);
   });
   return dot;
 }
@@ -2327,9 +2377,9 @@ function drawChip(scene, group, box, field, options) {
     if (info.mode) classes.push(`hpfc-mode-${info.mode}`);
     if (info.active) classes.push("hpfc-chip-active");
     if (operable) classes.push("hpfc-chip-operable");
-    chip.setAttribute("class", classes.join(" "));
-    chevron.style.display = menu ? "" : "none";
-    text.setAttribute("x", String(box.x + box.w / 2 - (menu ? 7 : 0)));
+    setAttr(chip, "class", classes.join(" "));
+    setStyle(chevron, "display", menu ? "" : "none");
+    setAttr(text, "x", box.x + box.w / 2 - (menu ? 7 : 0));
   });
   return chip;
 }
@@ -2564,7 +2614,7 @@ function drawStatusStrip(scene, box, cfg, options) {
         label = `${item.label}: ${value}`;
       }
       if (!show) {
-        chip.style.display = "none";
+        setStyle(chip, "display", "none");
         continue;
       }
       let width = statusChipWidth(label);
@@ -2579,19 +2629,19 @@ function drawStatusStrip(scene, box, cfg, options) {
         // On the last line a chip gives way: shortened, or left out.
         const maxChars = Math.floor((remaining - 32) / 6.2);
         if (maxChars < 4 || x + 46 > right) {
-          chip.style.display = "none";
+          setStyle(chip, "display", "none");
           continue;
         }
         label = `${label.slice(0, maxChars)}…`;
         width = statusChipWidth(label);
       }
-      chip.style.display = "";
-      text.textContent = label;
-      text.setAttribute("x", String(x + 11));
-      text.setAttribute("y", String(y + box.h / 2 + 4));
-      rect.setAttribute("x", String(x));
-      rect.setAttribute("y", String(y));
-      rect.setAttribute("width", String(width));
+      setStyle(chip, "display", "");
+      setText(text, label);
+      setAttr(text, "x", x + 11);
+      setAttr(text, "y", y + box.h / 2 + 4);
+      setAttr(rect, "x", x);
+      setAttr(rect, "y", y);
+      setAttr(rect, "width", width);
       x += width + 8;
     }
   });
@@ -2865,7 +2915,7 @@ function drawRefCircuit(scene, parent, box, cfg, running) {
     loop.classList.toggle("hpfc-idle", !on && scene.config.dim_inactive !== false);
     loop.classList.toggle("hpfc-stopped", !on);
     for (const dotPath of dotLayer) {
-      dotPath.style.display = on && scene.config.animation !== false ? "" : "none";
+      setStyle(dotPath, "display", on && scene.config.animation !== false ? "" : "none");
     }
     REF_CIRCUIT_POINTS.forEach((point, index) => {
       const field = cfg[point.field];
@@ -3065,9 +3115,10 @@ function drawHeatPump(scene, box, cfg) {
       const power = numberValue(hass, cfg.aux_heat_power);
       const running = cfg.aux_heat ? isActive(hass, cfg.aux_heat) : power !== null && power > 0;
       aux.classList.toggle("hpfc-on", running);
-      auxValue.textContent = cfg.aux_heat_power
-        ? displayValue(hass, cfg.aux_heat_power, "")
-        : displayValue(hass, cfg.aux_heat, "");
+      setText(
+        auxValue,
+        cfg.aux_heat_power ? displayValue(hass, cfg.aux_heat_power, "") : displayValue(hass, cfg.aux_heat, "")
+      );
     });
   }
 
@@ -3103,7 +3154,7 @@ function drawHeatPump(scene, box, cfg) {
     group.classList.toggle("hpfc-defrost", fan !== null && heatPumpMode(hass, cfg) === "defrost");
     const load = numberValue(hass, cfg.compressor);
     const duration = load !== null ? clamp(3.2 - (load / 100) * 2.4, 0.6, 3.2) : 1.5;
-    if (fan) fan.inner.style.animationDuration = `${duration}s`;
+    if (fan) setStyle(fan.inner, "animationDuration", `${duration}s`);
   });
 
   return {
@@ -3234,7 +3285,7 @@ function drawTank(scene, box, cfg, options) {
     }
     scene.add(() => {
       const value = displayValue(scene.hass(), opts.subtitle.field, "");
-      subtitle.textContent = value ? `${opts.subtitle.label} ${value}` : "";
+      setText(subtitle, value ? `${opts.subtitle.label} ${value}` : "");
     });
   }
   group.appendChild(
@@ -3358,7 +3409,7 @@ function drawTank(scene, box, cfg, options) {
       const parts = [];
       if (opts.heaterPower) parts.push(displayValue(hass, opts.heaterPower, ""));
       if (opts.heaterTemp) parts.push(displayValue(hass, opts.heaterTemp, ""));
-      heaterValue.textContent = parts.filter(Boolean).join(" · ");
+      setText(heaterValue, parts.filter(Boolean).join(" · "));
 
       if (heaterName) {
         const name =
@@ -3376,7 +3427,7 @@ function drawTank(scene, box, cfg, options) {
             mode = displayValue(hass, opts.heaterMode, "");
           }
         }
-        heaterName.textContent = mode ? `${name} · ${mode}` : name;
+        setText(heaterName, mode ? `${name} · ${mode}` : name);
       }
     });
   }
@@ -3403,7 +3454,7 @@ function drawTank(scene, box, cfg, options) {
     }
     scene.add(() => {
       const hass = scene.hass();
-      text.textContent = displayValue(hass, layer.field);
+      setText(text, displayValue(hass, layer.field));
       pill.classList.toggle("hpfc-unset", !layer.field || isMissing(stateOf(hass, layer.field)));
     });
   });
@@ -3430,14 +3481,15 @@ function drawTank(scene, box, cfg, options) {
     const middle = values.length === 3 && values[1] !== null ? values[1] : null;
     const fallbackTop = colored ? tempColor(top) : null;
     const fallbackBottom = colored ? tempColor(bottom) : null;
-    stops[0].setAttribute("stop-color", fallbackTop || "var(--hpfc-tank-warm)");
-    stops[1].setAttribute(
+    setAttr(stops[0], "stop-color", fallbackTop || "var(--hpfc-tank-warm)");
+    setAttr(
+      stops[1],
       "stop-color",
       (colored ? tempColor(middle) : null) ||
         mixFallback(fallbackTop, fallbackBottom) ||
         "var(--hpfc-tank-mid)"
     );
-    stops[2].setAttribute("stop-color", fallbackBottom || "var(--hpfc-tank-cold)");
+    setAttr(stops[2], "stop-color", fallbackBottom || "var(--hpfc-tank-cold)");
   });
 
   return { group, tank };
@@ -3806,14 +3858,17 @@ function watchElectricNode(scene, group, node, parts) {
     }
     if (parts.socText) {
       const soc = node.soc && node.soc.entity ? displayValue(hass, node.soc, "") : "";
-      parts.socText.textContent = soc && soc !== "–" ? soc : "";
+      setText(parts.socText, soc && soc !== "–" ? soc : "");
     }
     if (parts.fullLabel) electricLabel(parts.label, title, parts.titleWidth);
     else shrinkToFit(parts.label, title, parts.titleWidth);
     const watts = electricNodePower(hass, node);
-    parts.value.textContent = parts.autoPower
-      ? watts === null ? "–" : formatWatts(hass, { unit: Math.abs(watts) >= 1000 ? "kW" : "W", decimals: Math.abs(watts) >= 1000 ? 1 : 0 }, watts)
-      : electricNodeValue(hass, node);
+    setText(
+      parts.value,
+      parts.autoPower
+        ? watts === null ? "–" : formatWatts(hass, { unit: Math.abs(watts) >= 1000 ? "kW" : "W", decimals: Math.abs(watts) >= 1000 ? 1 : 0 }, watts)
+        : electricNodeValue(hass, node)
+    );
     const direction = node.direction(hass);
     group.classList.toggle("hpfc-running", direction !== null);
     group.classList.toggle("hpfc-feeding", direction === "in");
@@ -3822,14 +3877,17 @@ function watchElectricNode(scene, group, node, parts) {
       const soc = node.soc ? numberValue(hass, node.soc) : null;
       const level = soc === null ? 100 : Math.max(0, Math.min(100, soc));
       const filled = Math.max(1, (12 * level) / 100);
-      fill.setAttribute("height", filled);
-      fill.setAttribute("y", parts.glyphY + 6 - filled);
+      setAttr(fill, "height", filled);
+      setAttr(fill, "y", parts.glyphY + 6 - filled);
     }
   });
 }
 
 /** Keep full names in two lines rather than removing their distinguishing end. */
 function electricLabel(label, title, width) {
+  // The same name in the same room keeps its lines: no rebuilding, no measuring.
+  const done = fitted.get(label);
+  if (done && done.text === title && done.maxWidth === width) return;
   const words = String(title).split(/\s+/);
   let split = 0;
   let score = Infinity;
@@ -3841,15 +3899,20 @@ function electricLabel(label, title, width) {
     ? [words.slice(0, split).join(" "), words.slice(split).join(" ")]
     : [title];
   label.replaceChildren();
+  let laidOut = true;
   lines.forEach((line, index) => {
     const span = svgEl("tspan", { x: label.getAttribute("x"), dy: index ? 13 : 0 });
     span.textContent = line;
     label.appendChild(span);
-    if (textWidth(span) > width) {
+    const measured = textWidth(span);
+    // 0 means the node is not laid out yet: the next pass fits it.
+    if (!measured) laidOut = false;
+    else if (measured > width) {
       span.setAttribute("textLength", width);
       span.setAttribute("lengthAdjust", "spacingAndGlyphs");
     }
   });
+  if (laidOut) fitted.set(label, { text: title, maxWidth: width });
 }
 
 const ELECTRIC_COLORS = { pv: "#f59e0b", grid: "#818cf8", battery: "#22c55e", house: "#94a3b8" };
@@ -3965,9 +4028,15 @@ function drawElectricsHub(scene, box, nodes) {
       const title = svgEl("title");
       group.appendChild(title);
       scene.add(() => {
-        const watts = flow(scene.hass());
-        group.dataset.watts = String(watts);
-        title.textContent = `${source.name || textsFor(scene.hass())[source.text] || source.key} → ${sink.name || textsFor(scene.hass())[sink.text] || sink.key}: ${formatWatts(scene.hass(), { unit: watts >= 1000 ? "kW" : "W", decimals: watts >= 1000 ? 1 : 0 }, watts)}`;
+        const hass = scene.hass();
+        const watts = flow(hass);
+        const key = String(watts);
+        if (group.dataset.watts !== key) group.dataset.watts = key;
+        const name = (part) => part.name || textsFor(hass)[part.text] || part.key;
+        setText(
+          title,
+          `${name(source)} → ${name(sink)}: ${formatWatts(hass, { unit: watts >= 1000 ? "kW" : "W", decimals: watts >= 1000 ? 1 : 0 }, watts)}`
+        );
       });
       watchElectricSpeed(scene, group, flow);
     }
@@ -4242,7 +4311,7 @@ function drawSolar(scene, box, cfg) {
     group.classList.toggle("hpfc-running", running(hass));
     const colored = scene.config.temperature_colors !== false;
     const color = colored ? tempColor(tempCelsius(hass, cfg.collector_temp)) : null;
-    body.style.fill = color || "";
+    setStyle(body, "fill", color || "");
   });
 
   return { group, running };
@@ -4398,9 +4467,9 @@ function drawEmitter(scene, group, area, type, options) {
     const colored = scene.config.temperature_colors !== false;
     const color = (colored ? tempColor(tempCelsius(hass, opts.temp)) : null) || COLOR_FLOW;
     for (const part of parts) {
-      if (part.kind === "fill") part.node.style.fill = color;
-      if (part.kind === "stroke" || part.kind === "dots") part.node.style.stroke = color;
-      if (part.kind === "dots") part.node.style.display = running && scene.config.animation !== false ? "" : "none";
+      if (part.kind === "fill") setStyle(part.node, "fill", color);
+      if (part.kind === "stroke" || part.kind === "dots") setStyle(part.node, "stroke", color);
+      if (part.kind === "dots") setStyle(part.node, "display", running && scene.config.animation !== false ? "" : "none");
     }
     wrap.style.setProperty("--hpfc-emitter-color", color);
   });
@@ -4540,7 +4609,7 @@ function drawCircuit(scene, box, cfg) {
   group.appendChild(svgText(cursor, baseY + 22, texts.pump, { "text-anchor": "middle", class: "hpfc-component-label" }));
   const pumpText = svgText(cursor, baseY + 35, "", { "text-anchor": "middle", class: "hpfc-component-state" });
   group.appendChild(pumpText);
-  scene.add(() => { pumpText.textContent = pumpLabel(scene.hass(), cfg.pump); });
+  scene.add(() => { setText(pumpText, pumpLabel(scene.hass(), cfg.pump)); });
   cursor += 54;
 
   if (cfg.valve) {
@@ -4563,7 +4632,7 @@ function drawCircuit(scene, box, cfg) {
     scene.add(() => {
       const hass = scene.hass();
       const state = mixerState(hass, cfg.valve);
-      valveText.textContent = state.text;
+      setText(valveText, state.text);
       valve.classList.toggle("hpfc-running", state.moving);
     });
     cursor += 30;
