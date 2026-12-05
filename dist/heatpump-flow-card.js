@@ -5682,7 +5682,12 @@ function buildScene(card) {
         config.dhw && config.dhw.flow_rate && config.dhw.flow_rate.entity ? G.buffer.w : G.buffer.w + 24,
       subtitle: config.buffer.charge ? { label: texts.charge, field: config.buffer.charge } : null,
       coil: Boolean(config.solar),
-      charging: heatpump.running,
+      // Every source that feeds the tank shimmers it - the stove and the
+      // collectors as much as the heat pump.
+      charging: (hass) =>
+        [heatpump.running, woodStove && woodStove.running, solar && solar.running].some(
+          (running) => running && running(hass)
+        ),
       entity: config.buffer.entity,
       tap_action: config.buffer.tap_action,
       layers: used.map((key) => ({ label: texts[key], field: config.buffer[key] })),

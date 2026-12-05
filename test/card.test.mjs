@@ -3951,3 +3951,33 @@ test("the sparkline steps back behind its label", async () => {
   assert.equal(style.width, "1px");
   assert.ok(Number(style.opacity) <= 0.3, `the line still runs through its label: opacity ${style.opacity}`);
 });
+
+test("a wood stove charge shimmers the tank", async () => {
+  const state = await page.evaluate(() => {
+    const build = (sources) => {
+      const card = document.createElement("heatpump-flow-card");
+      card.setConfig({
+        type: "custom:heatpump-flow-card",
+        layout: "dual",
+        heatpump: { entity: "switch.heat_pump" },
+        buffer: { top: "sensor.buffer_top" },
+        circuits: [],
+        ...sources,
+      });
+      document.body.appendChild(card);
+      const hass = window.makeHass("en");
+      hass.states["switch.heat_pump"] = { entity_id: "switch.heat_pump", state: "off", attributes: {} };
+      hass.states["binary_sensor.wood_stove"] = { entity_id: "binary_sensor.wood_stove", state: "on", attributes: {} };
+      card.hass = hass;
+      const on = card.shadowRoot.querySelector(".hpfc-tank .hpfc-bubbles").classList.contains("hpfc-on");
+      card.remove();
+      return on;
+    };
+    return {
+      idle: build({}),
+      stove: build({ wood_stove: { entity: "binary_sensor.wood_stove" } }),
+    };
+  });
+  assert.equal(state.idle, false, "nothing charges the tank");
+  assert.equal(state.stove, true, "the tank stands still while the wood stove charges it");
+});
