@@ -4162,3 +4162,54 @@ test("an unknown status follows the running state", async () => {
   assert.match(modes.running, /hpfc-mode-heat/);
   assert.match(modes.heating, /hpfc-mode-heat/);
 });
+
+test("the editor round trip keeps what the form does not show", async () => {
+  const config = {
+    type: "custom:heatpump-flow-card",
+    layout: "dual",
+    heatpump: { power: "sensor.hp_power" },
+    buffer: {},
+    circuits: false,
+    electrics: false,
+    dim_inactive: false,
+    view_layout: { position: "sidebar" },
+    grid_options: { columns: 6 },
+  };
+  const result = await page.evaluate((config) => {
+    const editor = document.createElement("heatpump-flow-card-editor");
+    editor.setConfig(config);
+    const data = editor._toData(config);
+    const saved = editor._toConfig({ ...data, title: "Boiler room" });
+    return { saved, count: data.circuit_count };
+  }, config);
+  assert.equal(result.count, 0, "a card without circuits opens without any");
+  for (const key of ["electrics", "dim_inactive", "view_layout", "grid_options"]) {
+    assert.deepEqual(result.saved[key], config[key], `${key} is dropped by the editor`);
+  }
+  assert.equal(result.saved.circuits, false);
+  assert.equal(result.saved.title, "Boiler room");
+});
+
+test("the editor keeps its schema object between keystrokes", async () => {
+  const result = await page.evaluate(() => {
+    const editor = document.createElement("heatpump-flow-card-editor");
+    const config = {
+      type: "custom:heatpump-flow-card",
+      layout: "dual",
+      title: "Before",
+      heatpump: { power: "sensor.hp_power" },
+      buffer: {},
+      circuits: [],
+    };
+    editor.setConfig(config);
+    const form = editor.shadowRoot.querySelector("ha-form");
+    const first = form.schema;
+    editor.setConfig({ ...config, title: "After" });
+    const second = form.schema;
+    editor.setConfig({ ...config, title: "After", buffer: false });
+    const third = form.schema;
+    return { same: first === second, rebuilt: third !== second };
+  });
+  assert.equal(result.same, true, "the schema is rebuilt for a changed title");
+  assert.equal(result.rebuilt, true, "the schema is rebuilt when a section is switched off");
+});

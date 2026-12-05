@@ -7821,9 +7821,32 @@ class HeatpumpFlowCardEditor extends HTMLElement {
     }
     const texts = this._texts;
     this._form.hass = this._hass;
-    this._form.data = this._toData(this._config);
-    this._form.schema = this._schema(this._form.data, texts);
-    this._form.computeLabel = (schema) => texts[schema.name] || schema.label || schema.name;
+    const data = this._toData(this._config);
+    // The same shape keeps the same schema object: the form is rebuilt for a
+    // structural change, not for every keystroke.
+    const stamp = this._schemaStamp(data);
+    if (stamp !== this._schemaKey || !this._schemaObject) {
+      this._schemaKey = stamp;
+      this._schemaObject = this._schema(data, texts);
+      this._form.computeLabel = (schema) => texts[schema.name] || schema.label || schema.name;
+    }
+    this._form.data = data;
+    this._form.schema = this._schemaObject;
+  }
+
+  /** What the form's shape depends on: on what is set at all, never on a value. */
+  _schemaStamp(data) {
+    return JSON.stringify({
+      language: this._editorLanguage,
+      ref: REF_CIRCUIT_FIELDS.some((field) => data.heatpump && data.heatpump[field]),
+      spark: SPARKLINE_FIELDS.filter(
+        (field) => typeof data.heatpump[field] === "string" && data.heatpump[field]
+      ),
+      fan: data.heatpump.fan !== undefined,
+      shows: ["buffer", "dhw", "pv", "solar", "wood_stove"].map((key) => Boolean(data[`show_${key}`])),
+      preserved: Object.keys(this._preserved).sort(),
+      circuits: data.circuit_count || 0,
+    });
   }
 
   _schema(data, texts) {
@@ -8022,6 +8045,9 @@ class HeatpumpFlowCardEditor extends HTMLElement {
       }
     }
     if (circuits && !Array.isArray(circuits)) circuits = [circuits];
+    // A card that says it has no circuits opens without any - the preset's
+    // defaults are for a configuration that says nothing at all.
+    if (circuits === false || circuits === null) circuits = [];
     if (!circuits) {
       circuits = [];
       for (let i = 0; i < preset.circuits; i++) {
@@ -8038,7 +8064,29 @@ class HeatpumpFlowCardEditor extends HTMLElement {
 
   /** Form data -> config. */
   _toConfig(data) {
-    const config = { type: this._config.type || "custom:heatpump-flow-card" };
+    // The saved configuration is the loaded one with the form's own keys
+    // replaced: everything the form does not show - `electrics`, `dim_inactive`,
+    // Home Assistant's own `view_layout` and `grid_options` - survives the editor.
+    const owned = [
+      "title",
+      "layout",
+      "animation",
+      "temperature_colors",
+      "controls",
+      "zoom",
+      "flow_speed",
+      "electrics_style",
+      "heatpump",
+      "buffer",
+      "dhw",
+      "pv",
+      "solar",
+      "wood_stove",
+      "circuits",
+    ];
+    const config = { ...this._config };
+    for (const key of owned) delete config[key];
+    config.type = config.type || "custom:heatpump-flow-card";
     if (data.title) config.title = data.title;
     config.layout = data.layout || "dual";
     if (data.animation === false) config.animation = false;
@@ -8092,7 +8140,8 @@ class HeatpumpFlowCardEditor extends HTMLElement {
       if (!circuit.type) circuit.type = "radiator";
       circuits.push(circuit);
     }
-    config.circuits = circuits;
+    // A card that came without circuits, by its own word, keeps that word.
+    config.circuits = !circuits.length && this._config && this._config.circuits === false ? false : circuits;
     return config;
   }
 
