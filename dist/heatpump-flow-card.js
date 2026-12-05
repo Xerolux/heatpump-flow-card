@@ -6601,11 +6601,11 @@ svg.hpfc-passive .hpfc-circuit.hpfc-cooling .hpfc-wave { animation-duration: 5.6
 .hpfc-component-state { font-size: 9px; font-weight: 600; fill: var(--hpfc-text); }
 .hpfc-valve.hpfc-running .hpfc-valve-body { fill: var(--info-color, #39b0e5); }
 
-/* Anyone who asked the system for less motion gets stillness everywhere:
-   no turning, no travelling dots, no steam, no glow. */
 /* Out of view, everything stands still; the timeline resumes where it was. */
 .hpfc-offscreen, .hpfc-offscreen * { animation-play-state: paused !important; }
 
+/* Anyone who asked the system for less motion gets stillness everywhere:
+   no turning, no travelling dots, no steam, no glow. */
 @media (prefers-reduced-motion: reduce) {
   .hpfc-spin, .hpfc-dots, .hpfc-heatwave, .hpfc-sun, .hpfc-flowing rect,
   .hpfc-bubbles circle, .hpfc-drops circle, .hpfc-steam path,
