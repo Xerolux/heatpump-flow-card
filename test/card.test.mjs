@@ -4035,3 +4035,25 @@ test("a folded value is formatted like a single one", async () => {
   assert.match(values.single, /^84/, `the demo's single battery reads ${values.single}`);
   assert.equal(values.folded, values.single.replace("84", "81"), "the folded share reads differently from a single sensor");
 });
+
+test("a value that rounds to zero prints unsigned", async () => {
+  const shown = await page.evaluate(() => {
+    const card = document.createElement("heatpump-flow-card");
+    card.setConfig({
+      type: "custom:heatpump-flow-card",
+      layout: "pv-single",
+      pv: { power: { entity: "sensor.tiny", decimals: 1 } },
+      heatpump: {},
+      circuits: [],
+    });
+    document.body.appendChild(card);
+    const hass = window.makeHass("de");
+    hass.states["sensor.tiny"] = { entity_id: "sensor.tiny", state: "-0.04", attributes: { unit_of_measurement: "%" } };
+    card.hass = hass;
+    const text = card.shadowRoot.querySelector(".hpfc-pv .hpfc-readout .hpfc-value").textContent;
+    card.remove();
+    return text;
+  });
+  // the card's own formatter: one decimal, and no space before a percent
+  assert.equal(shown, "0,0%");
+});

@@ -790,6 +790,8 @@ function formatNumber(hass, value, field) {
       : Math.abs(value) >= 100 || Number.isInteger(value)
         ? 0
         : 1;
+  // A value that rounds to zero has no sign: "-0.0" is a rounding artefact.
+  if (Math.abs(value) < 10 ** -decimals / 2) value = 0;
   const locale = hass && hass.locale ? hass.locale.language : undefined;
   try {
     return value.toLocaleString(locale, {
