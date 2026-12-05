@@ -4454,7 +4454,8 @@ function drawCircuit(scene, box, cfg) {
   return { group, running, cooling };
 }
 
-function drawDhw(scene, box, cfg) {
+function drawDhw(scene, box, cfg, options) {
+  const opts = options || {};
   const texts = textsFor(scene.hass());
   const group = drawPanel(scene, box, cfg.name || texts.dhw, {
     entity: cfg.entity,
@@ -4570,11 +4571,17 @@ function drawDhw(scene, box, cfg) {
     cfg.charge ? { label: cfg.charge.name || texts.charge, field: cfg.charge } : null,
     cfg.pump ? { label: cfg.pump.name || texts.pump, field: cfg.pump } : null,
   ].filter(Boolean);
-  const width = (box.w - 90) / Math.max(columns.length, 1);
-  columns.slice(0, 3).forEach((column, index) => {
+  // The columns share the width they are drawn in - not the width of a fourth
+  // that has no room - and a flow badge inside the panel keeps its corner.
+  const reserve = opts.flowBadgeInside && cfg.flow_rate && cfg.flow_rate.entity ? 84 : 0;
+  const room = box.w - 90 - reserve;
+  const count = columns.length >= 4 && room / 4 >= 76 ? 4 : Math.min(columns.length, 3);
+  const width = room / Math.max(count, 1);
+  columns.slice(0, count).forEach((column, index) => {
     drawReadout(scene, group, box.x + 76 + width * index, box.y + 50, column.label, column.field, {
       colorize: column.colorize,
       strong: index === 0,
+      labelWidth: width - 8,
       compute: column.field === cfg.pump ? (hass) => pumpLabel(hass, cfg.pump) : undefined,
     });
   });
@@ -5253,8 +5260,11 @@ function buildNarrowScene(card, config) {
 
   consumers.forEach((item, index) => {
     const box = { x: G.pad, y: cursorY, w: consumerW, h: item.h };
+    // the flow badge sits inside the hot-water panel here, at its right edge
     const drawn =
-      item.kind === "dhw" ? drawDhw(scene, box, item.cfg) : drawCircuit(scene, box, item.cfg);
+      item.kind === "dhw"
+        ? drawDhw(scene, box, item.cfg, { flowBadgeInside: true })
+        : drawCircuit(scene, box, item.cfg);
     drawn.group.setAttribute(
       "data-part",
       item.kind === "dhw" ? "dhw" : `circuit-${index + (config.dhw ? 0 : 1)}`

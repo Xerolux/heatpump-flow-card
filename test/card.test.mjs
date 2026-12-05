@@ -3668,3 +3668,54 @@ test("heat waves stay clear of the readouts while a circuit runs", async () => {
   });
   assert.deepEqual(hits, [], hits.join(", "));
 });
+
+test("hot-water columns share the width they are drawn in", async () => {
+  const result = await page.evaluate(() => {
+    const build = (layout, dhw) => {
+      const card = document.createElement("heatpump-flow-card");
+      card.setConfig({
+        type: "custom:heatpump-flow-card",
+        layout,
+        heatpump: { power: "sensor.hp_power" },
+        buffer: {},
+        dhw,
+        circuits: [],
+      });
+      document.body.appendChild(card);
+      const hass = window.makeHass("fr");
+      hass.states["sensor.dhw_charge"] = {
+        entity_id: "sensor.dhw_charge",
+        state: "100",
+        attributes: { unit_of_measurement: "%" },
+      };
+      card.hass = hass;
+      const root = card.shadowRoot;
+      const values = [...root.querySelectorAll(".hpfc-dhw .hpfc-readout .hpfc-value")].map((node) =>
+        node.getBoundingClientRect()
+      );
+      const badges = [...root.querySelectorAll(".hpfc-badge rect")].map((node) => node.getBoundingClientRect());
+      const squeezed = values.some((a, i) => values.some((b, j) => i < j && a.left < b.right - 1 && a.right > b.left + 1));
+      const onBadge = values.some((value) =>
+        badges.some((badge) => value.left < badge.right && value.right > badge.left && value.top < badge.bottom && value.bottom > badge.top)
+      );
+      card.remove();
+      return { drawn: values.length, squeezed, onBadge };
+    };
+    const four = {
+      temp: "sensor.dhw_temperature",
+      target_temp: "number.dhw_setpoint",
+      charge: "sensor.dhw_charge",
+      pump: "binary_sensor.dhw_pump",
+    };
+    return {
+      dense: build("compact-dual", four),
+      wide: build("narrow", four),
+      withBadge: build("narrow", { ...four, flow_rate: "sensor.dhw_flow_rate" }),
+    };
+  });
+  assert.equal(result.dense.drawn, 3, "a dense panel draws the three that fit");
+  assert.equal(result.dense.squeezed, false, "the values sit on each other");
+  assert.equal(result.wide.drawn, 4, "a panel with room for a fourth column draws it");
+  assert.equal(result.withBadge.drawn, 3);
+  assert.equal(result.withBadge.onBadge, false, "the flow badge sits on a value");
+});
