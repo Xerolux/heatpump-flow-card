@@ -3617,3 +3617,54 @@ test("the status strip wraps onto another line instead of hiding chips", async (
   await page.evaluate(() => document.getElementById("card-strip-dual").remove());
   assert.deepEqual(pageErrors, []);
 });
+
+/* ---- audit release 1.17.0 -------------------------------------------------
+ * Every test from here on was written before its fix and watched failing.
+ */
+
+test("a compact circuit keeps its pump clear of its values", async () => {
+  await page.goto(`${previewUrl}?layout=compact`);
+  const hits = await page.evaluate(() => {
+    const root = document.getElementById("card-compact").shadowRoot;
+    const found = [];
+    for (const circuit of root.querySelectorAll(".hpfc-circuit")) {
+      const pump = circuit.querySelector(".hpfc-pump-body").getBoundingClientRect();
+      for (const text of circuit.querySelectorAll(".hpfc-readout text")) {
+        const rect = text.getBoundingClientRect();
+        if (rect.left < pump.right && rect.right > pump.left && rect.top < pump.bottom && rect.bottom > pump.top) {
+          found.push(text.textContent);
+        }
+      }
+    }
+    return found;
+  });
+  assert.deepEqual(hits, [], `the pump sits on a value: ${hits.join(", ")}`);
+});
+
+test("heat waves stay clear of the readouts while a circuit runs", async () => {
+  await page.goto(`${previewUrl}?layout=dual`);
+  const hits = await page.evaluate(() => {
+    const root = document.getElementById("card-dual").shadowRoot;
+    const found = [];
+    for (const emitter of root.querySelectorAll(".hpfc-emitter.hpfc-running")) {
+      const values = [...emitter.parentNode.querySelectorAll(".hpfc-readout .hpfc-value")].map((node) => ({
+        text: node.textContent,
+        rect: node.getBoundingClientRect(),
+      }));
+      for (const wave of emitter.querySelectorAll(".hpfc-heatwave")) {
+        // the resting place of the wave, plus the travel of hpfc-rise: 8 px up, 6 px down
+        const box = wave.getBBox();
+        const matrix = wave.parentNode.getScreenCTM();
+        const top = new DOMPoint(box.x - 1, box.y - 9).matrixTransform(matrix);
+        const bottom = new DOMPoint(box.x + box.width + 1, box.y + box.height + 7).matrixTransform(matrix);
+        for (const { text, rect: value } of values) {
+          if (value.left < bottom.x && value.right > top.x && value.top < bottom.y && value.bottom > top.y) {
+            found.push(`a wave over "${text}"`);
+          }
+        }
+      }
+    }
+    return found;
+  });
+  assert.deepEqual(hits, [], hits.join(", "));
+});

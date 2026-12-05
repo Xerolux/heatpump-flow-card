@@ -4151,7 +4151,7 @@ function drawEmitter(scene, group, area, type, options) {
           class: "hpfc-heatwave",
           style: `animation-delay:${i * 0.7}s`,
           fill: "none",
-          d: `M ${area.x + 24 + i * (area.w / 3)} ${area.y + 12} q 5 -4 0 -8 q -5 -4 0 -8`,
+          d: `M ${area.x + 24 + i * (area.w / 3)} ${area.y + 16} q 4 -3 0 -6 q -4 -3 0 -6`,
         })
       );
     }
@@ -4248,7 +4248,7 @@ function drawEmitter(scene, group, area, type, options) {
           class: "hpfc-heatwave",
           style: `animation-delay:${i * 0.7}s`,
           fill: "none",
-          d: `M ${area.x + 24 + i * (area.w / 3)} ${top - 2} q 5 -4 0 -8 q -5 -4 0 -8`,
+          d: `M ${area.x + 24 + i * (area.w / 3)} ${top + 2} q 4 -3 0 -6 q -4 -3 0 -6`,
         })
       );
     }
@@ -5147,7 +5147,9 @@ function returnOf(item) {
  */
 function buildNarrowScene(card, config) {
   const G = GEOMETRY;
-  const circuitHeight = config.dense ? 118 : 134;
+  // The same height in every layout: a dense one keeps its narrower width,
+  // but a pump never sits on the values.
+  const circuitHeight = 134;
   const dhwHeight = 118;
   const hpHeight =
     G.hp.h +
@@ -5444,7 +5446,9 @@ function buildScene(card) {
   }
   const G = GEOMETRY;
   const consumerWidth = config.dense ? 268 : 304;
-  const circuitHeight = config.dense ? 118 : 134;
+  // The same height in every layout: a dense one keeps its narrower width,
+  // but a pump never sits on the values.
+  const circuitHeight = 134;
   const dhwHeight = 118;
   const showSources = Boolean(config.pv || config.solar);
   const hpHeight =
@@ -6328,7 +6332,7 @@ ha-card.hpfc-has-title { padding-top: 4px; }
 @keyframes hpfc-rise {
   0% { opacity: 0; transform: translateY(6px); }
   25% { opacity: 0.85; }
-  100% { opacity: 0; transform: translateY(-12px); }
+  100% { opacity: 0; transform: translateY(-8px); }
 }
 .hpfc-floor { fill: rgba(127, 127, 127, 0.35); }
 .hpfc-emitter-line { stroke-width: 6; stroke-linecap: round; opacity: 0.9; }
