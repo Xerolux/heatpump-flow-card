@@ -2794,6 +2794,11 @@ function compressorRunning(hass, cfg) {
   return load !== null ? load > 0 : heatPumpRunning(hass, cfg);
 }
 
+/** How many readouts stand beside the heat pump's unit; the panel grows 38 px per row past the third. */
+function heatPumpReadoutCount(cfg) {
+  return [cfg.power, cfg.thermal_power, cfg.cop, cfg.eer, cfg.outside_temp, cfg.compressor].filter(Boolean).length;
+}
+
 function drawHeatPump(scene, box, cfg) {
   const texts = textsFor(scene.hass());
   // The refrigerant circuit sits below the mode chip; everything above keeps its place.
@@ -2905,7 +2910,7 @@ function drawHeatPump(scene, box, cfg) {
   ].filter(Boolean);
   const startY = box.y + 52;
   const sparkWidth = box.w - 122;
-  rows.slice(0, 3).forEach((row, index) => {
+  rows.forEach((row, index) => {
     drawReadout(scene, group, box.x + 108, startY + index * 38, row.label, row.field, {
       colorize: row.colorize,
       strong: index === 0,
@@ -5175,6 +5180,7 @@ function buildNarrowScene(card, config) {
   const hpHeight =
     G.hp.h +
     (config.heatpump.aux_heat || config.heatpump.aux_heat_power ? 42 : 0) +
+    Math.max(0, heatPumpReadoutCount(config.heatpump) - 3) * 38 +
     (refCircuitShown(config.heatpump) ? REF_CIRCUIT_HEIGHT : 0);
 
   // Top row: the heat pump, its tank close enough for the pipes' badges.
@@ -5480,6 +5486,7 @@ function buildScene(card) {
   const hpHeight =
     G.hp.h +
     (config.heatpump.aux_heat || config.heatpump.aux_heat_power ? 42 : 0) +
+    Math.max(0, heatPumpReadoutCount(config.heatpump) - 3) * 38 +
     (refCircuitShown(config.heatpump) ? REF_CIRCUIT_HEIGHT : 0);
   const wsHeight = config.wood_stove ? G.ws.h : 0;
   const leftHeight = config.wood_stove ? hpHeight + G.gapY + wsHeight : hpHeight;

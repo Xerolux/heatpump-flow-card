@@ -3841,3 +3841,28 @@ test("the aux plate shows its whole label in all six languages", async () => {
     assert.deepEqual(state, { whole: true, above: true, inside: true }, lang);
   }
 });
+
+test("every heat pump readout gets its row", async () => {
+  const result = await page.evaluate(() => {
+    const build = (heatpump) => {
+      const card = document.createElement("heatpump-flow-card");
+      card.setConfig({ type: "custom:heatpump-flow-card", layout: "single", heatpump });
+      document.body.appendChild(card);
+      card.hass = window.makeHass("en");
+      const hp = card.shadowRoot.querySelector(".hpfc-heatpump");
+      const rows = [...hp.querySelectorAll(".hpfc-readout")].filter((node) => !node.closest(".hpfc-ref-circuit"));
+      const out = {
+        labels: rows.map((row) => row.querySelector(".hpfc-label").textContent),
+        panel: Number(hp.querySelector(".hpfc-panel").getAttribute("height")),
+      };
+      card.remove();
+      return out;
+    };
+    const three = { power: "sensor.hp_power", cop: "sensor.hp_cop", outside_temp: "sensor.outside_temperature" };
+    const five = { ...three, eer: "sensor.hp_eer", compressor: "sensor.compressor_load" };
+    return { three: build(three), five: build(five) };
+  });
+  assert.equal(result.three.labels.length, 3);
+  assert.equal(result.five.labels.length, 5, `only these are drawn: ${result.five.labels.join(", ")}`);
+  assert.equal(result.five.panel, result.three.panel + 2 * 38, "the panel grows with its rows");
+});
