@@ -193,11 +193,18 @@ function numberValue(hass, field) {
   if (!field) return null;
   const entities = fieldEntities(field);
   if (entities.length < 2) return singleNumber(hass, field);
+  // A list adds and averages in the unit of its first reading: a kW meter
+  // among W meters is converted first, not counted as raw watts.
+  const unit = unitOf(hass, field);
   const values = entities
-    .map((entity) => singleNumber(hass, { ...field, entity, entities: undefined }))
+    .map((entity) => {
+      const single = { ...field, entity, entities: undefined };
+      const value = singleNumber(hass, single);
+      return value === null ? null : convertUnit(value, unitOf(hass, single), unit);
+    })
     .filter((value) => value !== null);
   if (!values.length) return null;
-  return combineValues(values, field.combine || (isShareLike(unitOf(hass, field)) ? "avg" : "sum"));
+  return combineValues(values, field.combine || (isShareLike(unit) ? "avg" : "sum"));
 }
 
 const POWER_UNIT_FACTORS = { mW: 0.001, W: 1, kW: 1000, MW: 1000000, GW: 1000000000 };
@@ -522,6 +529,16 @@ function energyFactor(unit) {
   return energyUnit === undefined ? null : ENERGY_UNIT_FACTORS[energyUnit];
 }
 
+const UNIT_FACTORS = { ...POWER_UNIT_FACTORS, ...ENERGY_UNIT_FACTORS };
+
+/** A number from one unit of measure into another; unchanged where neither table knows them. */
+function convertUnit(value, from, to) {
+  if (from === to) return value;
+  const source = UNIT_FACTORS[from];
+  const target = UNIT_FACTORS[to];
+  return source !== undefined && target !== undefined ? (value * source) / target : value;
+}
+
 /**
  * The energy a window saw, in kWh: what every bucket added to the counter.
  *
@@ -675,6 +692,25 @@ function displayValue(hass, field, fallback) {
   if (fieldEntities(field).length > 1) {
     const total = numberValue(hass, field);
     if (total === null) return dash;
+    // The sum reads like its parts: formatted by Home Assistant, as a single
+    // sensor would be - unless the field asks for its own digits or unit.
+    const reference = stateOf(hass, field);
+    if (
+      field.decimals === undefined &&
+      field.unit === undefined &&
+      reference &&
+      typeof hass.formatEntityState === "function"
+    ) {
+      try {
+        return hass.formatEntityState({
+          ...reference,
+          state: String(total),
+          attributes: { ...reference.attributes, unit_of_measurement: unitOf(hass, field) },
+        });
+      } catch (err) {
+        /* fall through to the manual formatter */
+      }
+    }
     return formatNumber(hass, total, field) + suffix(unitOf(hass, field));
   }
 

@@ -1537,9 +1537,10 @@ test("several entities in one value: powers add up, shares average", async () =>
     const readouts = [...root.querySelectorAll(".hpfc-pv .hpfc-readout")];
     return readouts.map((r) => [...r.querySelectorAll("text")].map((t) => t.textContent));
   });
-  // 1180 + 980 + 760 + 560 W, and (84 + 78) / 2 %
+  // 1180 + 980 + 760 + 560 W, and (84 + 78) / 2 % - formatted the way Home
+  // Assistant formats a single share
   assert.deepEqual(shown[0], ["Power", "3,480 W"]);
-  assert.deepEqual(shown[1], ["Battery", "81%"]);
+  assert.deepEqual(shown[1], ["Battery", "81 %"]);
 });
 
 test("a list of entities can be combined explicitly", async () => {
@@ -3980,4 +3981,57 @@ test("a wood stove charge shimmers the tank", async () => {
   });
   assert.equal(state.idle, false, "nothing charges the tank");
   assert.equal(state.stove, true, "the tank stands still while the wood stove charges it");
+});
+
+test("a list with mixed units adds up converted", async () => {
+  const value = await page.evaluate(() => {
+    const hass = window.makeHass("en");
+    hass.states["sensor.big_meter"] = {
+      entity_id: "sensor.big_meter",
+      state: "2",
+      attributes: { unit_of_measurement: "kW", device_class: "power" },
+    };
+    const card = document.createElement("heatpump-flow-card");
+    card.setConfig({
+      type: "custom:heatpump-flow-card",
+      layout: "pv-single",
+      pv: { power: { entities: ["sensor.pv_inverter_2", "sensor.big_meter"] } },
+      heatpump: {},
+      circuits: [],
+    });
+    document.body.appendChild(card);
+    card.hass = hass;
+    const text = card.shadowRoot.querySelector(".hpfc-pv .hpfc-readout .hpfc-value").textContent;
+    card.remove();
+    return text;
+  });
+  // 980 W + 2 kW
+  assert.equal(value, "2,980 W");
+});
+
+test("a folded value is formatted like a single one", async () => {
+  const values = await page.evaluate(() => {
+    const read = (battery) => {
+      const card = document.createElement("heatpump-flow-card");
+      card.setConfig({
+        type: "custom:heatpump-flow-card",
+        layout: "pv-single",
+        pv: { power: "sensor.pv_power", battery },
+        heatpump: {},
+        circuits: [],
+      });
+      document.body.appendChild(card);
+      card.hass = window.makeHass("en");
+      const readouts = card.shadowRoot.querySelectorAll(".hpfc-pv .hpfc-readout .hpfc-value");
+      const text = readouts[readouts.length - 1].textContent;
+      card.remove();
+      return text;
+    };
+    return {
+      single: read("sensor.battery_1_soc"),
+      folded: read({ entities: ["sensor.battery_1_soc", "sensor.battery_2_soc"] }),
+    };
+  });
+  assert.match(values.single, /^84/, `the demo's single battery reads ${values.single}`);
+  assert.equal(values.folded, values.single.replace("84", "81"), "the folded share reads differently from a single sensor");
 });
