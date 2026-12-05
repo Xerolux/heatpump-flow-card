@@ -2937,26 +2937,26 @@ function drawHeatPump(scene, box, cfg) {
 
   // Second heat generator: the bit that quietly switches in on cold days
   if (cfg.aux_heat || cfg.aux_heat_power) {
-    const auxY = box.y + baseH - 58;
+    // Two lines: the label across the plate - every language's word for it,
+    // which is half again as long as the English one - and the value beneath
+    // it, the coil at the right of the value.
+    const plateTop = box.y + baseH - 78;
     const aux = svgEl("g", { class: "hpfc-aux" });
     aux.appendChild(
-      svgEl("rect", { x: box.x + 14, y: auxY - 13, width: box.w - 28, height: 26, rx: 9, class: "hpfc-aux-plate" })
+      svgEl("rect", { x: box.x + 14, y: plateTop, width: box.w - 28, height: 36, rx: 10, class: "hpfc-aux-plate" })
     );
     aux.appendChild(
       svgEl("path", {
         class: "hpfc-coil",
         fill: "none",
-        d: `M ${box.x + 26} ${auxY} l 5 -7 l 5 14 l 5 -14 l 5 14 l 5 -7`,
+        d: `M ${box.x + 150} ${plateTop + 24} l 5 -7 l 5 14 l 5 -14 l 5 14 l 5 -7`,
       })
     );
-    const auxLabelX = box.x + 58;
-    const auxLabel = svgText(auxLabelX, auxY + 4, texts.aux_heat, { class: "hpfc-label" });
+    const auxLabel = svgText(box.x + 24, plateTop + 14, texts.aux_heat, { class: "hpfc-label" });
     aux.appendChild(auxLabel);
-    const auxValue = svgText(box.x + box.w - 24, auxY + 4, "", {
-      class: "hpfc-value",
-      "text-anchor": "end",
-    });
+    const auxValue = svgText(box.x + 24, plateTop + 29, "", { class: "hpfc-value" });
     aux.appendChild(auxValue);
+    fitText(scene, auxLabel, texts.aux_heat, 140);
     group.appendChild(aux);
 
     const auxField = cfg.aux_heat || cfg.aux_heat_power;
@@ -2975,8 +2975,6 @@ function drawHeatPump(scene, box, cfg) {
       auxValue.textContent = cfg.aux_heat_power
         ? displayValue(hass, cfg.aux_heat_power, "")
         : displayValue(hass, cfg.aux_heat, "");
-      const room = box.x + box.w - 24 - textWidth(auxValue) - 10 - auxLabelX;
-      shrinkToFit(auxLabel, textsFor(hass).aux_heat, room);
     });
   }
 
@@ -5176,7 +5174,7 @@ function buildNarrowScene(card, config) {
   const dhwHeight = 118;
   const hpHeight =
     G.hp.h +
-    (config.heatpump.aux_heat || config.heatpump.aux_heat_power ? 34 : 0) +
+    (config.heatpump.aux_heat || config.heatpump.aux_heat_power ? 42 : 0) +
     (refCircuitShown(config.heatpump) ? REF_CIRCUIT_HEIGHT : 0);
 
   // Top row: the heat pump, its tank close enough for the pipes' badges.
@@ -5481,7 +5479,7 @@ function buildScene(card) {
   const showSources = Boolean(config.pv || config.solar);
   const hpHeight =
     G.hp.h +
-    (config.heatpump.aux_heat || config.heatpump.aux_heat_power ? 34 : 0) +
+    (config.heatpump.aux_heat || config.heatpump.aux_heat_power ? 42 : 0) +
     (refCircuitShown(config.heatpump) ? REF_CIRCUIT_HEIGHT : 0);
   const wsHeight = config.wood_stove ? G.ws.h : 0;
   const leftHeight = config.wood_stove ? hpHeight + G.gapY + wsHeight : hpHeight;

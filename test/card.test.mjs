@@ -1976,44 +1976,8 @@ test("an element that is merely enabled does not read as heating", async () => {
   assert.match(captions.disabled, /AC-Thor · /);
 });
 
-test("a long label gives way to the value beside it", async () => {
-  const fits = await page.evaluate(() => {
-    const measure = (lang) => {
-      const card = document.createElement("heatpump-flow-card");
-      card.setConfig({
-        type: "custom:heatpump-flow-card",
-        layout: "single",
-        heatpump: {
-          entity: "switch.heat_pump",
-          aux_heat: "binary_sensor.aux_heat",
-          aux_heat_power: "sensor.aux_heat_power",
-        },
-      });
-      document.body.appendChild(card);
-      const hass = window.makeHass(lang);
-      hass.states["sensor.aux_heat_power"] = {
-        entity_id: "sensor.aux_heat_power",
-        state: "3000",
-        attributes: { unit_of_measurement: "W", device_class: "power" },
-      };
-      hass.states["binary_sensor.aux_heat"] = {
-        entity_id: "binary_sensor.aux_heat",
-        state: "on",
-        attributes: {},
-      };
-      card.hass = hass;
-      const aux = card.shadowRoot.querySelector(".hpfc-aux");
-      const label = aux.querySelector(".hpfc-label").getBoundingClientRect();
-      const value = aux.querySelector(".hpfc-value").getBoundingClientRect();
-      const text = aux.querySelector(".hpfc-label").textContent;
-      card.remove();
-      return { clear: label.right <= value.left + 1, text };
-    };
-    return { en: measure("en"), de: measure("de") };
-  });
-  assert.equal(fits.en.clear, true, `English label runs into the value: "${fits.en.text}"`);
-  assert.equal(fits.de.clear, true, `German label runs into the value: "${fits.de.text}"`);
-});
+// The aux plate puts its label above its value since 1.17.0; the test for
+// that lives with the other tests of the audit release at the end of the file.
 
 test("a circuit follows hvac_action, not the mode it was set to", async () => {
   const setState = (action) =>
@@ -3845,4 +3809,35 @@ test("long names stay inside their panel", async () => {
     return found;
   });
   assert.deepEqual(hits, [], `a title leaves its room: ${hits.join(", ")}`);
+});
+
+test("the aux plate shows its whole label in all six languages", async () => {
+  const shown = await page.evaluate(() => {
+    const out = {};
+    for (const lang of ["en", "de", "fr", "it", "nl", "pl"]) {
+      const card = document.createElement("heatpump-flow-card");
+      card.setConfig({
+        type: "custom:heatpump-flow-card",
+        layout: "single",
+        heatpump: { entity: "switch.heat_pump", aux_heat: "binary_sensor.aux_heat", aux_heat_power: "sensor.aux_heat_power" },
+      });
+      document.body.appendChild(card);
+      card.hass = window.makeHass(lang);
+      const aux = card.shadowRoot.querySelector(".hpfc-aux");
+      const label = aux.querySelector(".hpfc-label");
+      const rect = label.getBoundingClientRect();
+      const value = aux.querySelector(".hpfc-value").getBoundingClientRect();
+      const plate = aux.querySelector(".hpfc-aux-plate").getBoundingClientRect();
+      out[lang] = {
+        whole: !/…$/.test(label.textContent),
+        above: rect.bottom <= value.top,
+        inside: rect.left >= plate.left && rect.right <= plate.right,
+      };
+      card.remove();
+    }
+    return out;
+  });
+  for (const [lang, state] of Object.entries(shown)) {
+    assert.deepEqual(state, { whole: true, above: true, inside: true }, lang);
+  }
 });
