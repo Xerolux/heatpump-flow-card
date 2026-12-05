@@ -4213,3 +4213,19 @@ test("the editor keeps its schema object between keystrokes", async () => {
   assert.equal(result.same, true, "the schema is rebuilt for a changed title");
   assert.equal(result.rebuilt, true, "the schema is rebuilt when a section is switched off");
 });
+
+test("a real tap on a value inside the heat pump panel triggers one action", async () => {
+  await page.goto(`${previewUrl}?layout=dual`);
+  const spot = await page.evaluate(() => {
+    window.moreInfo = [];
+    const root = document.getElementById("card-dual").shadowRoot;
+    const readout = root.querySelector(".hpfc-heatpump .hpfc-readout");
+    const rect = readout.querySelector(".hpfc-value").getBoundingClientRect();
+    return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+  });
+  await page.mouse.click(spot.x, spot.y);
+  // longer than the hold that opens the panel's own more-info dialog
+  await page.waitForTimeout(800);
+  const fired = await page.evaluate(() => window.moreInfo);
+  assert.deepEqual(fired, ["sensor.hp_power"], `one tap fired: ${fired.join(", ")}`);
+});

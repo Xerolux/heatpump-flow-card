@@ -1287,8 +1287,13 @@ function attachAction(scene, node, options) {
   let holdTimer = null;
   let held = false;
 
-  const start = () => {
+  // The innermost operable element owns a pointer. pointerdown bubbles, and an
+  // ancestor that armed its hold timer for it would open its own more-info
+  // dialog half a second after a tap on one of its values.
+  const start = (event) => {
     held = false;
+    if (event && event.__hpfcClaimed) return;
+    if (event) event.__hpfcClaimed = true;
     if (!hold) return;
     holdTimer = window.setTimeout(() => {
       held = true;
