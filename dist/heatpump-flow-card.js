@@ -838,6 +838,20 @@ const COLOR_RETURN = "#3b82f6";
 const COLOR_SOLAR = "#f59e0b";
 const COLOR_PV = "#fbbf24";
 
+/**
+ * A temperature reading in Celsius - the scale the colour ramp and the card's
+ * own °C rules work in, whatever unit the sensor reports. A plant in °F would
+ * otherwise be coloured as if its Fahrenheit numbers were degrees Celsius.
+ */
+function tempCelsius(hass, field) {
+  const value = numberValue(hass, field);
+  if (value === null) return null;
+  const unit = unitOf(hass, field);
+  if (unit === "°F") return ((value - 32) * 5) / 9;
+  if (unit === "K") return value - 273.15;
+  return value;
+}
+
 function tempColor(celsius) {
   if (celsius === null || celsius === undefined || !Number.isFinite(celsius)) return null;
   const stops = TEMP_STOPS;
@@ -1544,7 +1558,7 @@ function drawReadout(scene, group, x, y, label, field, options) {
     value.textContent = text;
     block.classList.toggle("hpfc-unset", unset);
     if (opts.colorize) {
-      const num = numberValue(hass, field);
+      const num = tempCelsius(hass, field);
       const colored =
         scene.config.temperature_colors !== false && isTemperatureUnit(unitOf(hass, field));
       value.style.fill = (colored ? tempTextColor(num) : null) || "";
@@ -1613,7 +1627,7 @@ function drawBadge(scene, x, y, field, options) {
       plate.setAttribute("width", String(width));
     }
     text.setAttribute("x", String(cx));
-    const num = numberValue(hass, field);
+    const num = tempCelsius(hass, field);
     const colored =
       scene.config.temperature_colors !== false && isTemperatureUnit(unitOf(hass, field));
     const color = colored ? tempColor(num) : null;
@@ -1694,8 +1708,8 @@ function drawPipe(scene, options) {
   scene.add(() => {
     const hass = scene.hass();
     const colored = scene.config.temperature_colors !== false;
-    const cFrom = colored ? tempColor(numberValue(hass, options.from)) : null;
-    const cTo = colored ? tempColor(numberValue(hass, options.to)) : null;
+    const cFrom = colored ? tempColor(tempCelsius(hass, options.from)) : null;
+    const cTo = colored ? tempColor(tempCelsius(hass, options.to)) : null;
     const start = cFrom || fallback;
     const end = cTo || start;
     stopA.setAttribute("stop-color", start);
@@ -3398,7 +3412,7 @@ function drawTank(scene, box, cfg, options) {
   scene.add(() => {
     const hass = scene.hass();
     const colored = scene.config.temperature_colors !== false;
-    const values = layers.map((layer) => numberValue(hass, layer.field));
+    const values = layers.map((layer) => tempCelsius(hass, layer.field));
     const known = values.filter((value) => value !== null);
     const top = values[0] !== null && values[0] !== undefined ? values[0] : known[0];
     const bottom =
@@ -4211,7 +4225,7 @@ function drawSolar(scene, box, cfg) {
       const value = numberValue(hass, cfg.yield);
       if (value !== null) return value > 0;
     }
-    const collector = numberValue(hass, cfg.collector_temp);
+    const collector = tempCelsius(hass, cfg.collector_temp);
     return collector !== null ? collector > 35 : false;
   };
 
@@ -4219,7 +4233,7 @@ function drawSolar(scene, box, cfg) {
     const hass = scene.hass();
     group.classList.toggle("hpfc-running", running(hass));
     const colored = scene.config.temperature_colors !== false;
-    const color = colored ? tempColor(numberValue(hass, cfg.collector_temp)) : null;
+    const color = colored ? tempColor(tempCelsius(hass, cfg.collector_temp)) : null;
     body.style.fill = color || "";
   });
 
@@ -4374,7 +4388,7 @@ function drawEmitter(scene, group, area, type, options) {
     const running = opts.running ? opts.running(hass) : false;
     wrap.classList.toggle("hpfc-running", running);
     const colored = scene.config.temperature_colors !== false;
-    const color = (colored ? tempColor(numberValue(hass, opts.temp)) : null) || COLOR_FLOW;
+    const color = (colored ? tempColor(tempCelsius(hass, opts.temp)) : null) || COLOR_FLOW;
     for (const part of parts) {
       if (part.kind === "fill") part.node.style.fill = color;
       if (part.kind === "stroke" || part.kind === "dots") part.node.style.stroke = color;

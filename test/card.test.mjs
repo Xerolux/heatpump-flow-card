@@ -4099,3 +4099,39 @@ test("a unit override reaches the sparkline", async () => {
   assert.equal(scale.live, 3480000);
   assert.equal(scale.first, 1000000, "the recorder's rows are read in the sensor's unit, not the overridden one");
 });
+
+test("Fahrenheit readings get the colours of their Celsius", async () => {
+  const fills = await page.evaluate(() => {
+    const build = (state, unit) => {
+      const card = document.createElement("heatpump-flow-card");
+      card.setConfig({
+        type: "custom:heatpump-flow-card",
+        layout: "single",
+        heatpump: { flow_temp: "sensor.probe" },
+        buffer: { top: "sensor.probe" },
+        circuits: [{ type: "radiator", flow_temp: "sensor.probe", pump: "binary_sensor.circuit_a_pump" }],
+      });
+      document.body.appendChild(card);
+      const hass = window.makeHass("en");
+      hass.states["sensor.probe"] = {
+        entity_id: "sensor.probe",
+        state,
+        attributes: { unit_of_measurement: unit, device_class: "temperature" },
+      };
+      card.hass = hass;
+      const root = card.shadowRoot;
+      const pipe = root.querySelector(".hpfc-pipe-group .hpfc-pipe");
+      const gradient = pipe.getAttribute("stroke").replace(/^url\(#(.+)\)$/, "$1");
+      const out = {
+        badge: root.querySelector(".hpfc-badge:not(.hpfc-badge-plain) rect:not(.hpfc-badge-under)").style.fill,
+        pipe: root.querySelector(`#${gradient} stop`).getAttribute("stop-color"),
+        value: root.querySelector(".hpfc-circuit .hpfc-readout .hpfc-value").style.fill,
+      };
+      card.remove();
+      return out;
+    };
+    return { celsius: build("60", "°C"), fahrenheit: build("140", "°F"), coolC: build("20", "°C"), coolF: build("68", "°F") };
+  });
+  assert.deepEqual(fills.fahrenheit, fills.celsius, "140 °F is 60 °C");
+  assert.deepEqual(fills.coolF, fills.coolC, "68 °F is 20 °C");
+});
