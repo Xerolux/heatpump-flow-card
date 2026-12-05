@@ -4229,3 +4229,61 @@ test("a real tap on a value inside the heat pump panel triggers one action", asy
   const fired = await page.evaluate(() => window.moreInfo);
   assert.deepEqual(fired, ["sensor.hp_power"], `one tap fired: ${fired.join(", ")}`);
 });
+
+test("a removed card skips the update pass for a late answer", async () => {
+  await page.goto(`${previewUrl}?layout=full`);
+  const result = await page.evaluate(async () => {
+    const card = document.createElement("heatpump-flow-card");
+    card.setConfig(JSON.parse(JSON.stringify(window.previewConfigs.full)));
+    let release;
+    const answer = new Promise((resolve) => {
+      release = resolve;
+    });
+    const hass = window.makeHass("en");
+    const callWS = hass.callWS.bind(hass);
+    // the recorder takes its time
+    hass.callWS = (msg) => (/statistics/.test(msg.type) ? answer : callWS(msg));
+    let passes = 0;
+    const update = card._update.bind(card);
+    card._update = (...args) => {
+      passes += 1;
+      return update(...args);
+    };
+    document.body.appendChild(card);
+    card.hass = hass;
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    card.remove();
+    const before = passes;
+    release({});
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    return {
+      late: passes - before,
+      kept: Object.values(card._sparkStore || {}).every((store) => store.mode !== null),
+    };
+  });
+  assert.equal(result.late, 0, "a late answer ran an update pass on the detached card");
+  assert.equal(result.kept, true, "the answer is kept for when the card returns");
+});
+
+test("animations pause while the card is out of view", async () => {
+  await page.goto(`${previewUrl}?layout=dual`);
+  const states = await page.evaluate(async () => {
+    const card = document.getElementById("card-dual");
+    const svg = card.shadowRoot.querySelector("svg.hpfc-svg");
+    const dots = card.shadowRoot.querySelector(".hpfc-pipe-group:not(.hpfc-stopped) .hpfc-dots");
+    const play = () => getComputedStyle(dots).animationPlayState;
+    const visible = play();
+    card.style.position = "absolute";
+    card.style.top = "-4000px";
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    const away = { marked: svg.classList.contains("hpfc-offscreen"), play: play() };
+    card.style.position = "";
+    card.style.top = "";
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    return { visible, away, back: play() };
+  });
+  assert.equal(states.visible, "running");
+  assert.equal(states.away.marked, true, "the card off screen is not marked");
+  assert.equal(states.away.play, "paused", "the dots keep running off screen");
+  assert.equal(states.back, "running", "the dots stay paused after the card is back");
+});

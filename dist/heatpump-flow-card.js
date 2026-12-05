@@ -466,13 +466,15 @@ async function fetchSparkline(card, scene, spark) {
     if (points.length) {
       store.points = points;
       store.mode = "stats";
-      spark.update(hass);
+      // The answer is kept for a card that returns; the pass over a tree that
+      // is not in the document is not worth making.
+      if (card.isConnected) spark.update(hass);
       return;
     }
   }
   // Nothing to plot from the recorder: the ring buffer takes over.
   store.mode = "buffer";
-  spark.update(hass);
+  if (card.isConnected) spark.update(hass);
 }
 
 /**
@@ -642,7 +644,7 @@ async function fetchStats(card, scene, entry) {
   // The card may have redrawn while we waited - the old chips are gone.
   if (card._scene !== scene) return;
   store.value = response ? spec.read(response, hass) : null;
-  card._update();
+  if (card.isConnected) card._update();
 }
 
 /** Refreshes the registered questions, never twice inside one window. */
@@ -6532,6 +6534,9 @@ svg.hpfc-passive .hpfc-circuit.hpfc-cooling .hpfc-wave { animation-duration: 5.6
 
 /* Anyone who asked the system for less motion gets stillness everywhere:
    no turning, no travelling dots, no steam, no glow. */
+/* Out of view, everything stands still; the timeline resumes where it was. */
+.hpfc-offscreen, .hpfc-offscreen * { animation-play-state: paused !important; }
+
 @media (prefers-reduced-motion: reduce) {
   .hpfc-spin, .hpfc-dots, .hpfc-heatwave, .hpfc-sun, .hpfc-flowing rect,
   .hpfc-bubbles circle, .hpfc-drops circle, .hpfc-steam path,
@@ -6618,10 +6623,29 @@ class HeatpumpFlowCard extends HTMLElement {
     }
     // Re-measure text once the card is actually laid out.
     this._update();
+    this._watchVisibility();
+  }
+
+  /**
+   * Stillness while the card is out of view: the dots, fans and waves cost
+   * compositor time that a scroller never sees. Resumes where it stood.
+   */
+  _watchVisibility() {
+    if (this._observer || typeof IntersectionObserver !== "function" || !this._scene) return;
+    this._observer = new IntersectionObserver((entries) => {
+      for (const entry of entries) {
+        entry.target.classList.toggle("hpfc-offscreen", !entry.isIntersecting);
+      }
+    });
+    this._observer.observe(this._scene.svg);
   }
 
   _render() {
     this.closeZoom();
+    if (this._observer) {
+      this._observer.disconnect();
+      this._observer = null;
+    }
     const root = this.shadowRoot;
     this._control = null;
     this._popover = null;
@@ -6665,6 +6689,7 @@ class HeatpumpFlowCard extends HTMLElement {
     if (typeof window.requestAnimationFrame === "function") {
       window.requestAnimationFrame(() => this._update());
     }
+    this._watchVisibility();
   }
 
   _update(signature) {
@@ -6981,6 +7006,10 @@ class HeatpumpFlowCard extends HTMLElement {
 
   disconnectedCallback() {
     this.closeZoom();
+    if (this._observer) {
+      this._observer.disconnect();
+      this._observer = null;
+    }
   }
 
   getCardSize() {
