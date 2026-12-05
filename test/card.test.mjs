@@ -869,7 +869,7 @@ function renderRefCircuit(heatpump, sensors = REF_CIRCUIT_SENSORS) {
               colored: readout.querySelector(".hpfc-value").style.fill !== "",
             }))
           : [],
-        dots: circuit ? circuit.querySelectorAll(".hpfc-ref-dot").length : 0,
+        dots: circuit ? circuit.querySelectorAll(".hpfc-ref-dot:not(.hpfc-ref-marker)").length : 0,
         spinners: circuit ? circuit.querySelectorAll(".hpfc-spin").length : 0,
       };
       card.remove();
@@ -891,7 +891,7 @@ test("the refrigerant circuit lists the four loop temperatures in loop order", a
     result.readouts.map((readout) => readout.value.replace(",", ".")),
     ["69.2 °C", "52.8 °C", "43.2 °C", "30.7 °C"]
   );
-  assert.equal(result.dots, 4);
+  assert.equal(result.dots, 4, "four numbered dots on the loop");
   assert.equal(result.spinners, 1);
   // refrigerant temperatures run past the card's colour scale, so they stay neutral
   assert.ok(result.readouts.every((readout) => !readout.colored));
@@ -3743,4 +3743,42 @@ test("a long status text stays inside its chip", async () => {
     return { inside: text.left >= rect.left + 4 && text.right <= rect.right - 4, label: chip.querySelector("text").textContent };
   });
   assert.equal(inside.inside, true, `the status text leaves its chip: "${inside.label}"`);
+});
+
+test("the refrigerant list fits in French and Italian", async () => {
+  const fits = {};
+  for (const lang of ["fr", "it"]) {
+    fits[lang] = await page.evaluate(
+      ({ lang, heatpump }) => {
+        const card = document.createElement("heatpump-flow-card");
+        card.setConfig({ type: "custom:heatpump-flow-card", layout: "single", heatpump });
+        card.hass = window.makeHass(lang);
+        document.body.appendChild(card);
+        const list = card.shadowRoot.querySelector(".hpfc-ref-circuit");
+        const labels = [...list.querySelectorAll(".hpfc-readout .hpfc-label")].map((node) => ({
+          text: node.textContent,
+          rect: node.getBoundingClientRect(),
+        }));
+        const clear = labels.every((a, i) =>
+          labels.every(
+            (b, j) =>
+              i === j ||
+              a.rect.right <= b.rect.left ||
+              a.rect.left >= b.rect.right ||
+              a.rect.bottom <= b.rect.top ||
+              a.rect.top >= b.rect.bottom
+          )
+        );
+        const marked = list.querySelectorAll(".hpfc-ref-marker").length;
+        card.remove();
+        return { clear, marked, words: labels.map((label) => label.text) };
+      },
+      { lang, heatpump: refCircuitFields }
+    );
+  }
+  for (const [lang, state] of Object.entries(fits)) {
+    assert.equal(state.clear, true, `${lang}: the list labels run into each other: ${state.words.join(" | ")}`);
+    assert.equal(state.marked, 4, `${lang}: every reading carries its number`);
+  }
+  assert.deepEqual(fits.fr.words[2], "Ligne liquide");
 });

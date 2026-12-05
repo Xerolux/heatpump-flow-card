@@ -1434,19 +1434,21 @@ function createSparkline(scene, block, x, y, field, options) {
 function drawReadout(scene, group, x, y, label, field, options) {
   const opts = options || {};
   const anchor = opts.anchor || "start";
+  // An indented value leaves room for a marker in front of it.
+  const valueX = x + (opts.indent || 0);
   const block = svgEl("g", { class: "hpfc-readout" });
   const labelEl = svgText(x, y, label, { class: "hpfc-label", "text-anchor": anchor });
   block.appendChild(labelEl);
-  const value = svgText(x, y + 16, "–", {
+  const value = svgText(valueX, y + 16, "–", {
     class: opts.strong ? "hpfc-value hpfc-value-strong" : "hpfc-value",
     "text-anchor": anchor,
   });
   block.appendChild(value);
   const affordance = svgEl("line", {
     class: "hpfc-affordance",
-    x1: x,
+    x1: valueX,
     y1: y + 21,
-    x2: x,
+    x2: valueX,
     y2: y + 21,
   });
   block.appendChild(affordance);
@@ -1506,7 +1508,7 @@ function drawReadout(scene, group, x, y, label, field, options) {
     }
     affordance.style.display = operable && width > 0 ? "" : "none";
     if (operable && width > 0) {
-      const start = anchor === "middle" ? x - width / 2 : anchor === "end" ? x - width : x;
+      const start = anchor === "middle" ? valueX - width / 2 : anchor === "end" ? valueX - width : valueX;
       affordance.setAttribute("x1", String(start));
       affordance.setAttribute("x2", String(start + width));
     }
@@ -1846,7 +1848,7 @@ const TEXTS = {
     aux_heat: "Chauffage d'appoint",
     discharge: "Refoulement",
     condenser: "Condenseur",
-    liquid_line: "Ligne de liquide",
+    liquid_line: "Ligne liquide",
     suction: "Gaz aspiré",
     heater: "Résistance",
     defrosting: "Dégivrage",
@@ -2755,12 +2757,20 @@ function drawRefCircuit(scene, parent, box, cfg, running) {
     return dot;
   });
 
-  // readings, two by two
+  // readings, two by two: the number sits in front of the value, the same
+  // marker as on the loop, so the label keeps the whole column
   const gridY = box.y + 122;
+  const markers = [];
   REF_CIRCUIT_POINTS.forEach((point, index) => {
-    const x = box.x + 14 + (index % 2) * 92;
+    const x = box.x + 12 + (index % 2) * 90;
     const y = gridY + Math.floor(index / 2) * 38;
-    drawReadout(scene, group, x, y, `${index + 1} ${texts[point.text]}`, cfg[point.field], {});
+    drawReadout(scene, group, x, y, texts[point.text], cfg[point.field], { labelWidth: 86, indent: 18 });
+    const marker = svgEl("g", { class: "hpfc-ref-dot hpfc-ref-marker" }, [
+      svgEl("circle", { cx: x + 7, cy: y + 12, r: 6.5 }),
+      svgText(x + 7, y + 14.6, String(index + 1), { "text-anchor": "middle" }),
+    ]);
+    group.appendChild(marker);
+    markers.push(marker);
   });
 
   scene.add(() => {
@@ -2774,7 +2784,9 @@ function drawRefCircuit(scene, parent, box, cfg, running) {
     }
     REF_CIRCUIT_POINTS.forEach((point, index) => {
       const field = cfg[point.field];
-      dots[index].classList.toggle("hpfc-unset", !field || isMissing(stateOf(hass, field)));
+      const unset = !field || isMissing(stateOf(hass, field));
+      dots[index].classList.toggle("hpfc-unset", unset);
+      markers[index].classList.toggle("hpfc-unset", unset);
     });
   });
 }
