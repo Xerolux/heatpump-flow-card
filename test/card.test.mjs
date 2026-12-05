@@ -3719,3 +3719,28 @@ test("hot-water columns share the width they are drawn in", async () => {
   assert.equal(result.withBadge.drawn, 3);
   assert.equal(result.withBadge.onBadge, false, "the flow badge sits on a value");
 });
+
+test("a long status text stays inside its chip", async () => {
+  const inside = await page.evaluate(() => {
+    const card = document.createElement("heatpump-flow-card");
+    card.setConfig({
+      type: "custom:heatpump-flow-card",
+      layout: "single",
+      heatpump: { power: "sensor.hp_power", status: "sensor.hp_status_long" },
+    });
+    const hass = window.makeHass("de");
+    hass.states["sensor.hp_status_long"] = {
+      entity_id: "sensor.hp_status_long",
+      state: "Heizen mit Wärmeübergabe über Pufferspeicher",
+      attributes: {},
+    };
+    document.body.appendChild(card);
+    card.hass = hass;
+    const chip = card.shadowRoot.querySelector(".hpfc-heatpump .hpfc-chip");
+    const text = chip.querySelector("text").getBoundingClientRect();
+    const rect = chip.querySelector("rect").getBoundingClientRect();
+    card.remove();
+    return { inside: text.left >= rect.left + 4 && text.right <= rect.right - 4, label: chip.querySelector("text").textContent };
+  });
+  assert.equal(inside.inside, true, `the status text leaves its chip: "${inside.label}"`);
+});

@@ -2232,10 +2232,11 @@ function drawChip(scene, group, box, field, options) {
     const hass = scene.hass();
     const info = opts.resolve ? opts.resolve(hass) : {};
     const label = info.text !== undefined ? info.text : opts.text || displayValue(hass, field, "");
-    text.textContent = label;
     const controls = scene.config.controls !== false && field && field.entity;
     const operable = Boolean(controls && isControllable(hass, field.entity));
     const menu = Boolean(controls && opensPanel(hass, field.entity));
+    // A controller's wording can be a whole sentence; it gives way to the chip.
+    shrinkToFit(text, label, box.w - 24 - (menu ? 14 : 0));
     const classes = ["hpfc-chip"];
     if (info.mode) classes.push(`hpfc-mode-${info.mode}`);
     if (info.active) classes.push("hpfc-chip-active");
