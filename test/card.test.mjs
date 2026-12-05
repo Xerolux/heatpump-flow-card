@@ -3782,3 +3782,30 @@ test("the refrigerant list fits in French and Italian", async () => {
   }
   assert.deepEqual(fits.fr.words[2], "Ligne liquide");
 });
+
+test("heat output fits in French, Italian and Dutch", async () => {
+  const cut = await page.evaluate(() => {
+    const found = [];
+    for (const lang of ["fr", "it", "nl"]) {
+      const card = document.createElement("heatpump-flow-card");
+      card.setConfig({
+        type: "custom:heatpump-flow-card",
+        layout: "single",
+        heatpump: {
+          power: "sensor.hp_power",
+          flow_temp: "sensor.hp_flow_temperature",
+          cop: "sensor.hp_cop",
+          thermal_power: { calculate: true, power: "sensor.hp_power", cop: "sensor.hp_cop" },
+        },
+      });
+      card.hass = window.makeHass(lang);
+      document.body.appendChild(card);
+      for (const label of card.shadowRoot.querySelectorAll(".hpfc-heatpump .hpfc-readout .hpfc-label")) {
+        if (/…$/.test(label.textContent)) found.push(`${lang}: ${label.textContent}`);
+      }
+      card.remove();
+    }
+    return found;
+  });
+  assert.deepEqual(cut, [], `a readout of the heat pump is cut short: ${cut.join(", ")}`);
+});
