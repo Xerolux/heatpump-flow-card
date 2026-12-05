@@ -21,6 +21,74 @@ changes shipped with the next tagged release.
 
 ## [Unreleased]
 
+## [1.17.0] - 2026-12-05
+
+A full audit of the card — every layout in six languages and both themes, the
+values it shows, and what a single Home Assistant push costs — found places
+where the drawing sat on itself, readings that were shown wrong or not at all,
+and an update pass that did far more than it needed to. This release fixes all
+of it and gives the repository a check that holds it.
+
+### ⚠️ Upgrade notes
+
+- **No configuration changes.** Every option works as before, and rolling back
+  to 1.16.1 keeps every configuration working.
+- **Some panels are taller.** A heat pump with more than three readouts, an
+  aux heat plate and a bus with more than six nodes take more room.
+- **Compact layouts with circuits grow downwards.** Circuit panels are 134 px
+  tall in every layout now, so the pump never sits on a value.
+
+### 🐛 Bugfixes
+
+- **A tap does one thing.** Tapping a reading inside the heat pump panel opened
+  its own more-info dialog and, half a second later, the panel's too.
+- **Nothing sits on anything.** Pump icons on flow values, heat waves running
+  into readings, the hot-water flow badge on the pump readout, a status
+  sentence leaving its chip, the refrigerant list in French and Italian, cut
+  titles — all fixed, in every language.
+- **Every heat pump readout gets its row.** The panel drew the first three and
+  dropped the rest, although seven of the shipped examples configure four or
+  five.
+- **The aux heat plate shows its whole label.** "Zusatzheizung" and its
+  translations were cut to "ZUSATZHE…"; the plate is two lines now.
+- **Electric tiles read in full.** A tile's name takes two lines instead of
+  ending in "…", more than six tiles wrap onto another row, and the tiles honour
+  `pv.flow_threshold` like the round nodes do.
+- **Lists add up in one unit.** 1000 W and 2 kW read "1,002 W": a kW meter
+  among W meters is converted first, and the sum is formatted like a single
+  sensor.
+- **A `unit:` override reaches the sparkline.** Until now the live tip and the
+  history were three orders of magnitude apart.
+- **Fahrenheit plants are coloured right.** Pipes, badges, values, the tank and
+  the emitters work on the Celsius equivalent, as the solar collector's rule
+  does.
+- **The visual editor keeps what it does not show.** Saving dropped
+  `electrics`, `dim_inactive`, `circuits: false` and Home Assistant's own
+  `view_layout` and `grid_options`.
+- **An unknown status follows the running state** instead of colouring the chip
+  as heating while the compressor is off.
+- **Smaller things.** A wood stove or solar charge shimmers the tank, a plain
+  badge hides the pipe behind it, and a value that rounds to zero prints
+  without a sign.
+
+### ✨ New
+
+- **One check holds the drawing.** `npm run check:overlaps` renders all sixteen
+  layouts in six languages and both themes, plus six stress configurations, and
+  fails on anything that sits on anything.
+
+### 💼 Maintenance
+
+- **The update pass does no redundant work.** A label is measured once and a
+  write that would repeat the previous one is skipped: on the fullest layout a
+  push costs 1.0 ms instead of 3.4 ms, with 17 text measurements and 136
+  attribute writes gone.
+- **A card out of view stands still.** Animations pause while the card is
+  scrolled past, and a recorder answer for a removed card no longer runs an
+  update pass.
+- **The editor keeps its schema object** between keystrokes, so Home
+  Assistant's form is not rebuilt for every character.
+
 ## [1.16.1] - 2026-11-24
 
 The release notes get a fixed shape, the one the iDM heat-pump integration
