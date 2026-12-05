@@ -3912,40 +3912,67 @@ function drawElectrics(scene, box, nodes) {
   else drawElectricsTiles(scene, box, nodes);
 }
 
+/** How tall the electrical side is: the hub by its devices, the tiles by their rows. */
+function busHeight(config, electrics) {
+  if (config.electrics_style === "hub") return hubHeight(electrics);
+  if (config.electrics_style === "flow") return 110;
+  return 110 + 70 * (Math.ceil(electrics.length / 6) - 1);
+}
+
 function drawElectricsTiles(scene, box, nodes) {
   const texts = textsFor(scene.hass());
   const busY = box.y + 10;
   const tileY = box.y + 40;
   const tileH = 56;
   const gap = 14;
-  const tileW = Math.min(150, Math.max(96, (box.w - gap * (nodes.length - 1)) / nodes.length));
-  const span = tileW * nodes.length + gap * (nodes.length - 1);
-  const startX = box.x + Math.max(0, (box.w - span) / 2);
+  // Up to six tiles on a row. A fuller bus wraps onto another rather than
+  // squeezing every tile - and with ten nodes, drawing its last one off the
+  // canvas.
+  const perRow = Math.max(1, Math.min(nodes.length, 6));
+  const tileW = Math.min(150, (box.w - gap * (perRow - 1)) / perRow);
+  const flowThreshold = scene.config.pv ? scene.config.pv.flow_threshold : undefined;
 
   const placed = nodes.map((node, index) => {
-    const x = startX + index * (tileW + gap);
-    return { ...node, x, cx: x + tileW / 2, direction: electricDirection(node) };
+    const row = Math.floor(index / perRow);
+    const inRow = Math.min(perRow, nodes.length - row * perRow);
+    const span = tileW * inRow + gap * (inRow - 1);
+    const x = box.x + Math.max(0, (box.w - span) / 2) + (index % perRow) * (tileW + gap);
+    const y = tileY + row * (tileH + gap);
+    return {
+      ...node,
+      x,
+      y,
+      cx: x + tileW / 2,
+      busY: busY + row * (tileH + gap),
+      // the tiles read pv.flow_threshold like the round nodes do
+      direction: electricDirection({
+        ...node,
+        field: { ...node.field, threshold: node.field.threshold ?? flowThreshold },
+      }),
+    };
   });
 
-  // the bus everything hangs off
-  if (placed.length > 1) {
+  // the bus every row of tiles hangs off
+  for (let row = 0; row < placed.length; row += perRow) {
+    const line = placed.slice(row, row + perRow);
+    if (line.length < 2) continue;
     drawPipe(scene, {
       points: [
-        [placed[0].cx, busY],
-        [placed[placed.length - 1].cx, busY],
+        [line[0].cx, line[0].busY],
+        [line[line.length - 1].cx, line[0].busY],
       ],
       role: "pv",
       className: "hpfc-energy",
-      part: "power-bus",
-      active: (hass) => placed.some((node) => node.direction(hass) !== null),
+      part: row ? `power-bus-${row / perRow + 1}` : "power-bus",
+      active: (hass) => line.some((node) => node.direction(hass) !== null),
     });
   }
 
   for (const node of placed) {
     drawPipe(scene, {
       points: [
-        [node.cx, busY],
-        [node.cx, tileY],
+        [node.cx, node.busY],
+        [node.cx, node.y],
       ],
       role: "pv",
       className: "hpfc-energy",
@@ -3956,11 +3983,13 @@ function drawElectricsTiles(scene, box, nodes) {
 
     const group = svgEl("g", { class: `hpfc-node hpfc-enode hpfc-enode-${node.key}` });
     group.appendChild(
-      svgEl("rect", { x: node.x, y: tileY, width: tileW, height: tileH, rx: 14, class: "hpfc-panel" })
+      svgEl("rect", { x: node.x, y: node.y, width: tileW, height: tileH, rx: 14, class: "hpfc-panel" })
     );
-    group.appendChild(electricGlyph(node, node.x + 12, tileY + tileH / 2));
-    const label = svgText(node.x + 40, tileY + 24, "", { class: "hpfc-label" });
-    const value = svgText(node.x + 40, tileY + 42, "–", { class: "hpfc-value" });
+    group.appendChild(electricGlyph(node, node.x + 12, node.y + tileH / 2));
+    // The name takes two lines when it is long; the value sits on one
+    // baseline for every tile, under the shorter names as well.
+    const label = svgText(node.x + 40, node.y + 19, "", { class: "hpfc-label" });
+    const value = svgText(node.x + 40, node.y + 46, "–", { class: "hpfc-value" });
     group.appendChild(label);
     group.appendChild(value);
     scene.root.appendChild(group);
@@ -3977,7 +4006,8 @@ function drawElectricsTiles(scene, box, nodes) {
       label,
       value,
       titleWidth: tileW - 52,
-      glyphY: tileY + tileH / 2,
+      glyphY: node.y + tileH / 2,
+      fullLabel: true,
     });
   }
 }
@@ -5207,7 +5237,7 @@ function buildNarrowScene(card, config) {
   let cursorY = hpY + topH + (statusRows ? statusRows * 32 + 4 : G.gapY);
   const electrics = hasElectrics(config) ? electricNodes(config) : [];
   const showElectrics = electrics.length > 1;
-  const electricsHeight = config.electrics_style === "hub" ? hubHeight(electrics) : 110;
+  const electricsHeight = busHeight(config, electrics);
 
   const height =
     consumers.reduce((sum, item) => sum + item.h + G.gapY, 0) + cursorY + (showElectrics ? electricsHeight : 0);
@@ -5553,7 +5583,7 @@ function buildScene(card) {
   const laneB = laneBase + 54;
   const stripAt = G.pad + contentH + (solarLanes ? laneB - laneBase + 35 : 4);
   const stripY = solarLanes ? stripAt + statusH - 4 + G.pad : G.pad + contentH + statusH + G.pad;
-  const electricsHeight = config.electrics_style === "hub" ? hubHeight(electrics) : 110;
+  const electricsHeight = busHeight(config, electrics);
   const height = stripY + (showElectrics ? electricsHeight : 0);
 
   // ---- scene scaffolding ----------------------------------------------

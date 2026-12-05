@@ -1780,10 +1780,13 @@ test("house consumption can be calculated from mixed-unit inverter and grid powe
     const house = root.querySelector(".hpfc-enode-house");
     const branch = root.querySelector('.hpfc-pipe-group[data-part="power-house"]');
     const state = {
-      label: house.querySelector(".hpfc-label").textContent,
-      value: house.querySelector(".hpfc-value").textContent,
-      active: !branch.classList.contains("hpfc-stopped"),
-      towardsBus: branch.querySelector(".hpfc-dots").classList.contains("hpfc-dots-reverse"),
+    // a long name takes two lines on its tile: read it the way it is said
+    label: [...house.querySelector(".hpfc-label").querySelectorAll("tspan")]
+      .map((span) => span.textContent)
+      .join(" "),
+    value: house.querySelector(".hpfc-value").textContent,
+    active: !branch.classList.contains("hpfc-stopped"),
+    towardsBus: branch.querySelector(".hpfc-dots").classList.contains("hpfc-dots-reverse"),
     };
     card.remove();
     return state;
@@ -3865,4 +3868,52 @@ test("every heat pump readout gets its row", async () => {
   assert.equal(result.three.labels.length, 3);
   assert.equal(result.five.labels.length, 5, `only these are drawn: ${result.five.labels.join(", ")}`);
   assert.equal(result.five.panel, result.three.panel + 2 * 38, "the panel grows with its rows");
+});
+
+test("tiles wrap inside the canvas and honour the flow threshold", async () => {
+  const result = await page.evaluate(() => {
+    // the fullest bus there can be: six of its own nodes and four custom consumers
+    const consumers = "ABCD".split("").map((letter) => `sensor.node_${letter}`);
+    for (const entity of consumers) {
+      window.demoStates[entity] = {
+        entity_id: entity,
+        state: "20",
+        attributes: { unit_of_measurement: "W", device_class: "power" },
+      };
+    }
+    const card = document.createElement("heatpump-flow-card");
+    card.setConfig({
+      type: "custom:heatpump-flow-card",
+      layout: "pv-single",
+      heatpump: { power: "sensor.hp_power" },
+      pv: {
+        power: "sensor.pv_power",
+        battery_power: "sensor.battery_power",
+        grid_power: "sensor.grid_power",
+        house: "sensor.house_power",
+        wallbox: "sensor.wallbox_power",
+        flow_threshold: 25,
+        consumers,
+      },
+      circuits: [],
+    });
+    document.body.appendChild(card);
+    card.hass = window.makeHass("en");
+    const root = card.shadowRoot;
+    const canvas = root.querySelector("svg.hpfc-svg").getBoundingClientRect();
+    const tiles = [...root.querySelectorAll(".hpfc-enode")];
+    const outside = tiles.filter((node) => {
+      const rect = node.getBoundingClientRect();
+      return rect.left < canvas.left - 1 || rect.right > canvas.right + 1 || rect.bottom > canvas.bottom + 1;
+    }).length;
+    const rows = new Set(tiles.map((node) => Math.round(node.querySelector("rect").getBoundingClientRect().top))).size;
+    const running = root.querySelector(".hpfc-enode-consumer-0").classList.contains("hpfc-running");
+    const out = { tiles: tiles.length, outside, rows, running };
+    card.remove();
+    return out;
+  });
+  assert.equal(result.tiles, 10);
+  assert.equal(result.outside, 0, "a tile is drawn past the canvas");
+  assert.equal(result.rows, 2, "ten tiles take two rows of at most six");
+  assert.equal(result.running, false, "20 W is below a threshold of 25 W");
 });
