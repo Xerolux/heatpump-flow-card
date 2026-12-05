@@ -3809,3 +3809,40 @@ test("heat output fits in French, Italian and Dutch", async () => {
   });
   assert.deepEqual(cut, [], `a readout of the heat pump is cut short: ${cut.join(", ")}`);
 });
+
+test("long names stay inside their panel", async () => {
+  const hits = await page.evaluate(() => {
+    const config = JSON.parse(JSON.stringify(window.previewConfigs.full));
+    config.heatpump.name = "Wärmepumpe mit integrierter Hydraulikweiche";
+    config.buffer.name = "Pufferspeicher Heizungswasser Süd";
+    config.pv.name = "Photovoltaikanlage Norddach und Westdach";
+    config.solar.name = "Solarkollektoren Dach Süd";
+    config.pv.battery = { entities: ["sensor.battery_1_soc", "sensor.battery_2_soc"], name: "Batteriespeicher Keller Nordseite" };
+    const card = document.createElement("heatpump-flow-card");
+    card.setConfig(config);
+    card.hass = window.makeHass("en");
+    document.body.appendChild(card);
+    const root = card.shadowRoot;
+    const found = [];
+    for (const panel of root.querySelectorAll(".hpfc-node")) {
+      const plate = panel.querySelector(".hpfc-panel");
+      const title = panel.querySelector(".hpfc-title");
+      if (!plate || !title) continue;
+      const rect = title.getBoundingClientRect();
+      const box = plate.getBoundingClientRect();
+      if (rect.left < box.left || rect.right > box.right) found.push(title.textContent);
+    }
+    // a tank title is centred over a narrow tank: it may reach past it, but never into a badge
+    const tankTitle = root.querySelector(".hpfc-buffer .hpfc-title, .hpfc-tank .hpfc-title");
+    const titleRect = tankTitle.getBoundingClientRect();
+    for (const badge of root.querySelectorAll(".hpfc-badge rect")) {
+      const rect = badge.getBoundingClientRect();
+      if (titleRect.left < rect.right && titleRect.right > rect.left && titleRect.top < rect.bottom && titleRect.bottom > rect.top) {
+        found.push(`${tankTitle.textContent} over a badge`);
+      }
+    }
+    card.remove();
+    return found;
+  });
+  assert.deepEqual(hits, [], `a title leaves its room: ${hits.join(", ")}`);
+});

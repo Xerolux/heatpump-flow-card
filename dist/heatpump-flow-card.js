@@ -2187,15 +2187,12 @@ function drawBottomReadouts(scene, group, box, items) {
   const columns = Math.min(usable.length, 2);
   const width = (box.w - 28) / columns;
   usable.slice(0, 2).forEach((item, index) => {
-    drawReadout(
-      scene,
-      group,
-      box.x + 14 + width * index,
-      box.y + box.h - 30,
-      item.label,
-      item.field,
-      { colorize: item.colorize, strong: index === 0 }
-    );
+    drawReadout(scene, group, box.x + 14 + width * index, box.y + box.h - 30, item.label, item.field, {
+      colorize: item.colorize,
+      strong: index === 0,
+      // a name of the user's own gives way to its column
+      labelWidth: width - 8,
+    });
   });
 }
 
@@ -2805,6 +2802,8 @@ function drawHeatPump(scene, box, cfg) {
     entity: cfg.entity,
     tap_action: cfg.tap_action,
     hold_action: cfg.hold_action,
+    // the status dot keeps its corner
+    titleWidth: box.w - 48,
   });
   group.classList.add("hpfc-heatpump");
 
@@ -3055,6 +3054,8 @@ function drawWoodStove(scene, box, cfg) {
     entity: cfg.entity,
     tap_action: cfg.tap_action,
     hold_action: cfg.hold_action,
+    // the status dot keeps its corner
+    titleWidth: box.w - 48,
   });
   group.classList.add("hpfc-woodstove");
 
@@ -3120,12 +3121,12 @@ function drawTank(scene, box, cfg, options) {
   );
 
   if (opts.title) {
-    group.appendChild(
-      svgText(box.x + box.w / 2, box.y + 16, opts.title, {
-        class: "hpfc-title",
-        "text-anchor": "middle",
-      })
-    );
+    const title = svgText(box.x + box.w / 2, box.y + 16, opts.title, {
+      class: "hpfc-title",
+      "text-anchor": "middle",
+    });
+    group.appendChild(title);
+    if (opts.titleWidth) fitText(scene, title, opts.title, opts.titleWidth);
   }
   if (opts.subtitle) {
     const subtitle = svgText(box.x + box.w / 2, box.y + 34, "", {
@@ -3365,6 +3366,7 @@ function drawPv(scene, box, cfg) {
     entity: cfg.entity || (cfg.power ? cfg.power.entity : undefined),
     tap_action: cfg.tap_action,
     hold_action: cfg.hold_action,
+    titleWidth: box.w - 28,
   });
   group.classList.add("hpfc-pv");
 
@@ -4068,6 +4070,7 @@ function drawSolar(scene, box, cfg) {
     entity: cfg.entity || (cfg.collector_temp ? cfg.collector_temp.entity : undefined),
     tap_action: cfg.tap_action,
     hold_action: cfg.hold_action,
+    titleWidth: box.w - 28,
   });
   group.classList.add("hpfc-solar");
 
@@ -5262,6 +5265,8 @@ function buildNarrowScene(card, config) {
       heaterMode: config.buffer.heater_mode,
       heaterLabel: texts.heater,
       title: config.buffer.name || texts.buffer,
+      // a centred title may reach a little past the narrow tank
+      titleWidth: G.buffer.w + 24,
       subtitle: config.buffer.charge ? { label: texts.charge, field: config.buffer.charge } : null,
       coil: false,
       charging: heatpump.running,
@@ -5623,6 +5628,10 @@ function buildScene(card) {
       heaterMode: config.buffer.heater_mode,
       heaterLabel: texts.heater,
       title: config.buffer.name || texts.buffer,
+      // the hot-water flow badge sits beside the tank: the title keeps to the
+      // tank itself there, and may reach a little past it everywhere else
+      titleWidth:
+        config.dhw && config.dhw.flow_rate && config.dhw.flow_rate.entity ? G.buffer.w : G.buffer.w + 24,
       subtitle: config.buffer.charge ? { label: texts.charge, field: config.buffer.charge } : null,
       coil: Boolean(config.solar),
       charging: heatpump.running,
