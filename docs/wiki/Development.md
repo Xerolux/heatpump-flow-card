@@ -49,6 +49,21 @@ console errors, taps toggle, press, open option lists and steppers, idle
 circuits stay idle, pipes get their colours, and the editor round-trips a
 configuration without losing YAML-only options.
 
+```bash
+npm run check:overlaps   # nothing sits on anything, in any language or theme
+```
+
+The overlap check renders all sixteen demo layouts in the six languages and both
+themes, plus six stress configurations it mounts itself — long names, every heat
+pump readout at once, seven circuits, circuits without any optional field, a
+hot-water panel with every field and the fullest bus. It measures texts, plates
+(badges, tank pills, chips, the aux plate), icons (pump, valve, status dot) and
+running heat waves with their travel, and fails on a text over another text, a
+text over a plate, an icon or a wave, a badge on anything, a chip's text leaving
+its chip, a text leaving its panel, a node leaving the canvas, a pipe through a
+status chip or a hub route through a caption. A finding on a new drawing is a
+defect: fix the drawing, not the rule.
+
 ## Screenshots
 
 ```bash

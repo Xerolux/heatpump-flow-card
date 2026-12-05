@@ -287,7 +287,9 @@ pv:
 ```
 
 Powers, energies and flow rates are **added up**; percentages and temperatures
-are **averaged**. Override it, and set the usual extras, with the long form:
+are **averaged** — in the unit of the first reading, so a kW meter among W
+meters is converted first, and formatted the way Home Assistant formats a
+single sensor. Override it, and set the usual extras, with the long form:
 
 ```yaml
 power:
@@ -356,7 +358,7 @@ readable, so on a 4K or 8K panel it stops there and centres instead.
 | `entity` | Tapping the heat pump switches this entity |
 | `state_entity` | Decides whether the heat pump counts as running |
 | `mode` | Operating mode; `heat`/`cool`/`water`/`defrost`/`idle` are detected from the state text, and `hvac_action` of a `climate` entity is used automatically |
-| `power`, `cop`, `outside_temp`, `compressor` | Values shown next to the unit (the first three are displayed, the compressor also sets the fan speed) |
+| `power`, `cop`, `outside_temp`, `compressor` | Readouts beside the unit — every configured one is displayed, and the compressor also sets the fan speed |
 | `thermal_power` | Thermal output, its own readout — a plain heat meter, or `{ calculate: true, power: sensor.hp_power, cop: sensor.hp_cop }` computes it from the draw times the COP (#41) |
 | `alarm`, `message` | A fault turns the panel's frame red; the controller's wording lands in the status strip below the plant |
 | `reason`, `smart_grid`, `cycles_today`, `defrosts_today` | Status strip below the plant: why it runs, the SG-Ready state, the day's compressor and defrost starts |
@@ -392,6 +394,9 @@ circuits.
 `flow_rate` is the fresh-water station's litres per minute — a badge under the
 tank's inlet that pulses while someone draws water, and above 0.5 l/min (or
 `threshold`) the tank counts as running.
+
+The panel shows the current temperature, the setpoint, the charge level and the
+pump beside the tank: three readouts, a fourth where the panel is wide enough.
 
 ### `pv` / `solar`
 
@@ -556,7 +561,8 @@ Pipes and values follow one temperature ramp: deep blue below 0 °C, light blue
 around 15 °C, neutral grey at room temperature, amber from 30 °C, orange from
 40 °C and red from 50 °C. Values close to room temperature keep the normal text
 colour so they stay readable. Set `temperature_colors: false` for the classic
-red-flow / blue-return scheme.
+red-flow / blue-return scheme. A plant that reports °F or K is coloured by its
+Celsius equivalent.
 
 ## More
 

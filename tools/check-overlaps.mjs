@@ -213,15 +213,15 @@ const stressConfig = (name) => {
   const copy = (value) => JSON.parse(JSON.stringify(value));
   if (name === "long-names") {
     const config = copy(c.full);
-    config.heatpump.name = "Wärmepumpe mit integrierter Hydraulikweiche";
-    config.buffer.name = "Pufferspeicher Heizungswasser Süd";
-    config.dhw.name = "Warmwasser Frischwasserstation";
+    config.heatpump.name = "Kaskadenanlage mit integrierter Hydraulikweiche";
+    config.buffer.name = "Speicher Heizungswasser Süd";
+    config.dhw.name = "Frischwasserstation im Keller";
     config.pv.name = "Photovoltaikanlage Norddach und Westdach";
     config.pv.battery = { entities: ["sensor.battery_1_soc", "sensor.battery_2_soc"], name: "Batteriespeicher Keller Nordseite" };
-    config.solar.name = "Solarkollektoren Dach Süd";
+    config.solar.name = "Sonneneinfang Dach Süd und West";
     config.circuits = config.circuits.map((circuit, index) => ({
       ...circuit,
-      name: index ? "Fußbodenheizung Erdgeschoss Wohnzimmer Küche" : "Heizkörper Erdgeschoss Wohnzimmer Gäste",
+      name: index ? "Flächenheizung Erdgeschoss Wohnzimmer Küche" : "Radiatoren Erdgeschoss Wohnzimmer Gäste",
     }));
     return config;
   }
@@ -295,7 +295,7 @@ const STRESS = ["long-names", "every-readout", "seven-circuits", "bare-circuits"
 const STRESS_STATES = {
   "sensor.dhw_charge": { state: "64", attributes: { unit_of_measurement: "%" } },
   "sensor.bathroom_humidity": { state: "47", attributes: { unit_of_measurement: "%" } },
-  "sensor.hp_status_long": { state: "Heizen mit Wärmeübergabe über Pufferspeicher", attributes: {} },
+  "sensor.hp_status_long": { state: "Heizen mit Übergabe über den Speicher", attributes: {} },
   ...Object.fromEntries(
     "ABCD".split("").map((letter) => [
       `sensor.node_${letter}`,
