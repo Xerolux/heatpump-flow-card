@@ -4057,3 +4057,45 @@ test("a value that rounds to zero prints unsigned", async () => {
   // the card's own formatter: one decimal, and no space before a percent
   assert.equal(shown, "0,0%");
 });
+
+test("a unit override reaches the sparkline", async () => {
+  await page.goto(`${previewUrl}?layout=full`);
+  await page.evaluate(() => {
+    const card = document.createElement("heatpump-flow-card");
+    card.id = "card-override";
+    card.setConfig({
+      type: "custom:heatpump-flow-card",
+      layout: "pv-single",
+      heatpump: {},
+      circuits: [],
+      pv: { power: { entity: "sensor.hp_power", unit: "kW", sparkline: true } },
+    });
+    document.body.appendChild(card);
+    const hass = window.makeHass("en");
+    hass.states["sensor.hp_power"] = {
+      state: "3480",
+      attributes: { unit_of_measurement: "W", device_class: "power" },
+    };
+    // the recorder's rows are watts, as the sensor reports them
+    const rows = Array.from({ length: 6 }, (_, index) => ({
+      start: new Date(Date.now() - (6 - index) * 3600000).toISOString(),
+      mean: 1000,
+      unit: "W",
+    }));
+    hass.callWS = (msg) => Promise.resolve(Object.fromEntries(msg.statistic_ids.map((id) => [id, rows])));
+    card.hass = hass;
+  });
+  await page.waitForFunction(() =>
+    [...document.getElementById("card-override")._scene.spark.values()].some((spark) => spark.store.mode === "stats")
+  );
+  const scale = await page.evaluate(() => {
+    const card = document.getElementById("card-override");
+    const spark = [...card._scene.spark.values()].find((entry) => entry.store.mode === "stats");
+    const out = { first: spark.store.points[0].v, live: spark.store.live };
+    card.remove();
+    return out;
+  });
+  // the field says kW: its live tip and its history count watts on one scale
+  assert.equal(scale.live, 3480000);
+  assert.equal(scale.first, 1000000, "the recorder's rows are read in the sensor's unit, not the overridden one");
+});

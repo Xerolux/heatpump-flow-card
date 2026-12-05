@@ -328,9 +328,11 @@ function statMean(row) {
  * watts - by the rows' own unit when they carry one, otherwise by the
  * entity's - so a kW meter and a W meter come out on the same scale.
  */
-function statSeries(rows, fallbackUnit, pick) {
+function statSeries(rows, fallbackUnit, pick, overrideUnit) {
   const points = [];
-  let factor;
+  // A field with a `unit` of its own reads every row in that unit, whatever
+  // the recorder says the sensor reported - the curve then meets its live tip.
+  let factor = overrideUnit !== undefined ? POWER_UNIT_FACTORS[overrideUnit] || 1 : undefined;
   for (const row of Array.isArray(rows) ? rows : []) {
     const t = statTime(row.start);
     const raw = pick(row);
@@ -345,16 +347,16 @@ function statSeries(rows, fallbackUnit, pick) {
   return points;
 }
 
-function statPoints(rows, fallbackUnit) {
-  return statSeries(rows, fallbackUnit, statMean);
+function statPoints(rows, fallbackUnit, overrideUnit) {
+  return statSeries(rows, fallbackUnit, statMean, overrideUnit);
 }
 
 /** Two series joined bucket by bucket, where both have a number. */
-function joinedSeries(rows, otherRows, fallbackUnit, otherUnit, combine) {
+function joinedSeries(rows, otherRows, fallbackUnit, otherUnit, combine, overrideUnit, otherOverride) {
   const other = new Map();
-  for (const point of statSeries(otherRows, otherUnit, statMean)) other.set(point.t, point.v);
+  for (const point of statSeries(otherRows, otherUnit, statMean, otherOverride)) other.set(point.t, point.v);
   const points = [];
-  for (const point of statSeries(rows, fallbackUnit, statMean)) {
+  for (const point of statSeries(rows, fallbackUnit, statMean, overrideUnit)) {
     if (!other.has(point.t)) continue;
     const value = combine(point.v, other.get(point.t));
     if (value !== null) points.push({ t: point.t, v: value });
@@ -363,16 +365,27 @@ function joinedSeries(rows, otherRows, fallbackUnit, otherUnit, combine) {
 }
 
 /** A calculated COP per bucket: thermal watts over electrical watts. */
-function copPoints(thermalRows, electricRows, thermalUnit, electricUnit) {
-  return joinedSeries(thermalRows, electricRows, thermalUnit, electricUnit, (heat, draw) =>
-    draw > 0 ? heat / draw : null
+function copPoints(thermalRows, electricRows, thermalUnit, electricUnit, thermalOverride, electricOverride) {
+  return joinedSeries(
+    thermalRows,
+    electricRows,
+    thermalUnit,
+    electricUnit,
+    (heat, draw) => (draw > 0 ? heat / draw : null),
+    thermalOverride,
+    electricOverride
   );
 }
 
 /** A calculated thermal output per bucket: electrical watts times the COP of that hour. */
-function thermalPoints(powerRows, copRows, powerUnit) {
-  return joinedSeries(powerRows, copRows, powerUnit, undefined, (watts, cop) =>
-    cop > 0 ? watts * cop : null
+function thermalPoints(powerRows, copRows, powerUnit, powerOverride) {
+  return joinedSeries(
+    powerRows,
+    copRows,
+    powerUnit,
+    undefined,
+    (watts, cop) => (cop > 0 ? watts * cop : null),
+    powerOverride
   );
 }
 
@@ -442,11 +455,13 @@ async function fetchSparkline(card, scene, spark) {
             response[first] || [],
             response[second] || [],
             unitOf(hass, inputs[0]),
-            unitOf(hass, inputs[1])
+            unitOf(hass, inputs[1]),
+            inputs[0].unit,
+            inputs[1].unit
           )
-        : thermalPoints(response[first] || [], response[second] || [], unitOf(hass, inputs[0]));
+        : thermalPoints(response[first] || [], response[second] || [], unitOf(hass, inputs[0]), inputs[0].unit);
     } else {
-      points = statPoints(response[ids[0]] || [], unitOf(hass, field));
+      points = statPoints(response[ids[0]] || [], unitOf(hass, field), field.unit);
     }
     if (points.length) {
       store.points = points;
