@@ -3371,7 +3371,7 @@ test("with an intermediate circuit the tank's side shows the heating circuit's o
         text: badge.querySelector("text").textContent,
         x: Number(badge.querySelector("text").getAttribute("x")),
         label: badge.getAttribute("aria-label"),
-        fill: badge.querySelector("rect").style.fill,
+        fill: badge.querySelector("rect:not(.hpfc-badge-under)").style.fill,
       }));
     const preview = window.previewConfigs.intermediate;
     const wide = document.getElementById("card-intermediate");
@@ -3916,4 +3916,38 @@ test("tiles wrap inside the canvas and honour the flow threshold", async () => {
   assert.equal(result.outside, 0, "a tile is drawn past the canvas");
   assert.equal(result.rows, 2, "ten tiles take two rows of at most six");
   assert.equal(result.running, false, "20 W is below a threshold of 25 W");
+});
+
+test("a plain badge has an opaque underlay", async () => {
+  await page.goto(`${previewUrl}?layout=full`);
+  const state = await page.evaluate(() => {
+    const root = document.getElementById("card-full").shadowRoot;
+    const plain = [...root.querySelectorAll(".hpfc-badge.hpfc-badge-plain")];
+    const badge = plain.find((node) => node.classList.contains("hpfc-flowing")) || plain[0];
+    const under = badge.querySelector(".hpfc-badge-under");
+    return {
+      plain: plain.length,
+      present: Boolean(under),
+      fill: under ? getComputedStyle(under).fill : "",
+      plate: getComputedStyle(badge.querySelector("rect:not(.hpfc-badge-under)")).fill,
+    };
+  });
+  assert.ok(state.plain > 0, "the demo has a plain badge");
+  assert.equal(state.present, true, "a plain badge has no underlay");
+  assert.match(state.plate, /^rgba\(/, "the plain plate itself is translucent grey");
+  assert.doesNotMatch(state.fill, /rgba\(|\//, `the underlay lets a pipe show through: ${state.fill}`);
+});
+
+test("the sparkline steps back behind its label", async () => {
+  await page.goto(`${previewUrl}?layout=full`);
+  const style = await page.evaluate(() => {
+    const root = document.getElementById("card-full").shadowRoot;
+    const line = root.querySelector(".hpfc-spark-line");
+    return line
+      ? { width: getComputedStyle(line).strokeWidth, opacity: getComputedStyle(line).opacity }
+      : null;
+  });
+  assert.ok(style, "the demo shows a sparkline");
+  assert.equal(style.width, "1px");
+  assert.ok(Number(style.opacity) <= 0.3, `the line still runs through its label: opacity ${style.opacity}`);
 });

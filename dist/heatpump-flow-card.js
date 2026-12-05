@@ -1523,8 +1523,19 @@ function drawBadge(scene, x, y, field, options) {
   // The pill centres on x - unless `rightEdge` is set, in which case it grows
   // to the left, so a long value never runs into what stands beside it.
   const center = (width) => (opts.rightEdge !== undefined ? opts.rightEdge - width / 2 : x);
+  // A plain badge is translucent grey; an underlay in the surface colour
+  // keeps the pipe it sits on from showing through the value.
+  const under = svgEl("rect", {
+    x: center(54) - 27,
+    y: y - 11,
+    width: 54,
+    height: 22,
+    rx: 11,
+    class: "hpfc-badge-under",
+  });
   const rect = svgEl("rect", { x: center(54) - 27, y: y - 11, width: 54, height: 22, rx: 11 });
   const text = svgText(center(54), y + 4, "–", { "text-anchor": "middle" });
+  group.appendChild(under);
   group.appendChild(rect);
   group.appendChild(text);
   scene.root.appendChild(group);
@@ -1544,8 +1555,10 @@ function drawBadge(scene, x, y, field, options) {
     text.textContent = value;
     const width = Math.max(46, value.length * 6.6 + 16);
     const cx = center(width);
-    rect.setAttribute("x", String(cx - width / 2));
-    rect.setAttribute("width", String(width));
+    for (const plate of [under, rect]) {
+      plate.setAttribute("x", String(cx - width / 2));
+      plate.setAttribute("width", String(width));
+    }
     text.setAttribute("x", String(cx));
     const num = numberValue(hass, field);
     const colored =
@@ -6278,8 +6291,8 @@ ha-card.hpfc-has-title { padding-top: 4px; }
 .hpfc-affordance { stroke: var(--hpfc-muted); stroke-width: 1.2; stroke-dasharray: 2 2; opacity: 0.55; }
 /* The curve behind a readout: quiet enough to read the value on top of it. */
 .hpfc-spark { pointer-events: none; }
-.hpfc-spark-area { fill: var(--hpfc-muted); opacity: 0.12; }
-.hpfc-spark-line { fill: none; stroke: var(--hpfc-muted); stroke-width: 1.25; stroke-linecap: round; stroke-linejoin: round; opacity: 0.6; }
+.hpfc-spark-area { fill: var(--hpfc-muted); opacity: 0.16; }
+.hpfc-spark-line { fill: none; stroke: var(--hpfc-muted); stroke-width: 1; stroke-linecap: round; stroke-linejoin: round; opacity: 0.3; }
 .hpfc-spark-tip { fill: var(--hpfc-muted); opacity: 0.85; }
 .hpfc-spark-empty, .hpfc-readout.hpfc-unset .hpfc-spark { display: none; }
 .hpfc-mode-heat rect { fill: rgba(249, 115, 22, 0.2); } .hpfc-mode-heat text { fill: #f97316; }
@@ -6299,6 +6312,13 @@ ha-card.hpfc-has-title { padding-top: 4px; }
 .hpfc-badge-plain text { fill: var(--hpfc-text); }
 /* Water is being drawn: the flow badge breathes while the tap is open. */
 .hpfc-badge.hpfc-flowing rect { animation: hpfc-glow 1.6s ease-in-out infinite; }
+/* The underlay of a badge: opaque in the surface colour, and still while the plate breathes. */
+.hpfc-badge rect.hpfc-badge-under {
+  fill: var(--hpfc-surface);
+  stroke: none;
+  transition: none;
+  animation: none;
+}
 
 /* status strip ----------------------------------------------------------- */
 .hpfc-status-chip rect {
