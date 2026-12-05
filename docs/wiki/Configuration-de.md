@@ -13,7 +13,7 @@ gezeichnet, ein Abschnitt auf `false` gar nicht.
 | `title` | string | — | Überschrift über der Zeichnung |
 | `animation` | boolean | `true` | Punkte durch die Rohre bewegen |
 | `flow_speed` | number | `1` | Geschwindigkeit, `0.1`–`5` |
-| `temperature_colors` | boolean | `true` | `false` = Vorlauf rot, Rücklauf blau |
+| `temperature_colors` | boolean | `true` | `false` = Vorlauf rot, Rücklauf blau; eine Anlage, die °F oder K meldet, wird nach ihrem Celsius-Pendant gefärbt |
 | `controls` | boolean | `true` | `false` = jeder Klick öffnet nur more-info |
 | `zoom` | boolean | `true` | Die Lupe, die die Karte bildschirmfüllend öffnet |
 | `heatpump` | object | `{}` | Das Wärmepumpen-Panel |
@@ -80,8 +80,9 @@ in Watt umgerechnet, sodass kW gegen W aufgeht. Läuft die Wärmepumpe nicht,
 bleibt der Wert leer. `decimals` wird beachtet (Standard 2); ein einfacher
 COP-Sensor bleibt unterstützt.
 
-Von `power`, `cop`, `outside_temp` und `compressor` werden die ersten drei
-gezeichnet.
+Jeder konfigurierte Wert von `power`, `thermal_power`, `cop`, `eer`,
+`outside_temp` und `compressor` wird gezeichnet, in dieser Reihenfolge; pro
+Zeile über die dritte hinaus wächst das Panel um 38 px.
 
 **Hydraulische Trennung (#44).** Trennt ein Wärmetauscher den Kreis der
 Wärmepumpe vom Heizkreis, hat jeder sein eigenes Temperaturpaar:
@@ -153,6 +154,9 @@ Nur `top` und `bottom` konfiguriert → zwei Pillen. Gar nichts → drei leere.
 dem Tanks-Einlass, die pulsiert, während Wasser gezapft wird – drei Tropfen
 fallen im Takt darunter; über 0,5 l/min – oder `threshold` – zählt der Tank als
 laufend, während Wasser gezapft wird), `charge`, `heater`, `heater_power`.
+
+Neben dem Tank zeigt das Panel `temp`, `target_temp`, `charge` und `pump` als
+Werte: drei, oder vier, wo das Panel breit genug ist.
 
 ## pv und solar
 
@@ -254,7 +258,7 @@ power:
   entity: sensor.wp_leistung
   name: Aufnahme       # überschreibt die Beschriftung
   decimals: 0          # Nachkommastellen
-  unit: W              # überschreibt die Einheit
+  unit: W              # überschreibt die Einheit – für Label und Sparkline
   attribute: null      # statt des Zustands ein Attribut lesen
   sparkline: true      # die letzten 24 h als Kurve hinter dem Wert
   tap_action: ...      # siehe Bedienung
@@ -294,6 +298,10 @@ Panel: Die Kurve lebt in dem Platz, den der Wert ohnehin hat.
   Minimum, Maximum.
 * Ein Wert, der aus einer ganzen Liste von Entitäten gespeist wird, zeichnet
   keine Kurve – es gäbe keine eine Serie.
+* Eine Liste rechnet in der Einheit ihrer ersten Entität: ein kW-Zähler unter
+  W-Zählern wird erst umgerechnet, bevor er zählt. Der Summenwert ist formatiert,
+  wie Home Assistant einen einzelnen Sensor formatiert – außer, das Feld setzt
+  `decimals` oder `unit`.
 
 ## Was sich zwischendurch zuschaltet
 

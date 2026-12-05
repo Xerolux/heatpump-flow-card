@@ -869,7 +869,7 @@ function renderRefCircuit(heatpump, sensors = REF_CIRCUIT_SENSORS) {
               colored: readout.querySelector(".hpfc-value").style.fill !== "",
             }))
           : [],
-        dots: circuit ? circuit.querySelectorAll(".hpfc-ref-dot").length : 0,
+        dots: circuit ? circuit.querySelectorAll(".hpfc-ref-dot:not(.hpfc-ref-marker)").length : 0,
         spinners: circuit ? circuit.querySelectorAll(".hpfc-spin").length : 0,
       };
       card.remove();
@@ -891,7 +891,7 @@ test("the refrigerant circuit lists the four loop temperatures in loop order", a
     result.readouts.map((readout) => readout.value.replace(",", ".")),
     ["69.2 °C", "52.8 °C", "43.2 °C", "30.7 °C"]
   );
-  assert.equal(result.dots, 4);
+  assert.equal(result.dots, 4, "four numbered dots on the loop");
   assert.equal(result.spinners, 1);
   // refrigerant temperatures run past the card's colour scale, so they stay neutral
   assert.ok(result.readouts.every((readout) => !readout.colored));
@@ -1537,9 +1537,10 @@ test("several entities in one value: powers add up, shares average", async () =>
     const readouts = [...root.querySelectorAll(".hpfc-pv .hpfc-readout")];
     return readouts.map((r) => [...r.querySelectorAll("text")].map((t) => t.textContent));
   });
-  // 1180 + 980 + 760 + 560 W, and (84 + 78) / 2 %
+  // 1180 + 980 + 760 + 560 W, and (84 + 78) / 2 % - formatted the way Home
+  // Assistant formats a single share
   assert.deepEqual(shown[0], ["Power", "3,480 W"]);
-  assert.deepEqual(shown[1], ["Battery", "81%"]);
+  assert.deepEqual(shown[1], ["Battery", "81 %"]);
 });
 
 test("a list of entities can be combined explicitly", async () => {
@@ -1780,10 +1781,13 @@ test("house consumption can be calculated from mixed-unit inverter and grid powe
     const house = root.querySelector(".hpfc-enode-house");
     const branch = root.querySelector('.hpfc-pipe-group[data-part="power-house"]');
     const state = {
-      label: house.querySelector(".hpfc-label").textContent,
-      value: house.querySelector(".hpfc-value").textContent,
-      active: !branch.classList.contains("hpfc-stopped"),
-      towardsBus: branch.querySelector(".hpfc-dots").classList.contains("hpfc-dots-reverse"),
+    // a long name takes two lines on its tile: read it the way it is said
+    label: [...house.querySelector(".hpfc-label").querySelectorAll("tspan")]
+      .map((span) => span.textContent)
+      .join(" "),
+    value: house.querySelector(".hpfc-value").textContent,
+    active: !branch.classList.contains("hpfc-stopped"),
+    towardsBus: branch.querySelector(".hpfc-dots").classList.contains("hpfc-dots-reverse"),
     };
     card.remove();
     return state;
@@ -1976,44 +1980,8 @@ test("an element that is merely enabled does not read as heating", async () => {
   assert.match(captions.disabled, /AC-Thor · /);
 });
 
-test("a long label gives way to the value beside it", async () => {
-  const fits = await page.evaluate(() => {
-    const measure = (lang) => {
-      const card = document.createElement("heatpump-flow-card");
-      card.setConfig({
-        type: "custom:heatpump-flow-card",
-        layout: "single",
-        heatpump: {
-          entity: "switch.heat_pump",
-          aux_heat: "binary_sensor.aux_heat",
-          aux_heat_power: "sensor.aux_heat_power",
-        },
-      });
-      document.body.appendChild(card);
-      const hass = window.makeHass(lang);
-      hass.states["sensor.aux_heat_power"] = {
-        entity_id: "sensor.aux_heat_power",
-        state: "3000",
-        attributes: { unit_of_measurement: "W", device_class: "power" },
-      };
-      hass.states["binary_sensor.aux_heat"] = {
-        entity_id: "binary_sensor.aux_heat",
-        state: "on",
-        attributes: {},
-      };
-      card.hass = hass;
-      const aux = card.shadowRoot.querySelector(".hpfc-aux");
-      const label = aux.querySelector(".hpfc-label").getBoundingClientRect();
-      const value = aux.querySelector(".hpfc-value").getBoundingClientRect();
-      const text = aux.querySelector(".hpfc-label").textContent;
-      card.remove();
-      return { clear: label.right <= value.left + 1, text };
-    };
-    return { en: measure("en"), de: measure("de") };
-  });
-  assert.equal(fits.en.clear, true, `English label runs into the value: "${fits.en.text}"`);
-  assert.equal(fits.de.clear, true, `German label runs into the value: "${fits.de.text}"`);
-});
+// The aux plate puts its label above its value since 1.17.0; the test for
+// that lives with the other tests of the audit release at the end of the file.
 
 test("a circuit follows hvac_action, not the mode it was set to", async () => {
   const setState = (action) =>
@@ -3404,7 +3372,7 @@ test("with an intermediate circuit the tank's side shows the heating circuit's o
         text: badge.querySelector("text").textContent,
         x: Number(badge.querySelector("text").getAttribute("x")),
         label: badge.getAttribute("aria-label"),
-        fill: badge.querySelector("rect").style.fill,
+        fill: badge.querySelector("rect:not(.hpfc-badge-under)").style.fill,
       }));
     const preview = window.previewConfigs.intermediate;
     const wide = document.getElementById("card-intermediate");
@@ -3616,4 +3584,735 @@ test("the status strip wraps onto another line instead of hiding chips", async (
   assert.ok(result.narrow.lines >= 2, `narrow: expected several lines, got ${result.narrow.lines}`);
   await page.evaluate(() => document.getElementById("card-strip-dual").remove());
   assert.deepEqual(pageErrors, []);
+});
+
+/* ---- audit release 1.17.0 -------------------------------------------------
+ * Every test from here on was written before its fix and watched failing.
+ */
+
+test("a compact circuit keeps its pump clear of its values", async () => {
+  await page.goto(`${previewUrl}?layout=compact`);
+  const hits = await page.evaluate(() => {
+    const root = document.getElementById("card-compact").shadowRoot;
+    const found = [];
+    for (const circuit of root.querySelectorAll(".hpfc-circuit")) {
+      const pump = circuit.querySelector(".hpfc-pump-body").getBoundingClientRect();
+      for (const text of circuit.querySelectorAll(".hpfc-readout text")) {
+        const rect = text.getBoundingClientRect();
+        if (rect.left < pump.right && rect.right > pump.left && rect.top < pump.bottom && rect.bottom > pump.top) {
+          found.push(text.textContent);
+        }
+      }
+    }
+    return found;
+  });
+  assert.deepEqual(hits, [], `the pump sits on a value: ${hits.join(", ")}`);
+});
+
+test("heat waves stay clear of the readouts while a circuit runs", async () => {
+  await page.goto(`${previewUrl}?layout=dual`);
+  const hits = await page.evaluate(() => {
+    const root = document.getElementById("card-dual").shadowRoot;
+    const found = [];
+    for (const emitter of root.querySelectorAll(".hpfc-emitter.hpfc-running")) {
+      const values = [...emitter.parentNode.querySelectorAll(".hpfc-readout .hpfc-value")].map((node) => ({
+        text: node.textContent,
+        rect: node.getBoundingClientRect(),
+      }));
+      for (const wave of emitter.querySelectorAll(".hpfc-heatwave")) {
+        // the resting place of the wave, plus the travel of hpfc-rise: 8 px up, 6 px down
+        const box = wave.getBBox();
+        const matrix = wave.parentNode.getScreenCTM();
+        const top = new DOMPoint(box.x - 1, box.y - 9).matrixTransform(matrix);
+        const bottom = new DOMPoint(box.x + box.width + 1, box.y + box.height + 7).matrixTransform(matrix);
+        for (const { text, rect: value } of values) {
+          if (value.left < bottom.x && value.right > top.x && value.top < bottom.y && value.bottom > top.y) {
+            found.push(`a wave over "${text}"`);
+          }
+        }
+      }
+    }
+    return found;
+  });
+  assert.deepEqual(hits, [], hits.join(", "));
+});
+
+test("hot-water columns share the width they are drawn in", async () => {
+  const result = await page.evaluate(() => {
+    const build = (layout, dhw) => {
+      const card = document.createElement("heatpump-flow-card");
+      card.setConfig({
+        type: "custom:heatpump-flow-card",
+        layout,
+        heatpump: { power: "sensor.hp_power" },
+        buffer: {},
+        dhw,
+        circuits: [],
+      });
+      document.body.appendChild(card);
+      const hass = window.makeHass("fr");
+      hass.states["sensor.dhw_charge"] = {
+        entity_id: "sensor.dhw_charge",
+        state: "100",
+        attributes: { unit_of_measurement: "%" },
+      };
+      card.hass = hass;
+      const root = card.shadowRoot;
+      const values = [...root.querySelectorAll(".hpfc-dhw .hpfc-readout .hpfc-value")].map((node) =>
+        node.getBoundingClientRect()
+      );
+      const badges = [...root.querySelectorAll(".hpfc-badge rect")].map((node) => node.getBoundingClientRect());
+      const squeezed = values.some((a, i) => values.some((b, j) => i < j && a.left < b.right - 1 && a.right > b.left + 1));
+      const onBadge = values.some((value) =>
+        badges.some((badge) => value.left < badge.right && value.right > badge.left && value.top < badge.bottom && value.bottom > badge.top)
+      );
+      card.remove();
+      return { drawn: values.length, squeezed, onBadge };
+    };
+    const four = {
+      temp: "sensor.dhw_temperature",
+      target_temp: "number.dhw_setpoint",
+      charge: "sensor.dhw_charge",
+      pump: "binary_sensor.dhw_pump",
+    };
+    return {
+      dense: build("compact-dual", four),
+      wide: build("narrow", four),
+      withBadge: build("narrow", { ...four, flow_rate: "sensor.dhw_flow_rate" }),
+    };
+  });
+  assert.equal(result.dense.drawn, 3, "a dense panel draws the three that fit");
+  assert.equal(result.dense.squeezed, false, "the values sit on each other");
+  assert.equal(result.wide.drawn, 4, "a panel with room for a fourth column draws it");
+  assert.equal(result.withBadge.drawn, 3);
+  assert.equal(result.withBadge.onBadge, false, "the flow badge sits on a value");
+});
+
+test("a long status text stays inside its chip", async () => {
+  const inside = await page.evaluate(() => {
+    const card = document.createElement("heatpump-flow-card");
+    card.setConfig({
+      type: "custom:heatpump-flow-card",
+      layout: "single",
+      heatpump: { power: "sensor.hp_power", status: "sensor.hp_status_long" },
+    });
+    const hass = window.makeHass("de");
+    hass.states["sensor.hp_status_long"] = {
+      entity_id: "sensor.hp_status_long",
+      state: "Heizen mit Wärmeübergabe über Pufferspeicher",
+      attributes: {},
+    };
+    document.body.appendChild(card);
+    card.hass = hass;
+    const chip = card.shadowRoot.querySelector(".hpfc-heatpump .hpfc-chip");
+    const text = chip.querySelector("text").getBoundingClientRect();
+    const rect = chip.querySelector("rect").getBoundingClientRect();
+    card.remove();
+    return { inside: text.left >= rect.left + 4 && text.right <= rect.right - 4, label: chip.querySelector("text").textContent };
+  });
+  assert.equal(inside.inside, true, `the status text leaves its chip: "${inside.label}"`);
+});
+
+test("the refrigerant list fits in French and Italian", async () => {
+  const fits = {};
+  for (const lang of ["fr", "it"]) {
+    fits[lang] = await page.evaluate(
+      ({ lang, heatpump }) => {
+        const card = document.createElement("heatpump-flow-card");
+        card.setConfig({ type: "custom:heatpump-flow-card", layout: "single", heatpump });
+        card.hass = window.makeHass(lang);
+        document.body.appendChild(card);
+        const list = card.shadowRoot.querySelector(".hpfc-ref-circuit");
+        const labels = [...list.querySelectorAll(".hpfc-readout .hpfc-label")].map((node) => ({
+          text: node.textContent,
+          rect: node.getBoundingClientRect(),
+        }));
+        const clear = labels.every((a, i) =>
+          labels.every(
+            (b, j) =>
+              i === j ||
+              a.rect.right <= b.rect.left ||
+              a.rect.left >= b.rect.right ||
+              a.rect.bottom <= b.rect.top ||
+              a.rect.top >= b.rect.bottom
+          )
+        );
+        const marked = list.querySelectorAll(".hpfc-ref-marker").length;
+        card.remove();
+        return { clear, marked, words: labels.map((label) => label.text) };
+      },
+      { lang, heatpump: refCircuitFields }
+    );
+  }
+  for (const [lang, state] of Object.entries(fits)) {
+    assert.equal(state.clear, true, `${lang}: the list labels run into each other: ${state.words.join(" | ")}`);
+    assert.equal(state.marked, 4, `${lang}: every reading carries its number`);
+  }
+  assert.deepEqual(fits.fr.words[2], "Ligne liquide");
+});
+
+test("heat output fits in French, Italian and Dutch", async () => {
+  const cut = await page.evaluate(() => {
+    const found = [];
+    for (const lang of ["fr", "it", "nl"]) {
+      const card = document.createElement("heatpump-flow-card");
+      card.setConfig({
+        type: "custom:heatpump-flow-card",
+        layout: "single",
+        heatpump: {
+          power: "sensor.hp_power",
+          flow_temp: "sensor.hp_flow_temperature",
+          cop: "sensor.hp_cop",
+          thermal_power: { calculate: true, power: "sensor.hp_power", cop: "sensor.hp_cop" },
+        },
+      });
+      card.hass = window.makeHass(lang);
+      document.body.appendChild(card);
+      for (const label of card.shadowRoot.querySelectorAll(".hpfc-heatpump .hpfc-readout .hpfc-label")) {
+        if (/…$/.test(label.textContent)) found.push(`${lang}: ${label.textContent}`);
+      }
+      card.remove();
+    }
+    return found;
+  });
+  assert.deepEqual(cut, [], `a readout of the heat pump is cut short: ${cut.join(", ")}`);
+});
+
+test("long names stay inside their panel", async () => {
+  const hits = await page.evaluate(() => {
+    const config = JSON.parse(JSON.stringify(window.previewConfigs.full));
+    config.heatpump.name = "Wärmepumpe mit integrierter Hydraulikweiche";
+    config.buffer.name = "Pufferspeicher Heizungswasser Süd";
+    config.pv.name = "Photovoltaikanlage Norddach und Westdach";
+    config.solar.name = "Solarkollektoren Dach Süd";
+    config.pv.battery = { entities: ["sensor.battery_1_soc", "sensor.battery_2_soc"], name: "Batteriespeicher Keller Nordseite" };
+    const card = document.createElement("heatpump-flow-card");
+    card.setConfig(config);
+    card.hass = window.makeHass("en");
+    document.body.appendChild(card);
+    const root = card.shadowRoot;
+    const found = [];
+    for (const panel of root.querySelectorAll(".hpfc-node")) {
+      const plate = panel.querySelector(".hpfc-panel");
+      const title = panel.querySelector(".hpfc-title");
+      if (!plate || !title) continue;
+      const rect = title.getBoundingClientRect();
+      const box = plate.getBoundingClientRect();
+      if (rect.left < box.left || rect.right > box.right) found.push(title.textContent);
+    }
+    // a tank title is centred over a narrow tank: it may reach past it, but never into a badge
+    const tankTitle = root.querySelector(".hpfc-buffer .hpfc-title, .hpfc-tank .hpfc-title");
+    const titleRect = tankTitle.getBoundingClientRect();
+    for (const badge of root.querySelectorAll(".hpfc-badge rect")) {
+      const rect = badge.getBoundingClientRect();
+      if (titleRect.left < rect.right && titleRect.right > rect.left && titleRect.top < rect.bottom && titleRect.bottom > rect.top) {
+        found.push(`${tankTitle.textContent} over a badge`);
+      }
+    }
+    card.remove();
+    return found;
+  });
+  assert.deepEqual(hits, [], `a title leaves its room: ${hits.join(", ")}`);
+});
+
+test("the aux plate shows its whole label in all six languages", async () => {
+  const shown = await page.evaluate(() => {
+    const out = {};
+    for (const lang of ["en", "de", "fr", "it", "nl", "pl"]) {
+      const card = document.createElement("heatpump-flow-card");
+      card.setConfig({
+        type: "custom:heatpump-flow-card",
+        layout: "single",
+        heatpump: { entity: "switch.heat_pump", aux_heat: "binary_sensor.aux_heat", aux_heat_power: "sensor.aux_heat_power" },
+      });
+      document.body.appendChild(card);
+      card.hass = window.makeHass(lang);
+      const aux = card.shadowRoot.querySelector(".hpfc-aux");
+      const label = aux.querySelector(".hpfc-label");
+      const rect = label.getBoundingClientRect();
+      const value = aux.querySelector(".hpfc-value").getBoundingClientRect();
+      const plate = aux.querySelector(".hpfc-aux-plate").getBoundingClientRect();
+      out[lang] = {
+        whole: !/…$/.test(label.textContent),
+        above: rect.bottom <= value.top,
+        inside: rect.left >= plate.left && rect.right <= plate.right,
+      };
+      card.remove();
+    }
+    return out;
+  });
+  for (const [lang, state] of Object.entries(shown)) {
+    assert.deepEqual(state, { whole: true, above: true, inside: true }, lang);
+  }
+});
+
+test("every heat pump readout gets its row", async () => {
+  const result = await page.evaluate(() => {
+    const build = (heatpump) => {
+      const card = document.createElement("heatpump-flow-card");
+      card.setConfig({ type: "custom:heatpump-flow-card", layout: "single", heatpump });
+      document.body.appendChild(card);
+      card.hass = window.makeHass("en");
+      const hp = card.shadowRoot.querySelector(".hpfc-heatpump");
+      const rows = [...hp.querySelectorAll(".hpfc-readout")].filter((node) => !node.closest(".hpfc-ref-circuit"));
+      const out = {
+        labels: rows.map((row) => row.querySelector(".hpfc-label").textContent),
+        panel: Number(hp.querySelector(".hpfc-panel").getAttribute("height")),
+      };
+      card.remove();
+      return out;
+    };
+    const three = { power: "sensor.hp_power", cop: "sensor.hp_cop", outside_temp: "sensor.outside_temperature" };
+    const five = { ...three, eer: "sensor.hp_eer", compressor: "sensor.compressor_load" };
+    return { three: build(three), five: build(five) };
+  });
+  assert.equal(result.three.labels.length, 3);
+  assert.equal(result.five.labels.length, 5, `only these are drawn: ${result.five.labels.join(", ")}`);
+  assert.equal(result.five.panel, result.three.panel + 2 * 38, "the panel grows with its rows");
+});
+
+test("tiles wrap inside the canvas and honour the flow threshold", async () => {
+  const result = await page.evaluate(() => {
+    // the fullest bus there can be: six of its own nodes and four custom consumers
+    const consumers = "ABCD".split("").map((letter) => `sensor.node_${letter}`);
+    for (const entity of consumers) {
+      window.demoStates[entity] = {
+        entity_id: entity,
+        state: "20",
+        attributes: { unit_of_measurement: "W", device_class: "power" },
+      };
+    }
+    const card = document.createElement("heatpump-flow-card");
+    card.setConfig({
+      type: "custom:heatpump-flow-card",
+      layout: "pv-single",
+      heatpump: { power: "sensor.hp_power" },
+      pv: {
+        power: "sensor.pv_power",
+        battery_power: "sensor.battery_power",
+        grid_power: "sensor.grid_power",
+        house: "sensor.house_power",
+        wallbox: "sensor.wallbox_power",
+        flow_threshold: 25,
+        consumers,
+      },
+      circuits: [],
+    });
+    document.body.appendChild(card);
+    card.hass = window.makeHass("en");
+    const root = card.shadowRoot;
+    const canvas = root.querySelector("svg.hpfc-svg").getBoundingClientRect();
+    const tiles = [...root.querySelectorAll(".hpfc-enode")];
+    const outside = tiles.filter((node) => {
+      const rect = node.getBoundingClientRect();
+      return rect.left < canvas.left - 1 || rect.right > canvas.right + 1 || rect.bottom > canvas.bottom + 1;
+    }).length;
+    const rows = new Set(tiles.map((node) => Math.round(node.querySelector("rect").getBoundingClientRect().top))).size;
+    const running = root.querySelector(".hpfc-enode-consumer-0").classList.contains("hpfc-running");
+    const out = { tiles: tiles.length, outside, rows, running };
+    card.remove();
+    return out;
+  });
+  assert.equal(result.tiles, 10);
+  assert.equal(result.outside, 0, "a tile is drawn past the canvas");
+  assert.equal(result.rows, 2, "ten tiles take two rows of at most six");
+  assert.equal(result.running, false, "20 W is below a threshold of 25 W");
+});
+
+test("a plain badge has an opaque underlay", async () => {
+  await page.goto(`${previewUrl}?layout=full`);
+  const state = await page.evaluate(() => {
+    const root = document.getElementById("card-full").shadowRoot;
+    const plain = [...root.querySelectorAll(".hpfc-badge.hpfc-badge-plain")];
+    const badge = plain.find((node) => node.classList.contains("hpfc-flowing")) || plain[0];
+    const under = badge.querySelector(".hpfc-badge-under");
+    return {
+      plain: plain.length,
+      present: Boolean(under),
+      fill: under ? getComputedStyle(under).fill : "",
+      plate: getComputedStyle(badge.querySelector("rect:not(.hpfc-badge-under)")).fill,
+    };
+  });
+  assert.ok(state.plain > 0, "the demo has a plain badge");
+  assert.equal(state.present, true, "a plain badge has no underlay");
+  assert.match(state.plate, /^rgba\(/, "the plain plate itself is translucent grey");
+  assert.doesNotMatch(state.fill, /rgba\(|\//, `the underlay lets a pipe show through: ${state.fill}`);
+});
+
+test("the sparkline steps back behind its label", async () => {
+  await page.goto(`${previewUrl}?layout=full`);
+  const style = await page.evaluate(() => {
+    const root = document.getElementById("card-full").shadowRoot;
+    const line = root.querySelector(".hpfc-spark-line");
+    return line
+      ? { width: getComputedStyle(line).strokeWidth, opacity: getComputedStyle(line).opacity }
+      : null;
+  });
+  assert.ok(style, "the demo shows a sparkline");
+  assert.equal(style.width, "1px");
+  assert.ok(Number(style.opacity) <= 0.3, `the line still runs through its label: opacity ${style.opacity}`);
+});
+
+test("a wood stove charge shimmers the tank", async () => {
+  const state = await page.evaluate(() => {
+    const build = (sources) => {
+      const card = document.createElement("heatpump-flow-card");
+      card.setConfig({
+        type: "custom:heatpump-flow-card",
+        layout: "dual",
+        heatpump: { entity: "switch.heat_pump" },
+        buffer: { top: "sensor.buffer_top" },
+        circuits: [],
+        ...sources,
+      });
+      document.body.appendChild(card);
+      const hass = window.makeHass("en");
+      hass.states["switch.heat_pump"] = { entity_id: "switch.heat_pump", state: "off", attributes: {} };
+      hass.states["binary_sensor.wood_stove"] = { entity_id: "binary_sensor.wood_stove", state: "on", attributes: {} };
+      card.hass = hass;
+      const on = card.shadowRoot.querySelector(".hpfc-tank .hpfc-bubbles").classList.contains("hpfc-on");
+      card.remove();
+      return on;
+    };
+    return {
+      idle: build({}),
+      stove: build({ wood_stove: { entity: "binary_sensor.wood_stove" } }),
+    };
+  });
+  assert.equal(state.idle, false, "nothing charges the tank");
+  assert.equal(state.stove, true, "the tank stands still while the wood stove charges it");
+});
+
+test("a list with mixed units adds up converted", async () => {
+  const value = await page.evaluate(() => {
+    const hass = window.makeHass("en");
+    hass.states["sensor.big_meter"] = {
+      entity_id: "sensor.big_meter",
+      state: "2",
+      attributes: { unit_of_measurement: "kW", device_class: "power" },
+    };
+    const card = document.createElement("heatpump-flow-card");
+    card.setConfig({
+      type: "custom:heatpump-flow-card",
+      layout: "pv-single",
+      pv: { power: { entities: ["sensor.pv_inverter_2", "sensor.big_meter"] } },
+      heatpump: {},
+      circuits: [],
+    });
+    document.body.appendChild(card);
+    card.hass = hass;
+    const text = card.shadowRoot.querySelector(".hpfc-pv .hpfc-readout .hpfc-value").textContent;
+    card.remove();
+    return text;
+  });
+  // 980 W + 2 kW
+  assert.equal(value, "2,980 W");
+});
+
+test("a folded value is formatted like a single one", async () => {
+  const values = await page.evaluate(() => {
+    const read = (battery) => {
+      const card = document.createElement("heatpump-flow-card");
+      card.setConfig({
+        type: "custom:heatpump-flow-card",
+        layout: "pv-single",
+        pv: { power: "sensor.pv_power", battery },
+        heatpump: {},
+        circuits: [],
+      });
+      document.body.appendChild(card);
+      card.hass = window.makeHass("en");
+      const readouts = card.shadowRoot.querySelectorAll(".hpfc-pv .hpfc-readout .hpfc-value");
+      const text = readouts[readouts.length - 1].textContent;
+      card.remove();
+      return text;
+    };
+    return {
+      single: read("sensor.battery_1_soc"),
+      folded: read({ entities: ["sensor.battery_1_soc", "sensor.battery_2_soc"] }),
+    };
+  });
+  assert.match(values.single, /^84/, `the demo's single battery reads ${values.single}`);
+  assert.equal(values.folded, values.single.replace("84", "81"), "the folded share reads differently from a single sensor");
+});
+
+test("a value that rounds to zero prints unsigned", async () => {
+  const shown = await page.evaluate(() => {
+    const card = document.createElement("heatpump-flow-card");
+    card.setConfig({
+      type: "custom:heatpump-flow-card",
+      layout: "pv-single",
+      pv: { power: { entity: "sensor.tiny", decimals: 1 } },
+      heatpump: {},
+      circuits: [],
+    });
+    document.body.appendChild(card);
+    const hass = window.makeHass("de");
+    hass.states["sensor.tiny"] = { entity_id: "sensor.tiny", state: "-0.04", attributes: { unit_of_measurement: "%" } };
+    card.hass = hass;
+    const text = card.shadowRoot.querySelector(".hpfc-pv .hpfc-readout .hpfc-value").textContent;
+    card.remove();
+    return text;
+  });
+  // the card's own formatter: one decimal, and no space before a percent
+  assert.equal(shown, "0,0%");
+});
+
+test("a unit override reaches the sparkline", async () => {
+  await page.goto(`${previewUrl}?layout=full`);
+  await page.evaluate(() => {
+    const card = document.createElement("heatpump-flow-card");
+    card.id = "card-override";
+    card.setConfig({
+      type: "custom:heatpump-flow-card",
+      layout: "pv-single",
+      heatpump: {},
+      circuits: [],
+      pv: { power: { entity: "sensor.hp_power", unit: "kW", sparkline: true } },
+    });
+    document.body.appendChild(card);
+    const hass = window.makeHass("en");
+    hass.states["sensor.hp_power"] = {
+      state: "3480",
+      attributes: { unit_of_measurement: "W", device_class: "power" },
+    };
+    // the recorder's rows are watts, as the sensor reports them
+    const rows = Array.from({ length: 6 }, (_, index) => ({
+      start: new Date(Date.now() - (6 - index) * 3600000).toISOString(),
+      mean: 1000,
+      unit: "W",
+    }));
+    hass.callWS = (msg) => Promise.resolve(Object.fromEntries(msg.statistic_ids.map((id) => [id, rows])));
+    card.hass = hass;
+  });
+  await page.waitForFunction(() =>
+    [...document.getElementById("card-override")._scene.spark.values()].some((spark) => spark.store.mode === "stats")
+  );
+  const scale = await page.evaluate(() => {
+    const card = document.getElementById("card-override");
+    const spark = [...card._scene.spark.values()].find((entry) => entry.store.mode === "stats");
+    const out = { first: spark.store.points[0].v, live: spark.store.live };
+    card.remove();
+    return out;
+  });
+  // the field says kW: its live tip and its history count watts on one scale
+  assert.equal(scale.live, 3480000);
+  assert.equal(scale.first, 1000000, "the recorder's rows are read in the sensor's unit, not the overridden one");
+});
+
+test("Fahrenheit readings get the colours of their Celsius", async () => {
+  const fills = await page.evaluate(() => {
+    const build = (state, unit) => {
+      const card = document.createElement("heatpump-flow-card");
+      card.setConfig({
+        type: "custom:heatpump-flow-card",
+        layout: "single",
+        heatpump: { flow_temp: "sensor.probe" },
+        buffer: { top: "sensor.probe" },
+        circuits: [{ type: "radiator", flow_temp: "sensor.probe", pump: "binary_sensor.circuit_a_pump" }],
+      });
+      document.body.appendChild(card);
+      const hass = window.makeHass("en");
+      hass.states["sensor.probe"] = {
+        entity_id: "sensor.probe",
+        state,
+        attributes: { unit_of_measurement: unit, device_class: "temperature" },
+      };
+      card.hass = hass;
+      const root = card.shadowRoot;
+      const pipe = root.querySelector(".hpfc-pipe-group .hpfc-pipe");
+      const gradient = pipe.getAttribute("stroke").replace(/^url\(#(.+)\)$/, "$1");
+      const out = {
+        badge: root.querySelector(".hpfc-badge:not(.hpfc-badge-plain) rect:not(.hpfc-badge-under)").style.fill,
+        pipe: root.querySelector(`#${gradient} stop`).getAttribute("stop-color"),
+        value: root.querySelector(".hpfc-circuit .hpfc-readout .hpfc-value").style.fill,
+      };
+      card.remove();
+      return out;
+    };
+    return { celsius: build("60", "°C"), fahrenheit: build("140", "°F"), coolC: build("20", "°C"), coolF: build("68", "°F") };
+  });
+  assert.deepEqual(fills.fahrenheit, fills.celsius, "140 °F is 60 °C");
+  assert.deepEqual(fills.coolF, fills.coolC, "68 °F is 20 °C");
+});
+
+test("an unknown status follows the running state", async () => {
+  const modes = await page.evaluate(() => {
+    const build = (status, pump) => {
+      const card = document.createElement("heatpump-flow-card");
+      card.setConfig({
+        type: "custom:heatpump-flow-card",
+        layout: "single",
+        heatpump: { entity: "switch.heat_pump", status: "sensor.hp_status_x" },
+      });
+      document.body.appendChild(card);
+      const hass = window.makeHass("de");
+      hass.states["sensor.hp_status_x"] = { entity_id: "sensor.hp_status_x", state: status, attributes: {} };
+      hass.states["switch.heat_pump"] = { entity_id: "switch.heat_pump", state: pump, attributes: {} };
+      card.hass = hass;
+      const chip = card.shadowRoot.querySelector(".hpfc-heatpump .hpfc-chip");
+      const out = chip.getAttribute("class");
+      card.remove();
+      return out;
+    };
+    return { idle: build("Hält", "off"), running: build("Hält", "on"), heating: build("Heizen", "on") };
+  });
+  assert.match(modes.idle, /hpfc-mode-idle/, `a standing plant with an unknown status reads as heating: "${modes.idle}"`);
+  assert.doesNotMatch(modes.idle, /hpfc-mode-heat/);
+  assert.match(modes.running, /hpfc-mode-heat/);
+  assert.match(modes.heating, /hpfc-mode-heat/);
+});
+
+test("the editor round trip keeps what the form does not show", async () => {
+  const config = {
+    type: "custom:heatpump-flow-card",
+    layout: "dual",
+    heatpump: { power: "sensor.hp_power" },
+    buffer: {},
+    circuits: false,
+    electrics: false,
+    dim_inactive: false,
+    view_layout: { position: "sidebar" },
+    grid_options: { columns: 6 },
+  };
+  const result = await page.evaluate((config) => {
+    const editor = document.createElement("heatpump-flow-card-editor");
+    editor.setConfig(config);
+    const data = editor._toData(config);
+    const saved = editor._toConfig({ ...data, title: "Boiler room" });
+    return { saved, count: data.circuit_count };
+  }, config);
+  assert.equal(result.count, 0, "a card without circuits opens without any");
+  for (const key of ["electrics", "dim_inactive", "view_layout", "grid_options"]) {
+    assert.deepEqual(result.saved[key], config[key], `${key} is dropped by the editor`);
+  }
+  assert.equal(result.saved.circuits, false);
+  assert.equal(result.saved.title, "Boiler room");
+});
+
+test("the editor keeps its schema object between keystrokes", async () => {
+  const result = await page.evaluate(() => {
+    const editor = document.createElement("heatpump-flow-card-editor");
+    const config = {
+      type: "custom:heatpump-flow-card",
+      layout: "dual",
+      title: "Before",
+      heatpump: { power: "sensor.hp_power" },
+      buffer: {},
+      circuits: [],
+    };
+    editor.setConfig(config);
+    const form = editor.shadowRoot.querySelector("ha-form");
+    const first = form.schema;
+    editor.setConfig({ ...config, title: "After" });
+    const second = form.schema;
+    editor.setConfig({ ...config, title: "After", buffer: false });
+    const third = form.schema;
+    return { same: first === second, rebuilt: third !== second };
+  });
+  assert.equal(result.same, true, "the schema is rebuilt for a changed title");
+  assert.equal(result.rebuilt, true, "the schema is rebuilt when a section is switched off");
+});
+
+test("a real tap on a value inside the heat pump panel triggers one action", async () => {
+  await page.goto(`${previewUrl}?layout=dual`);
+  const spot = await page.evaluate(() => {
+    window.moreInfo = [];
+    const root = document.getElementById("card-dual").shadowRoot;
+    const readout = root.querySelector(".hpfc-heatpump .hpfc-readout");
+    const rect = readout.querySelector(".hpfc-value").getBoundingClientRect();
+    return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+  });
+  await page.mouse.click(spot.x, spot.y);
+  // longer than the hold that opens the panel's own more-info dialog
+  await page.waitForTimeout(800);
+  const fired = await page.evaluate(() => window.moreInfo);
+  assert.deepEqual(fired, ["sensor.hp_power"], `one tap fired: ${fired.join(", ")}`);
+});
+
+test("a removed card skips the update pass for a late answer", async () => {
+  await page.goto(`${previewUrl}?layout=full`);
+  const result = await page.evaluate(async () => {
+    const card = document.createElement("heatpump-flow-card");
+    card.setConfig(JSON.parse(JSON.stringify(window.previewConfigs.full)));
+    let release;
+    const answer = new Promise((resolve) => {
+      release = resolve;
+    });
+    const hass = window.makeHass("en");
+    const callWS = hass.callWS.bind(hass);
+    // the recorder takes its time
+    hass.callWS = (msg) => (/statistics/.test(msg.type) ? answer : callWS(msg));
+    let passes = 0;
+    const update = card._update.bind(card);
+    card._update = (...args) => {
+      passes += 1;
+      return update(...args);
+    };
+    document.body.appendChild(card);
+    card.hass = hass;
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    card.remove();
+    const before = passes;
+    release({});
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    return {
+      late: passes - before,
+      kept: Object.values(card._sparkStore || {}).every((store) => store.mode !== null),
+    };
+  });
+  assert.equal(result.late, 0, "a late answer ran an update pass on the detached card");
+  assert.equal(result.kept, true, "the answer is kept for when the card returns");
+});
+
+test("animations pause while the card is out of view", async () => {
+  await page.goto(`${previewUrl}?layout=dual`);
+  const states = await page.evaluate(async () => {
+    const card = document.getElementById("card-dual");
+    const svg = card.shadowRoot.querySelector("svg.hpfc-svg");
+    const dots = card.shadowRoot.querySelector(".hpfc-pipe-group:not(.hpfc-stopped) .hpfc-dots");
+    const play = () => getComputedStyle(dots).animationPlayState;
+    const visible = play();
+    card.style.position = "absolute";
+    card.style.top = "-4000px";
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    const away = { marked: svg.classList.contains("hpfc-offscreen"), play: play() };
+    card.style.position = "";
+    card.style.top = "";
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    return { visible, away, back: play() };
+  });
+  assert.equal(states.visible, "running");
+  assert.equal(states.away.marked, true, "the card off screen is not marked");
+  assert.equal(states.away.play, "paused", "the dots keep running off screen");
+  assert.equal(states.back, "running", "the dots stay paused after the card is back");
+});
+
+test("a push that changes only numbers measures no text and writes little", async () => {
+  await page.goto(`${previewUrl}?layout=full`);
+  const cost = await page.evaluate(() => {
+    const card = document.getElementById("card-full");
+    const root = card.shadowRoot;
+    const textProto = SVGTextContentElement.prototype;
+    const originalLength = textProto.getComputedTextLength;
+    let reads = 0;
+    textProto.getComputedTextLength = function (...args) {
+      reads += 1;
+      return originalLength.apply(this, args);
+    };
+    const originalSet = Element.prototype.setAttribute;
+    let writes = 0;
+    Element.prototype.setAttribute = function (...args) {
+      if (this.getRootNode() === root) writes += 1;
+      return originalSet.apply(this, args);
+    };
+    const hass = window.makeHass("en");
+    hass.states["sensor.hp_power"] = { ...window.demoStates["sensor.hp_power"], state: "2345" };
+    card.hass = hass;
+    textProto.getComputedTextLength = originalLength;
+    Element.prototype.setAttribute = originalSet;
+    return { reads, writes };
+  });
+  assert.equal(cost.reads, 0, "text was measured for a change of numbers");
+  assert.ok(cost.writes < 20, `${cost.writes} attribute writes for one number`);
 });

@@ -13,7 +13,7 @@ empty, a section you set to `false` is not drawn at all.
 | `title` | string | — | Heading above the drawing |
 | `animation` | boolean | `true` | Move the dots through the pipes |
 | `flow_speed` | number | `1` | Speed multiplier, `0.2`–`3` |
-| `temperature_colors` | boolean | `true` | `false` keeps flow red and return blue |
+| `temperature_colors` | boolean | `true` | `false` keeps flow red and return blue; a plant reporting °F or K is coloured by its Celsius equivalent |
 | `controls` | boolean | `true` | `false` makes every tap open more-info |
 | `zoom` | boolean | `true` | The magnifier that opens the card full screen |
 | `heatpump` | object | `{}` | The heat pump panel |
@@ -77,8 +77,9 @@ a kW meter against a W meter comes out right. The readout stays empty while the
 heat pump is off. `decimals` is honoured (default 2); a plain COP sensor still
 works.
 
-Only the first three of `power`, `cop`, `outside_temp`, `compressor` are drawn —
-the rest is available through more-info.
+Every configured readout is drawn, in this order: `power`, `thermal_power`,
+`cop`, `eer`, `outside_temp`, `compressor`. The panel grows 38 px for each row
+past the third.
 
 **A hydraulic separation (#44).** Where a heat exchanger divides the heat
 pump's circuit from the heating circuit, each has its own pair of probes:
@@ -153,6 +154,9 @@ the circuits.
 | `pump` | Charging pump |
 | `flow_rate` | Litres per minute through the fresh-water station, as a badge under the tank's inlet that pulses while water is drawn — three drops fall under the tank in step with it. Above 0.5 l/min (or `threshold`) the tank counts as running |
 | `charge` | Charge level |
+
+The panel shows `temp`, `target_temp`, `charge` and `pump` as readouts beside
+the tank: three, or four where the panel is wide enough.
 
 ## pv and solar
 
@@ -353,7 +357,7 @@ power:
   entity: sensor.hp_power
   name: Input          # overrides the label
   decimals: 0          # digits after the decimal point
-  unit: W              # overrides the unit
+  unit: W              # overrides the unit, for the label and the sparkline alike
   attribute: null      # read an attribute instead of the state
   sparkline: true      # the last 24 h as a curve behind the value
   tap_action: ...      # see Controls
@@ -412,6 +416,10 @@ pv:
 | --- | --- |
 | `%`, `°C`, `°F`, `K` | average |
 | everything else (W, kWh, l/min …) | sum |
+
+A list adds up in the unit of its first reading: a kW meter among W meters is
+converted before it is counted. The folded value is formatted the way Home
+Assistant formats a single sensor, unless the field sets `decimals` or `unit`.
 
 ```yaml
 power:

@@ -10,7 +10,7 @@
 (() => {
 "use strict";
 
-const CARD_VERSION = "1.16.1";
+const CARD_VERSION = "1.17.0";
 
 console.info(
   `%c HEATPUMP-FLOW-CARD %c v${CARD_VERSION} `,
@@ -193,11 +193,18 @@ function numberValue(hass, field) {
   if (!field) return null;
   const entities = fieldEntities(field);
   if (entities.length < 2) return singleNumber(hass, field);
+  // A list adds and averages in the unit of its first reading: a kW meter
+  // among W meters is converted first, not counted as raw watts.
+  const unit = unitOf(hass, field);
   const values = entities
-    .map((entity) => singleNumber(hass, { ...field, entity, entities: undefined }))
+    .map((entity) => {
+      const single = { ...field, entity, entities: undefined };
+      const value = singleNumber(hass, single);
+      return value === null ? null : convertUnit(value, unitOf(hass, single), unit);
+    })
     .filter((value) => value !== null);
   if (!values.length) return null;
-  return combineValues(values, field.combine || (isShareLike(unitOf(hass, field)) ? "avg" : "sum"));
+  return combineValues(values, field.combine || (isShareLike(unit) ? "avg" : "sum"));
 }
 
 const POWER_UNIT_FACTORS = { mW: 0.001, W: 1, kW: 1000, MW: 1000000, GW: 1000000000 };
@@ -321,9 +328,11 @@ function statMean(row) {
  * watts - by the rows' own unit when they carry one, otherwise by the
  * entity's - so a kW meter and a W meter come out on the same scale.
  */
-function statSeries(rows, fallbackUnit, pick) {
+function statSeries(rows, fallbackUnit, pick, overrideUnit) {
   const points = [];
-  let factor;
+  // A field with a `unit` of its own reads every row in that unit, whatever
+  // the recorder says the sensor reported - the curve then meets its live tip.
+  let factor = overrideUnit !== undefined ? POWER_UNIT_FACTORS[overrideUnit] || 1 : undefined;
   for (const row of Array.isArray(rows) ? rows : []) {
     const t = statTime(row.start);
     const raw = pick(row);
@@ -338,16 +347,16 @@ function statSeries(rows, fallbackUnit, pick) {
   return points;
 }
 
-function statPoints(rows, fallbackUnit) {
-  return statSeries(rows, fallbackUnit, statMean);
+function statPoints(rows, fallbackUnit, overrideUnit) {
+  return statSeries(rows, fallbackUnit, statMean, overrideUnit);
 }
 
 /** Two series joined bucket by bucket, where both have a number. */
-function joinedSeries(rows, otherRows, fallbackUnit, otherUnit, combine) {
+function joinedSeries(rows, otherRows, fallbackUnit, otherUnit, combine, overrideUnit, otherOverride) {
   const other = new Map();
-  for (const point of statSeries(otherRows, otherUnit, statMean)) other.set(point.t, point.v);
+  for (const point of statSeries(otherRows, otherUnit, statMean, otherOverride)) other.set(point.t, point.v);
   const points = [];
-  for (const point of statSeries(rows, fallbackUnit, statMean)) {
+  for (const point of statSeries(rows, fallbackUnit, statMean, overrideUnit)) {
     if (!other.has(point.t)) continue;
     const value = combine(point.v, other.get(point.t));
     if (value !== null) points.push({ t: point.t, v: value });
@@ -356,16 +365,27 @@ function joinedSeries(rows, otherRows, fallbackUnit, otherUnit, combine) {
 }
 
 /** A calculated COP per bucket: thermal watts over electrical watts. */
-function copPoints(thermalRows, electricRows, thermalUnit, electricUnit) {
-  return joinedSeries(thermalRows, electricRows, thermalUnit, electricUnit, (heat, draw) =>
-    draw > 0 ? heat / draw : null
+function copPoints(thermalRows, electricRows, thermalUnit, electricUnit, thermalOverride, electricOverride) {
+  return joinedSeries(
+    thermalRows,
+    electricRows,
+    thermalUnit,
+    electricUnit,
+    (heat, draw) => (draw > 0 ? heat / draw : null),
+    thermalOverride,
+    electricOverride
   );
 }
 
 /** A calculated thermal output per bucket: electrical watts times the COP of that hour. */
-function thermalPoints(powerRows, copRows, powerUnit) {
-  return joinedSeries(powerRows, copRows, powerUnit, undefined, (watts, cop) =>
-    cop > 0 ? watts * cop : null
+function thermalPoints(powerRows, copRows, powerUnit, powerOverride) {
+  return joinedSeries(
+    powerRows,
+    copRows,
+    powerUnit,
+    undefined,
+    (watts, cop) => (cop > 0 ? watts * cop : null),
+    powerOverride
   );
 }
 
@@ -435,22 +455,26 @@ async function fetchSparkline(card, scene, spark) {
             response[first] || [],
             response[second] || [],
             unitOf(hass, inputs[0]),
-            unitOf(hass, inputs[1])
+            unitOf(hass, inputs[1]),
+            inputs[0].unit,
+            inputs[1].unit
           )
-        : thermalPoints(response[first] || [], response[second] || [], unitOf(hass, inputs[0]));
+        : thermalPoints(response[first] || [], response[second] || [], unitOf(hass, inputs[0]), inputs[0].unit);
     } else {
-      points = statPoints(response[ids[0]] || [], unitOf(hass, field));
+      points = statPoints(response[ids[0]] || [], unitOf(hass, field), field.unit);
     }
     if (points.length) {
       store.points = points;
       store.mode = "stats";
-      spark.update(hass);
+      // The answer is kept for a card that returns; the pass over a tree that
+      // is not in the document is not worth making.
+      if (card.isConnected) spark.update(hass);
       return;
     }
   }
   // Nothing to plot from the recorder: the ring buffer takes over.
   store.mode = "buffer";
-  spark.update(hass);
+  if (card.isConnected) spark.update(hass);
 }
 
 /**
@@ -520,6 +544,16 @@ function energyFactor(unit) {
   if (typeof unit !== "string" || !unit) return null;
   const energyUnit = ENERGY_UNIT_FACTORS[unit] !== undefined ? unit : POWER_ENERGY_UNITS[unit];
   return energyUnit === undefined ? null : ENERGY_UNIT_FACTORS[energyUnit];
+}
+
+const UNIT_FACTORS = { ...POWER_UNIT_FACTORS, ...ENERGY_UNIT_FACTORS };
+
+/** A number from one unit of measure into another; unchanged where neither table knows them. */
+function convertUnit(value, from, to) {
+  if (from === to) return value;
+  const source = UNIT_FACTORS[from];
+  const target = UNIT_FACTORS[to];
+  return source !== undefined && target !== undefined ? (value * source) / target : value;
 }
 
 /**
@@ -610,7 +644,7 @@ async function fetchStats(card, scene, entry) {
   // The card may have redrawn while we waited - the old chips are gone.
   if (card._scene !== scene) return;
   store.value = response ? spec.read(response, hass) : null;
-  card._update();
+  if (card.isConnected) card._update();
 }
 
 /** Refreshes the registered questions, never twice inside one window. */
@@ -675,6 +709,25 @@ function displayValue(hass, field, fallback) {
   if (fieldEntities(field).length > 1) {
     const total = numberValue(hass, field);
     if (total === null) return dash;
+    // The sum reads like its parts: formatted by Home Assistant, as a single
+    // sensor would be - unless the field asks for its own digits or unit.
+    const reference = stateOf(hass, field);
+    if (
+      field.decimals === undefined &&
+      field.unit === undefined &&
+      reference &&
+      typeof hass.formatEntityState === "function"
+    ) {
+      try {
+        return hass.formatEntityState({
+          ...reference,
+          state: String(total),
+          attributes: { ...reference.attributes, unit_of_measurement: unitOf(hass, field) },
+        });
+      } catch (err) {
+        /* fall through to the manual formatter */
+      }
+    }
     return formatNumber(hass, total, field) + suffix(unitOf(hass, field));
   }
 
@@ -754,6 +807,8 @@ function formatNumber(hass, value, field) {
       : Math.abs(value) >= 100 || Number.isInteger(value)
         ? 0
         : 1;
+  // A value that rounds to zero has no sign: "-0.0" is a rounding artefact.
+  if (Math.abs(value) < 10 ** -decimals / 2) value = 0;
   const locale = hass && hass.locale ? hass.locale.language : undefined;
   try {
     return value.toLocaleString(locale, {
@@ -784,6 +839,20 @@ const COLOR_FLOW = "#ef4444";
 const COLOR_RETURN = "#3b82f6";
 const COLOR_SOLAR = "#f59e0b";
 const COLOR_PV = "#fbbf24";
+
+/**
+ * A temperature reading in Celsius - the scale the colour ramp and the card's
+ * own °C rules work in, whatever unit the sensor reports. A plant in °F would
+ * otherwise be coloured as if its Fahrenheit numbers were degrees Celsius.
+ */
+function tempCelsius(hass, field) {
+  const value = numberValue(hass, field);
+  if (value === null) return null;
+  const unit = unitOf(hass, field);
+  if (unit === "°F") return ((value - 32) * 5) / 9;
+  if (unit === "K") return value - 273.15;
+  return value;
+}
 
 function tempColor(celsius) {
   if (celsius === null || celsius === undefined || !Number.isFinite(celsius)) return null;
@@ -1220,8 +1289,13 @@ function attachAction(scene, node, options) {
   let holdTimer = null;
   let held = false;
 
-  const start = () => {
+  // The innermost operable element owns a pointer. pointerdown bubbles, and an
+  // ancestor that armed its hold timer for it would open its own more-info
+  // dialog half a second after a tap on one of its values.
+  const start = (event) => {
     held = false;
+    if (event && event.__hpfcClaimed) return;
+    if (event) event.__hpfcClaimed = true;
     if (!hold) return;
     holdTimer = window.setTimeout(() => {
       held = true;
@@ -1303,17 +1377,52 @@ function textWidth(node) {
  * Shortens a label to the room its neighbour leaves it. Unlike fitText this
  * runs on every update, because the room depends on a value that changes - and
  * on the language: "Zusatzheizung" needs half again the width of "Aux heat".
+ * The same text in the same room is already fitted: no write, no measurement.
  */
+const fitted = new WeakMap();
+
 function shrinkToFit(node, text, maxWidth) {
-  node.textContent = text;
-  if (!(maxWidth > 0)) return;
+  const done = fitted.get(node);
+  if (done && done.text === text && done.maxWidth === maxWidth) return;
+  setText(node, text);
+  if (!(maxWidth > 0)) {
+    fitted.set(node, { text, maxWidth });
+    return;
+  }
   const width = textWidth(node);
-  if (!width || width <= maxWidth) return;
+  // 0 means the node is not laid out yet: the next pass measures again.
+  if (!width) {
+    fitted.delete(node);
+    return;
+  }
+  fitted.set(node, { text, maxWidth });
+  if (width <= maxWidth) return;
   let content = text;
   while (content.length > 1 && textWidth(node) > maxWidth) {
     content = content.slice(0, -1);
     node.textContent = `${content.trimEnd()}…`;
   }
+}
+
+/*
+ * Writes that repeat what is already there are skipped: a push that moves one
+ * number must not touch the other hundred nodes of the drawing.
+ */
+function setAttr(node, name, value) {
+  const text = String(value);
+  if (node.getAttribute(name) !== text) node.setAttribute(name, text);
+}
+
+function setText(node, text) {
+  if (node.textContent !== text) node.textContent = text;
+}
+
+function setStyle(node, property, value) {
+  if (node.style[property] !== value) node.style[property] = value;
+}
+
+function setClass(node, name, on) {
+  if (node.classList.contains(name) !== on) node.classList.toggle(name, on);
 }
 
 function fitText(scene, node, text, maxWidth) {
@@ -1391,21 +1500,23 @@ function createSparkline(scene, block, x, y, field, options) {
         spanV === 0 ? (top + bottom) / 2 : top + 1 + (1 - (point.v - min) / spanV) * (bottom - top - 2);
       const coords = points.map((point) => `${px(point).toFixed(1)} ${py(point).toFixed(1)}`);
       const lastX = left + 1 + inner;
-      line.setAttribute("d", `M ${coords.join(" L ")}`);
-      area.setAttribute(
+      setAttr(line, "d", `M ${coords.join(" L ")}`);
+      setAttr(
+        area,
         "d",
         `M ${left + 1} ${bottom} L ${coords.join(" L ")} L ${lastX} ${bottom} Z`
       );
       const live = entry.store.live;
       if (live !== null && live !== undefined && Number.isFinite(live)) {
-        tip.setAttribute("cx", lastX.toFixed(1));
-        tip.setAttribute(
+        setAttr(tip, "cx", lastX.toFixed(1));
+        setAttr(
+          tip,
           "cy",
           (spanV === 0 ? (top + bottom) / 2 : top + 1 + (1 - (live - min) / spanV) * (bottom - top - 2)).toFixed(1)
         );
-        tip.style.display = "";
+        setStyle(tip, "display", "");
       } else {
-        tip.style.display = "none";
+        setStyle(tip, "display", "none");
       }
       // The wording a hover or a screen reader gets: window, average, range.
       const texts = textsFor(hass);
@@ -1422,7 +1533,10 @@ function createSparkline(scene, block, x, y, field, options) {
         return unit ? `${text} ${unit}` : text;
       };
       const avg = sum / points.length;
-      title.textContent = `${texts.spark_last} ${entry.hours} h · ⌀ ${fmt(avg)} · ↓ ${fmt(min)} · ↑ ${fmt(max)}`;
+      setText(
+        title,
+        `${texts.spark_last} ${entry.hours} h · ⌀ ${fmt(avg)} · ↓ ${fmt(min)} · ↑ ${fmt(max)}`
+      );
     },
   };
   entry.update(scene.hass());
@@ -1434,23 +1548,28 @@ function createSparkline(scene, block, x, y, field, options) {
 function drawReadout(scene, group, x, y, label, field, options) {
   const opts = options || {};
   const anchor = opts.anchor || "start";
+  // An indented value leaves room for a marker in front of it.
+  const valueX = x + (opts.indent || 0);
   const block = svgEl("g", { class: "hpfc-readout" });
   const labelEl = svgText(x, y, label, { class: "hpfc-label", "text-anchor": anchor });
   block.appendChild(labelEl);
-  const value = svgText(x, y + 16, "–", {
+  const value = svgText(valueX, y + 16, "–", {
     class: opts.strong ? "hpfc-value hpfc-value-strong" : "hpfc-value",
     "text-anchor": anchor,
   });
   block.appendChild(value);
   const affordance = svgEl("line", {
     class: "hpfc-affordance",
-    x1: x,
+    x1: valueX,
     y1: y + 21,
-    x2: x,
+    x2: valueX,
     y2: y + 21,
   });
   block.appendChild(affordance);
   group.appendChild(block);
+
+  // what the underline was fitted to
+  const underline = { text: null, width: 0 };
 
   // The day's curve, when the field's long form asks for it.
   if (sparkAvailable(field)) {
@@ -1486,29 +1605,37 @@ function drawReadout(scene, group, x, y, label, field, options) {
       text = displayValue(hass, field);
       unset = !field || !field.entity || isMissing(stateOf(hass, field));
     }
-    value.textContent = text;
-    block.classList.toggle("hpfc-unset", unset);
+    setText(value, text);
+    setClass(block, "hpfc-unset", unset);
     if (opts.colorize) {
-      const num = numberValue(hass, field);
       const colored =
         scene.config.temperature_colors !== false && isTemperatureUnit(unitOf(hass, field));
-      value.style.fill = (colored ? tempTextColor(num) : null) || "";
+      setStyle(value, "fill", (colored ? tempTextColor(tempCelsius(hass, field)) : null) || "");
     }
     const operable =
       scene.config.controls !== false && field && field.entity && isControllable(hass, field.entity);
-    let width = 0;
-    if (operable) {
-      try {
-        width = value.getComputedTextLength();
-      } catch (err) {
-        width = String(value.textContent).length * 6.6;
+    // The underline follows the value: it is measured when the value or the
+    // operability changed, not on every pass.
+    const key = operable ? text : null;
+    if (underline.text !== key) {
+      underline.text = key;
+      underline.width = 0;
+      if (operable) {
+        try {
+          underline.width = value.getComputedTextLength();
+        } catch (err) {
+          underline.width = String(value.textContent).length * 6.6;
+        }
+        // 0 means the value is not laid out yet: the next pass measures again.
+        if (!(underline.width > 0)) underline.text = null;
       }
     }
-    affordance.style.display = operable && width > 0 ? "" : "none";
-    if (operable && width > 0) {
-      const start = anchor === "middle" ? x - width / 2 : anchor === "end" ? x - width : x;
-      affordance.setAttribute("x1", String(start));
-      affordance.setAttribute("x2", String(start + width));
+    const shown = operable && underline.width > 0;
+    setStyle(affordance, "display", shown ? "" : "none");
+    if (shown) {
+      const start = anchor === "middle" ? valueX - underline.width / 2 : anchor === "end" ? valueX - underline.width : valueX;
+      setAttr(affordance, "x1", start);
+      setAttr(affordance, "x2", start + underline.width);
     }
   });
   return block;
@@ -1521,8 +1648,19 @@ function drawBadge(scene, x, y, field, options) {
   // The pill centres on x - unless `rightEdge` is set, in which case it grows
   // to the left, so a long value never runs into what stands beside it.
   const center = (width) => (opts.rightEdge !== undefined ? opts.rightEdge - width / 2 : x);
+  // A plain badge is translucent grey; an underlay in the surface colour
+  // keeps the pipe it sits on from showing through the value.
+  const under = svgEl("rect", {
+    x: center(54) - 27,
+    y: y - 11,
+    width: 54,
+    height: 22,
+    rx: 11,
+    class: "hpfc-badge-under",
+  });
   const rect = svgEl("rect", { x: center(54) - 27, y: y - 11, width: 54, height: 22, rx: 11 });
   const text = svgText(center(54), y + 4, "–", { "text-anchor": "middle" });
+  group.appendChild(under);
   group.appendChild(rect);
   group.appendChild(text);
   scene.root.appendChild(group);
@@ -1539,19 +1677,20 @@ function drawBadge(scene, x, y, field, options) {
   scene.add(() => {
     const hass = scene.hass();
     const value = displayValue(hass, field);
-    text.textContent = value;
+    setText(text, value);
     const width = Math.max(46, value.length * 6.6 + 16);
     const cx = center(width);
-    rect.setAttribute("x", String(cx - width / 2));
-    rect.setAttribute("width", String(width));
-    text.setAttribute("x", String(cx));
-    const num = numberValue(hass, field);
+    for (const plate of [under, rect]) {
+      setAttr(plate, "x", cx - width / 2);
+      setAttr(plate, "width", width);
+    }
+    setAttr(text, "x", cx);
     const colored =
       scene.config.temperature_colors !== false && isTemperatureUnit(unitOf(hass, field));
-    const color = colored ? tempColor(num) : null;
-    rect.style.fill = color || "";
-    group.classList.toggle("hpfc-badge-plain", !color);
-    group.classList.toggle("hpfc-unset", !field || !field.entity || isMissing(stateOf(hass, field)));
+    const color = colored ? tempColor(tempCelsius(hass, field)) : null;
+    setStyle(rect, "fill", color || "");
+    setClass(group, "hpfc-badge-plain", !color);
+    setClass(group, "hpfc-unset", !field || !field.entity || isMissing(stateOf(hass, field)));
   });
   return group;
 }
@@ -1626,12 +1765,12 @@ function drawPipe(scene, options) {
   scene.add(() => {
     const hass = scene.hass();
     const colored = scene.config.temperature_colors !== false;
-    const cFrom = colored ? tempColor(numberValue(hass, options.from)) : null;
-    const cTo = colored ? tempColor(numberValue(hass, options.to)) : null;
+    const cFrom = colored ? tempColor(tempCelsius(hass, options.from)) : null;
+    const cTo = colored ? tempColor(tempCelsius(hass, options.to)) : null;
     const start = cFrom || fallback;
     const end = cTo || start;
-    stopA.setAttribute("stop-color", start);
-    stopB.setAttribute("stop-color", end);
+    setAttr(stopA, "stop-color", start);
+    setAttr(stopB, "stop-color", end);
 
     const running =
       options.active === undefined
@@ -1642,7 +1781,7 @@ function drawPipe(scene, options) {
     if (reverseFn) dots.classList.toggle("hpfc-dots-reverse", Boolean(reverseFn(hass)));
     group.classList.toggle("hpfc-idle", !running && scene.config.dim_inactive !== false);
     group.classList.toggle("hpfc-stopped", !running);
-    dots.style.display = running && scene.config.animation !== false ? "" : "none";
+    setStyle(dots, "display", running && scene.config.animation !== false ? "" : "none");
   });
 
   return group;
@@ -1846,7 +1985,7 @@ const TEXTS = {
     aux_heat: "Chauffage d'appoint",
     discharge: "Refoulement",
     condenser: "Condenseur",
-    liquid_line: "Ligne de liquide",
+    liquid_line: "Ligne liquide",
     suction: "Gaz aspiré",
     heater: "Résistance",
     defrosting: "Dégivrage",
@@ -1854,7 +1993,7 @@ const TEXTS = {
     cool: "Refroidissement",
     water: "Eau chaude",
     defrost: "Dégivrage",
-    thermal_power: "Puissance thermique",
+    thermal_power: "Chaleur",
     fault: "Défaut",
     reason: "Motif",
     smart_grid: "SG",
@@ -1926,7 +2065,7 @@ const TEXTS = {
     cool: "Raffrescamento",
     water: "Acqua calda",
     defrost: "Sbrinamento",
-    thermal_power: "Potenza termica",
+    thermal_power: "Calore",
     fault: "Guasto",
     reason: "Motivo",
     smart_grid: "SG",
@@ -1998,7 +2137,7 @@ const TEXTS = {
     cool: "Koelen",
     water: "Warm water",
     defrost: "Ontdooien",
-    thermal_power: "Warmtevermogen",
+    thermal_power: "Warmte",
     fault: "Storing",
     reason: "Reden",
     smart_grid: "SG",
@@ -2162,7 +2301,7 @@ function drawPump(scene, group, cx, cy, field, options) {
           ? opts.running(hass)
           : Boolean(opts.fallbackRunning);
     wrap.classList.toggle("hpfc-running", running);
-    spin.inner.style.animationDuration = `${opts.duration || 1.4}s`;
+    setStyle(spin.inner, "animationDuration", `${opts.duration || 1.4}s`);
   });
   return wrap;
 }
@@ -2173,7 +2312,7 @@ function drawStatusDot(scene, group, cx, cy, resolver) {
   group.appendChild(dot);
   scene.add(() => {
     const state = resolver(scene.hass());
-    dot.setAttribute("class", `hpfc-status hpfc-status-${state}`);
+    setAttr(dot, "class", `hpfc-status hpfc-status-${state}`);
   });
   return dot;
 }
@@ -2185,15 +2324,12 @@ function drawBottomReadouts(scene, group, box, items) {
   const columns = Math.min(usable.length, 2);
   const width = (box.w - 28) / columns;
   usable.slice(0, 2).forEach((item, index) => {
-    drawReadout(
-      scene,
-      group,
-      box.x + 14 + width * index,
-      box.y + box.h - 30,
-      item.label,
-      item.field,
-      { colorize: item.colorize, strong: index === 0 }
-    );
+    drawReadout(scene, group, box.x + 14 + width * index, box.y + box.h - 30, item.label, item.field, {
+      colorize: item.colorize,
+      strong: index === 0,
+      // a name of the user's own gives way to its column
+      labelWidth: width - 8,
+    });
   });
 }
 
@@ -2232,17 +2368,18 @@ function drawChip(scene, group, box, field, options) {
     const hass = scene.hass();
     const info = opts.resolve ? opts.resolve(hass) : {};
     const label = info.text !== undefined ? info.text : opts.text || displayValue(hass, field, "");
-    text.textContent = label;
     const controls = scene.config.controls !== false && field && field.entity;
     const operable = Boolean(controls && isControllable(hass, field.entity));
     const menu = Boolean(controls && opensPanel(hass, field.entity));
+    // A controller's wording can be a whole sentence; it gives way to the chip.
+    shrinkToFit(text, label, box.w - 24 - (menu ? 14 : 0));
     const classes = ["hpfc-chip"];
     if (info.mode) classes.push(`hpfc-mode-${info.mode}`);
     if (info.active) classes.push("hpfc-chip-active");
     if (operable) classes.push("hpfc-chip-operable");
-    chip.setAttribute("class", classes.join(" "));
-    chevron.style.display = menu ? "" : "none";
-    text.setAttribute("x", String(box.x + box.w / 2 - (menu ? 7 : 0)));
+    setAttr(chip, "class", classes.join(" "));
+    setStyle(chevron, "display", menu ? "" : "none");
+    setAttr(text, "x", box.x + box.w / 2 - (menu ? 7 : 0));
   });
   return chip;
 }
@@ -2477,7 +2614,7 @@ function drawStatusStrip(scene, box, cfg, options) {
         label = `${item.label}: ${value}`;
       }
       if (!show) {
-        chip.style.display = "none";
+        setStyle(chip, "display", "none");
         continue;
       }
       let width = statusChipWidth(label);
@@ -2492,19 +2629,19 @@ function drawStatusStrip(scene, box, cfg, options) {
         // On the last line a chip gives way: shortened, or left out.
         const maxChars = Math.floor((remaining - 32) / 6.2);
         if (maxChars < 4 || x + 46 > right) {
-          chip.style.display = "none";
+          setStyle(chip, "display", "none");
           continue;
         }
         label = `${label.slice(0, maxChars)}…`;
         width = statusChipWidth(label);
       }
-      chip.style.display = "";
-      text.textContent = label;
-      text.setAttribute("x", String(x + 11));
-      text.setAttribute("y", String(y + box.h / 2 + 4));
-      rect.setAttribute("x", String(x));
-      rect.setAttribute("y", String(y));
-      rect.setAttribute("width", String(width));
+      setStyle(chip, "display", "");
+      setText(text, label);
+      setAttr(text, "x", x + 11);
+      setAttr(text, "y", y + box.h / 2 + 4);
+      setAttr(rect, "x", x);
+      setAttr(rect, "y", y);
+      setAttr(rect, "width", width);
       x += width + 8;
     }
   });
@@ -2556,7 +2693,8 @@ function heatPumpMode(hass, cfg) {
       for (const [mode, needles] of MODE_PATTERNS) {
         if (needles.some((needle) => raw.includes(needle))) return mode;
       }
-      return "heat";
+      // A wording the card does not know says nothing about heating: the
+      // plant's own running state decides, as it does without any status.
     }
   }
   return heatPumpRunning(hass, cfg) ? "heat" : "idle";
@@ -2754,12 +2892,20 @@ function drawRefCircuit(scene, parent, box, cfg, running) {
     return dot;
   });
 
-  // readings, two by two
+  // readings, two by two: the number sits in front of the value, the same
+  // marker as on the loop, so the label keeps the whole column
   const gridY = box.y + 122;
+  const markers = [];
   REF_CIRCUIT_POINTS.forEach((point, index) => {
-    const x = box.x + 14 + (index % 2) * 92;
+    const x = box.x + 12 + (index % 2) * 90;
     const y = gridY + Math.floor(index / 2) * 38;
-    drawReadout(scene, group, x, y, `${index + 1} ${texts[point.text]}`, cfg[point.field], {});
+    drawReadout(scene, group, x, y, texts[point.text], cfg[point.field], { labelWidth: 86, indent: 18 });
+    const marker = svgEl("g", { class: "hpfc-ref-dot hpfc-ref-marker" }, [
+      svgEl("circle", { cx: x + 7, cy: y + 12, r: 6.5 }),
+      svgText(x + 7, y + 14.6, String(index + 1), { "text-anchor": "middle" }),
+    ]);
+    group.appendChild(marker);
+    markers.push(marker);
   });
 
   scene.add(() => {
@@ -2769,11 +2915,13 @@ function drawRefCircuit(scene, parent, box, cfg, running) {
     loop.classList.toggle("hpfc-idle", !on && scene.config.dim_inactive !== false);
     loop.classList.toggle("hpfc-stopped", !on);
     for (const dotPath of dotLayer) {
-      dotPath.style.display = on && scene.config.animation !== false ? "" : "none";
+      setStyle(dotPath, "display", on && scene.config.animation !== false ? "" : "none");
     }
     REF_CIRCUIT_POINTS.forEach((point, index) => {
       const field = cfg[point.field];
-      dots[index].classList.toggle("hpfc-unset", !field || isMissing(stateOf(hass, field)));
+      const unset = !field || isMissing(stateOf(hass, field));
+      dots[index].classList.toggle("hpfc-unset", unset);
+      markers[index].classList.toggle("hpfc-unset", unset);
     });
   });
 }
@@ -2784,6 +2932,11 @@ function compressorRunning(hass, cfg) {
   return load !== null ? load > 0 : heatPumpRunning(hass, cfg);
 }
 
+/** How many readouts stand beside the heat pump's unit; the panel grows 38 px per row past the third. */
+function heatPumpReadoutCount(cfg) {
+  return [cfg.power, cfg.thermal_power, cfg.cop, cfg.eer, cfg.outside_temp, cfg.compressor].filter(Boolean).length;
+}
+
 function drawHeatPump(scene, box, cfg) {
   const texts = textsFor(scene.hass());
   // The refrigerant circuit sits below the mode chip; everything above keeps its place.
@@ -2792,6 +2945,8 @@ function drawHeatPump(scene, box, cfg) {
     entity: cfg.entity,
     tap_action: cfg.tap_action,
     hold_action: cfg.hold_action,
+    // the status dot keeps its corner
+    titleWidth: box.w - 48,
   });
   group.classList.add("hpfc-heatpump");
 
@@ -2893,7 +3048,7 @@ function drawHeatPump(scene, box, cfg) {
   ].filter(Boolean);
   const startY = box.y + 52;
   const sparkWidth = box.w - 122;
-  rows.slice(0, 3).forEach((row, index) => {
+  rows.forEach((row, index) => {
     drawReadout(scene, group, box.x + 108, startY + index * 38, row.label, row.field, {
       colorize: row.colorize,
       strong: index === 0,
@@ -2925,26 +3080,26 @@ function drawHeatPump(scene, box, cfg) {
 
   // Second heat generator: the bit that quietly switches in on cold days
   if (cfg.aux_heat || cfg.aux_heat_power) {
-    const auxY = box.y + baseH - 58;
+    // Two lines: the label across the plate - every language's word for it,
+    // which is half again as long as the English one - and the value beneath
+    // it, the coil at the right of the value.
+    const plateTop = box.y + baseH - 78;
     const aux = svgEl("g", { class: "hpfc-aux" });
     aux.appendChild(
-      svgEl("rect", { x: box.x + 14, y: auxY - 13, width: box.w - 28, height: 26, rx: 9, class: "hpfc-aux-plate" })
+      svgEl("rect", { x: box.x + 14, y: plateTop, width: box.w - 28, height: 36, rx: 10, class: "hpfc-aux-plate" })
     );
     aux.appendChild(
       svgEl("path", {
         class: "hpfc-coil",
         fill: "none",
-        d: `M ${box.x + 26} ${auxY} l 5 -7 l 5 14 l 5 -14 l 5 14 l 5 -7`,
+        d: `M ${box.x + 150} ${plateTop + 24} l 5 -7 l 5 14 l 5 -14 l 5 14 l 5 -7`,
       })
     );
-    const auxLabelX = box.x + 58;
-    const auxLabel = svgText(auxLabelX, auxY + 4, texts.aux_heat, { class: "hpfc-label" });
+    const auxLabel = svgText(box.x + 24, plateTop + 14, texts.aux_heat, { class: "hpfc-label" });
     aux.appendChild(auxLabel);
-    const auxValue = svgText(box.x + box.w - 24, auxY + 4, "", {
-      class: "hpfc-value",
-      "text-anchor": "end",
-    });
+    const auxValue = svgText(box.x + 24, plateTop + 29, "", { class: "hpfc-value" });
     aux.appendChild(auxValue);
+    fitText(scene, auxLabel, texts.aux_heat, 140);
     group.appendChild(aux);
 
     const auxField = cfg.aux_heat || cfg.aux_heat_power;
@@ -2960,11 +3115,10 @@ function drawHeatPump(scene, box, cfg) {
       const power = numberValue(hass, cfg.aux_heat_power);
       const running = cfg.aux_heat ? isActive(hass, cfg.aux_heat) : power !== null && power > 0;
       aux.classList.toggle("hpfc-on", running);
-      auxValue.textContent = cfg.aux_heat_power
-        ? displayValue(hass, cfg.aux_heat_power, "")
-        : displayValue(hass, cfg.aux_heat, "");
-      const room = box.x + box.w - 24 - textWidth(auxValue) - 10 - auxLabelX;
-      shrinkToFit(auxLabel, textsFor(hass).aux_heat, room);
+      setText(
+        auxValue,
+        cfg.aux_heat_power ? displayValue(hass, cfg.aux_heat_power, "") : displayValue(hass, cfg.aux_heat, "")
+      );
     });
   }
 
@@ -3000,7 +3154,7 @@ function drawHeatPump(scene, box, cfg) {
     group.classList.toggle("hpfc-defrost", fan !== null && heatPumpMode(hass, cfg) === "defrost");
     const load = numberValue(hass, cfg.compressor);
     const duration = load !== null ? clamp(3.2 - (load / 100) * 2.4, 0.6, 3.2) : 1.5;
-    if (fan) fan.inner.style.animationDuration = `${duration}s`;
+    if (fan) setStyle(fan.inner, "animationDuration", `${duration}s`);
   });
 
   return {
@@ -3042,6 +3196,8 @@ function drawWoodStove(scene, box, cfg) {
     entity: cfg.entity,
     tap_action: cfg.tap_action,
     hold_action: cfg.hold_action,
+    // the status dot keeps its corner
+    titleWidth: box.w - 48,
   });
   group.classList.add("hpfc-woodstove");
 
@@ -3107,12 +3263,12 @@ function drawTank(scene, box, cfg, options) {
   );
 
   if (opts.title) {
-    group.appendChild(
-      svgText(box.x + box.w / 2, box.y + 16, opts.title, {
-        class: "hpfc-title",
-        "text-anchor": "middle",
-      })
-    );
+    const title = svgText(box.x + box.w / 2, box.y + 16, opts.title, {
+      class: "hpfc-title",
+      "text-anchor": "middle",
+    });
+    group.appendChild(title);
+    if (opts.titleWidth) fitText(scene, title, opts.title, opts.titleWidth);
   }
   if (opts.subtitle) {
     const subtitle = svgText(box.x + box.w / 2, box.y + 34, "", {
@@ -3129,7 +3285,7 @@ function drawTank(scene, box, cfg, options) {
     }
     scene.add(() => {
       const value = displayValue(scene.hass(), opts.subtitle.field, "");
-      subtitle.textContent = value ? `${opts.subtitle.label} ${value}` : "";
+      setText(subtitle, value ? `${opts.subtitle.label} ${value}` : "");
     });
   }
   group.appendChild(
@@ -3253,7 +3409,7 @@ function drawTank(scene, box, cfg, options) {
       const parts = [];
       if (opts.heaterPower) parts.push(displayValue(hass, opts.heaterPower, ""));
       if (opts.heaterTemp) parts.push(displayValue(hass, opts.heaterTemp, ""));
-      heaterValue.textContent = parts.filter(Boolean).join(" · ");
+      setText(heaterValue, parts.filter(Boolean).join(" · "));
 
       if (heaterName) {
         const name =
@@ -3271,7 +3427,7 @@ function drawTank(scene, box, cfg, options) {
             mode = displayValue(hass, opts.heaterMode, "");
           }
         }
-        heaterName.textContent = mode ? `${name} · ${mode}` : name;
+        setText(heaterName, mode ? `${name} · ${mode}` : name);
       }
     });
   }
@@ -3298,7 +3454,7 @@ function drawTank(scene, box, cfg, options) {
     }
     scene.add(() => {
       const hass = scene.hass();
-      text.textContent = displayValue(hass, layer.field);
+      setText(text, displayValue(hass, layer.field));
       pill.classList.toggle("hpfc-unset", !layer.field || isMissing(stateOf(hass, layer.field)));
     });
   });
@@ -3315,7 +3471,7 @@ function drawTank(scene, box, cfg, options) {
   scene.add(() => {
     const hass = scene.hass();
     const colored = scene.config.temperature_colors !== false;
-    const values = layers.map((layer) => numberValue(hass, layer.field));
+    const values = layers.map((layer) => tempCelsius(hass, layer.field));
     const known = values.filter((value) => value !== null);
     const top = values[0] !== null && values[0] !== undefined ? values[0] : known[0];
     const bottom =
@@ -3325,14 +3481,15 @@ function drawTank(scene, box, cfg, options) {
     const middle = values.length === 3 && values[1] !== null ? values[1] : null;
     const fallbackTop = colored ? tempColor(top) : null;
     const fallbackBottom = colored ? tempColor(bottom) : null;
-    stops[0].setAttribute("stop-color", fallbackTop || "var(--hpfc-tank-warm)");
-    stops[1].setAttribute(
+    setAttr(stops[0], "stop-color", fallbackTop || "var(--hpfc-tank-warm)");
+    setAttr(
+      stops[1],
       "stop-color",
       (colored ? tempColor(middle) : null) ||
         mixFallback(fallbackTop, fallbackBottom) ||
         "var(--hpfc-tank-mid)"
     );
-    stops[2].setAttribute("stop-color", fallbackBottom || "var(--hpfc-tank-cold)");
+    setAttr(stops[2], "stop-color", fallbackBottom || "var(--hpfc-tank-cold)");
   });
 
   return { group, tank };
@@ -3352,6 +3509,7 @@ function drawPv(scene, box, cfg) {
     entity: cfg.entity || (cfg.power ? cfg.power.entity : undefined),
     tap_action: cfg.tap_action,
     hold_action: cfg.hold_action,
+    titleWidth: box.w - 28,
   });
   group.classList.add("hpfc-pv");
 
@@ -3700,14 +3858,17 @@ function watchElectricNode(scene, group, node, parts) {
     }
     if (parts.socText) {
       const soc = node.soc && node.soc.entity ? displayValue(hass, node.soc, "") : "";
-      parts.socText.textContent = soc && soc !== "–" ? soc : "";
+      setText(parts.socText, soc && soc !== "–" ? soc : "");
     }
     if (parts.fullLabel) electricLabel(parts.label, title, parts.titleWidth);
     else shrinkToFit(parts.label, title, parts.titleWidth);
     const watts = electricNodePower(hass, node);
-    parts.value.textContent = parts.autoPower
-      ? watts === null ? "–" : formatWatts(hass, { unit: Math.abs(watts) >= 1000 ? "kW" : "W", decimals: Math.abs(watts) >= 1000 ? 1 : 0 }, watts)
-      : electricNodeValue(hass, node);
+    setText(
+      parts.value,
+      parts.autoPower
+        ? watts === null ? "–" : formatWatts(hass, { unit: Math.abs(watts) >= 1000 ? "kW" : "W", decimals: Math.abs(watts) >= 1000 ? 1 : 0 }, watts)
+        : electricNodeValue(hass, node)
+    );
     const direction = node.direction(hass);
     group.classList.toggle("hpfc-running", direction !== null);
     group.classList.toggle("hpfc-feeding", direction === "in");
@@ -3716,14 +3877,17 @@ function watchElectricNode(scene, group, node, parts) {
       const soc = node.soc ? numberValue(hass, node.soc) : null;
       const level = soc === null ? 100 : Math.max(0, Math.min(100, soc));
       const filled = Math.max(1, (12 * level) / 100);
-      fill.setAttribute("height", filled);
-      fill.setAttribute("y", parts.glyphY + 6 - filled);
+      setAttr(fill, "height", filled);
+      setAttr(fill, "y", parts.glyphY + 6 - filled);
     }
   });
 }
 
 /** Keep full names in two lines rather than removing their distinguishing end. */
 function electricLabel(label, title, width) {
+  // The same name in the same room keeps its lines: no rebuilding, no measuring.
+  const done = fitted.get(label);
+  if (done && done.text === title && done.maxWidth === width) return;
   const words = String(title).split(/\s+/);
   let split = 0;
   let score = Infinity;
@@ -3735,15 +3899,20 @@ function electricLabel(label, title, width) {
     ? [words.slice(0, split).join(" "), words.slice(split).join(" ")]
     : [title];
   label.replaceChildren();
+  let laidOut = true;
   lines.forEach((line, index) => {
     const span = svgEl("tspan", { x: label.getAttribute("x"), dy: index ? 13 : 0 });
     span.textContent = line;
     label.appendChild(span);
-    if (textWidth(span) > width) {
+    const measured = textWidth(span);
+    // 0 means the node is not laid out yet: the next pass fits it.
+    if (!measured) laidOut = false;
+    else if (measured > width) {
       span.setAttribute("textLength", width);
       span.setAttribute("lengthAdjust", "spacingAndGlyphs");
     }
   });
+  if (laidOut) fitted.set(label, { text: title, maxWidth: width });
 }
 
 const ELECTRIC_COLORS = { pv: "#f59e0b", grid: "#818cf8", battery: "#22c55e", house: "#94a3b8" };
@@ -3859,9 +4028,15 @@ function drawElectricsHub(scene, box, nodes) {
       const title = svgEl("title");
       group.appendChild(title);
       scene.add(() => {
-        const watts = flow(scene.hass());
-        group.dataset.watts = String(watts);
-        title.textContent = `${source.name || textsFor(scene.hass())[source.text] || source.key} → ${sink.name || textsFor(scene.hass())[sink.text] || sink.key}: ${formatWatts(scene.hass(), { unit: watts >= 1000 ? "kW" : "W", decimals: watts >= 1000 ? 1 : 0 }, watts)}`;
+        const hass = scene.hass();
+        const watts = flow(hass);
+        const key = String(watts);
+        if (group.dataset.watts !== key) group.dataset.watts = key;
+        const name = (part) => part.name || textsFor(hass)[part.text] || part.key;
+        setText(
+          title,
+          `${name(source)} → ${name(sink)}: ${formatWatts(hass, { unit: watts >= 1000 ? "kW" : "W", decimals: watts >= 1000 ? 1 : 0 }, watts)}`
+        );
       });
       watchElectricSpeed(scene, group, flow);
     }
@@ -3894,40 +4069,67 @@ function drawElectrics(scene, box, nodes) {
   else drawElectricsTiles(scene, box, nodes);
 }
 
+/** How tall the electrical side is: the hub by its devices, the tiles by their rows. */
+function busHeight(config, electrics) {
+  if (config.electrics_style === "hub") return hubHeight(electrics);
+  if (config.electrics_style === "flow") return 110;
+  return 110 + 70 * (Math.ceil(electrics.length / 6) - 1);
+}
+
 function drawElectricsTiles(scene, box, nodes) {
   const texts = textsFor(scene.hass());
   const busY = box.y + 10;
   const tileY = box.y + 40;
   const tileH = 56;
   const gap = 14;
-  const tileW = Math.min(150, Math.max(96, (box.w - gap * (nodes.length - 1)) / nodes.length));
-  const span = tileW * nodes.length + gap * (nodes.length - 1);
-  const startX = box.x + Math.max(0, (box.w - span) / 2);
+  // Up to six tiles on a row. A fuller bus wraps onto another rather than
+  // squeezing every tile - and with ten nodes, drawing its last one off the
+  // canvas.
+  const perRow = Math.max(1, Math.min(nodes.length, 6));
+  const tileW = Math.min(150, (box.w - gap * (perRow - 1)) / perRow);
+  const flowThreshold = scene.config.pv ? scene.config.pv.flow_threshold : undefined;
 
   const placed = nodes.map((node, index) => {
-    const x = startX + index * (tileW + gap);
-    return { ...node, x, cx: x + tileW / 2, direction: electricDirection(node) };
+    const row = Math.floor(index / perRow);
+    const inRow = Math.min(perRow, nodes.length - row * perRow);
+    const span = tileW * inRow + gap * (inRow - 1);
+    const x = box.x + Math.max(0, (box.w - span) / 2) + (index % perRow) * (tileW + gap);
+    const y = tileY + row * (tileH + gap);
+    return {
+      ...node,
+      x,
+      y,
+      cx: x + tileW / 2,
+      busY: busY + row * (tileH + gap),
+      // the tiles read pv.flow_threshold like the round nodes do
+      direction: electricDirection({
+        ...node,
+        field: { ...node.field, threshold: node.field.threshold ?? flowThreshold },
+      }),
+    };
   });
 
-  // the bus everything hangs off
-  if (placed.length > 1) {
+  // the bus every row of tiles hangs off
+  for (let row = 0; row < placed.length; row += perRow) {
+    const line = placed.slice(row, row + perRow);
+    if (line.length < 2) continue;
     drawPipe(scene, {
       points: [
-        [placed[0].cx, busY],
-        [placed[placed.length - 1].cx, busY],
+        [line[0].cx, line[0].busY],
+        [line[line.length - 1].cx, line[0].busY],
       ],
       role: "pv",
       className: "hpfc-energy",
-      part: "power-bus",
-      active: (hass) => placed.some((node) => node.direction(hass) !== null),
+      part: row ? `power-bus-${row / perRow + 1}` : "power-bus",
+      active: (hass) => line.some((node) => node.direction(hass) !== null),
     });
   }
 
   for (const node of placed) {
     drawPipe(scene, {
       points: [
-        [node.cx, busY],
-        [node.cx, tileY],
+        [node.cx, node.busY],
+        [node.cx, node.y],
       ],
       role: "pv",
       className: "hpfc-energy",
@@ -3938,11 +4140,13 @@ function drawElectricsTiles(scene, box, nodes) {
 
     const group = svgEl("g", { class: `hpfc-node hpfc-enode hpfc-enode-${node.key}` });
     group.appendChild(
-      svgEl("rect", { x: node.x, y: tileY, width: tileW, height: tileH, rx: 14, class: "hpfc-panel" })
+      svgEl("rect", { x: node.x, y: node.y, width: tileW, height: tileH, rx: 14, class: "hpfc-panel" })
     );
-    group.appendChild(electricGlyph(node, node.x + 12, tileY + tileH / 2));
-    const label = svgText(node.x + 40, tileY + 24, "", { class: "hpfc-label" });
-    const value = svgText(node.x + 40, tileY + 42, "–", { class: "hpfc-value" });
+    group.appendChild(electricGlyph(node, node.x + 12, node.y + tileH / 2));
+    // The name takes two lines when it is long; the value sits on one
+    // baseline for every tile, under the shorter names as well.
+    const label = svgText(node.x + 40, node.y + 19, "", { class: "hpfc-label" });
+    const value = svgText(node.x + 40, node.y + 46, "–", { class: "hpfc-value" });
     group.appendChild(label);
     group.appendChild(value);
     scene.root.appendChild(group);
@@ -3959,7 +4163,8 @@ function drawElectricsTiles(scene, box, nodes) {
       label,
       value,
       titleWidth: tileW - 52,
-      glyphY: tileY + tileH / 2,
+      glyphY: node.y + tileH / 2,
+      fullLabel: true,
     });
   }
 }
@@ -4055,6 +4260,7 @@ function drawSolar(scene, box, cfg) {
     entity: cfg.entity || (cfg.collector_temp ? cfg.collector_temp.entity : undefined),
     tap_action: cfg.tap_action,
     hold_action: cfg.hold_action,
+    titleWidth: box.w - 28,
   });
   group.classList.add("hpfc-solar");
 
@@ -4096,7 +4302,7 @@ function drawSolar(scene, box, cfg) {
       const value = numberValue(hass, cfg.yield);
       if (value !== null) return value > 0;
     }
-    const collector = numberValue(hass, cfg.collector_temp);
+    const collector = tempCelsius(hass, cfg.collector_temp);
     return collector !== null ? collector > 35 : false;
   };
 
@@ -4104,8 +4310,8 @@ function drawSolar(scene, box, cfg) {
     const hass = scene.hass();
     group.classList.toggle("hpfc-running", running(hass));
     const colored = scene.config.temperature_colors !== false;
-    const color = colored ? tempColor(numberValue(hass, cfg.collector_temp)) : null;
-    body.style.fill = color || "";
+    const color = colored ? tempColor(tempCelsius(hass, cfg.collector_temp)) : null;
+    setStyle(body, "fill", color || "");
   });
 
   return { group, running };
@@ -4151,7 +4357,7 @@ function drawEmitter(scene, group, area, type, options) {
           class: "hpfc-heatwave",
           style: `animation-delay:${i * 0.7}s`,
           fill: "none",
-          d: `M ${area.x + 24 + i * (area.w / 3)} ${area.y + 12} q 5 -4 0 -8 q -5 -4 0 -8`,
+          d: `M ${area.x + 24 + i * (area.w / 3)} ${area.y + 16} q 4 -3 0 -6 q -4 -3 0 -6`,
         })
       );
     }
@@ -4248,7 +4454,7 @@ function drawEmitter(scene, group, area, type, options) {
           class: "hpfc-heatwave",
           style: `animation-delay:${i * 0.7}s`,
           fill: "none",
-          d: `M ${area.x + 24 + i * (area.w / 3)} ${top - 2} q 5 -4 0 -8 q -5 -4 0 -8`,
+          d: `M ${area.x + 24 + i * (area.w / 3)} ${top + 2} q 4 -3 0 -6 q -4 -3 0 -6`,
         })
       );
     }
@@ -4259,11 +4465,11 @@ function drawEmitter(scene, group, area, type, options) {
     const running = opts.running ? opts.running(hass) : false;
     wrap.classList.toggle("hpfc-running", running);
     const colored = scene.config.temperature_colors !== false;
-    const color = (colored ? tempColor(numberValue(hass, opts.temp)) : null) || COLOR_FLOW;
+    const color = (colored ? tempColor(tempCelsius(hass, opts.temp)) : null) || COLOR_FLOW;
     for (const part of parts) {
-      if (part.kind === "fill") part.node.style.fill = color;
-      if (part.kind === "stroke" || part.kind === "dots") part.node.style.stroke = color;
-      if (part.kind === "dots") part.node.style.display = running && scene.config.animation !== false ? "" : "none";
+      if (part.kind === "fill") setStyle(part.node, "fill", color);
+      if (part.kind === "stroke" || part.kind === "dots") setStyle(part.node, "stroke", color);
+      if (part.kind === "dots") setStyle(part.node, "display", running && scene.config.animation !== false ? "" : "none");
     }
     wrap.style.setProperty("--hpfc-emitter-color", color);
   });
@@ -4403,7 +4609,7 @@ function drawCircuit(scene, box, cfg) {
   group.appendChild(svgText(cursor, baseY + 22, texts.pump, { "text-anchor": "middle", class: "hpfc-component-label" }));
   const pumpText = svgText(cursor, baseY + 35, "", { "text-anchor": "middle", class: "hpfc-component-state" });
   group.appendChild(pumpText);
-  scene.add(() => { pumpText.textContent = pumpLabel(scene.hass(), cfg.pump); });
+  scene.add(() => { setText(pumpText, pumpLabel(scene.hass(), cfg.pump)); });
   cursor += 54;
 
   if (cfg.valve) {
@@ -4426,7 +4632,7 @@ function drawCircuit(scene, box, cfg) {
     scene.add(() => {
       const hass = scene.hass();
       const state = mixerState(hass, cfg.valve);
-      valveText.textContent = state.text;
+      setText(valveText, state.text);
       valve.classList.toggle("hpfc-running", state.moving);
     });
     cursor += 30;
@@ -4454,7 +4660,8 @@ function drawCircuit(scene, box, cfg) {
   return { group, running, cooling };
 }
 
-function drawDhw(scene, box, cfg) {
+function drawDhw(scene, box, cfg, options) {
+  const opts = options || {};
   const texts = textsFor(scene.hass());
   const group = drawPanel(scene, box, cfg.name || texts.dhw, {
     entity: cfg.entity,
@@ -4570,11 +4777,17 @@ function drawDhw(scene, box, cfg) {
     cfg.charge ? { label: cfg.charge.name || texts.charge, field: cfg.charge } : null,
     cfg.pump ? { label: cfg.pump.name || texts.pump, field: cfg.pump } : null,
   ].filter(Boolean);
-  const width = (box.w - 90) / Math.max(columns.length, 1);
-  columns.slice(0, 3).forEach((column, index) => {
+  // The columns share the width they are drawn in - not the width of a fourth
+  // that has no room - and a flow badge inside the panel keeps its corner.
+  const reserve = opts.flowBadgeInside && cfg.flow_rate && cfg.flow_rate.entity ? 84 : 0;
+  const room = box.w - 90 - reserve;
+  const count = columns.length >= 4 && room / 4 >= 76 ? 4 : Math.min(columns.length, 3);
+  const width = room / Math.max(count, 1);
+  columns.slice(0, count).forEach((column, index) => {
     drawReadout(scene, group, box.x + 76 + width * index, box.y + 50, column.label, column.field, {
       colorize: column.colorize,
       strong: index === 0,
+      labelWidth: width - 8,
       compute: column.field === cfg.pump ? (hass) => pumpLabel(hass, cfg.pump) : undefined,
     });
   });
@@ -5147,11 +5360,14 @@ function returnOf(item) {
  */
 function buildNarrowScene(card, config) {
   const G = GEOMETRY;
-  const circuitHeight = config.dense ? 118 : 134;
+  // The same height in every layout: a dense one keeps its narrower width,
+  // but a pump never sits on the values.
+  const circuitHeight = 134;
   const dhwHeight = 118;
   const hpHeight =
     G.hp.h +
-    (config.heatpump.aux_heat || config.heatpump.aux_heat_power ? 34 : 0) +
+    (config.heatpump.aux_heat || config.heatpump.aux_heat_power ? 42 : 0) +
+    Math.max(0, heatPumpReadoutCount(config.heatpump) - 3) * 38 +
     (refCircuitShown(config.heatpump) ? REF_CIRCUIT_HEIGHT : 0);
 
   // Top row: the heat pump, its tank close enough for the pipes' badges.
@@ -5178,7 +5394,7 @@ function buildNarrowScene(card, config) {
   let cursorY = hpY + topH + (statusRows ? statusRows * 32 + 4 : G.gapY);
   const electrics = hasElectrics(config) ? electricNodes(config) : [];
   const showElectrics = electrics.length > 1;
-  const electricsHeight = config.electrics_style === "hub" ? hubHeight(electrics) : 110;
+  const electricsHeight = busHeight(config, electrics);
 
   const height =
     consumers.reduce((sum, item) => sum + item.h + G.gapY, 0) + cursorY + (showElectrics ? electricsHeight : 0);
@@ -5240,6 +5456,8 @@ function buildNarrowScene(card, config) {
       heaterMode: config.buffer.heater_mode,
       heaterLabel: texts.heater,
       title: config.buffer.name || texts.buffer,
+      // a centred title may reach a little past the narrow tank
+      titleWidth: G.buffer.w + 24,
       subtitle: config.buffer.charge ? { label: texts.charge, field: config.buffer.charge } : null,
       coil: false,
       charging: heatpump.running,
@@ -5251,8 +5469,11 @@ function buildNarrowScene(card, config) {
 
   consumers.forEach((item, index) => {
     const box = { x: G.pad, y: cursorY, w: consumerW, h: item.h };
+    // the flow badge sits inside the hot-water panel here, at its right edge
     const drawn =
-      item.kind === "dhw" ? drawDhw(scene, box, item.cfg) : drawCircuit(scene, box, item.cfg);
+      item.kind === "dhw"
+        ? drawDhw(scene, box, item.cfg, { flowBadgeInside: true })
+        : drawCircuit(scene, box, item.cfg);
     drawn.group.setAttribute(
       "data-part",
       item.kind === "dhw" ? "dhw" : `circuit-${index + (config.dhw ? 0 : 1)}`
@@ -5444,12 +5665,15 @@ function buildScene(card) {
   }
   const G = GEOMETRY;
   const consumerWidth = config.dense ? 268 : 304;
-  const circuitHeight = config.dense ? 118 : 134;
+  // The same height in every layout: a dense one keeps its narrower width,
+  // but a pump never sits on the values.
+  const circuitHeight = 134;
   const dhwHeight = 118;
   const showSources = Boolean(config.pv || config.solar);
   const hpHeight =
     G.hp.h +
-    (config.heatpump.aux_heat || config.heatpump.aux_heat_power ? 34 : 0) +
+    (config.heatpump.aux_heat || config.heatpump.aux_heat_power ? 42 : 0) +
+    Math.max(0, heatPumpReadoutCount(config.heatpump) - 3) * 38 +
     (refCircuitShown(config.heatpump) ? REF_CIRCUIT_HEIGHT : 0);
   const wsHeight = config.wood_stove ? G.ws.h : 0;
   const leftHeight = config.wood_stove ? hpHeight + G.gapY + wsHeight : hpHeight;
@@ -5516,7 +5740,7 @@ function buildScene(card) {
   const laneB = laneBase + 54;
   const stripAt = G.pad + contentH + (solarLanes ? laneB - laneBase + 35 : 4);
   const stripY = solarLanes ? stripAt + statusH - 4 + G.pad : G.pad + contentH + statusH + G.pad;
-  const electricsHeight = config.electrics_style === "hub" ? hubHeight(electrics) : 110;
+  const electricsHeight = busHeight(config, electrics);
   const height = stripY + (showElectrics ? electricsHeight : 0);
 
   // ---- scene scaffolding ----------------------------------------------
@@ -5596,9 +5820,18 @@ function buildScene(card) {
       heaterMode: config.buffer.heater_mode,
       heaterLabel: texts.heater,
       title: config.buffer.name || texts.buffer,
+      // the hot-water flow badge sits beside the tank: the title keeps to the
+      // tank itself there, and may reach a little past it everywhere else
+      titleWidth:
+        config.dhw && config.dhw.flow_rate && config.dhw.flow_rate.entity ? G.buffer.w : G.buffer.w + 24,
       subtitle: config.buffer.charge ? { label: texts.charge, field: config.buffer.charge } : null,
       coil: Boolean(config.solar),
-      charging: heatpump.running,
+      // Every source that feeds the tank shimmers it - the stove and the
+      // collectors as much as the heat pump.
+      charging: (hass) =>
+        [heatpump.running, woodStove && woodStove.running, solar && solar.running].some(
+          (running) => running && running(hass)
+        ),
       entity: config.buffer.entity,
       tap_action: config.buffer.tap_action,
       layers: used.map((key) => ({ label: texts[key], field: config.buffer[key] })),
@@ -6207,8 +6440,8 @@ ha-card.hpfc-has-title { padding-top: 4px; }
 .hpfc-affordance { stroke: var(--hpfc-muted); stroke-width: 1.2; stroke-dasharray: 2 2; opacity: 0.55; }
 /* The curve behind a readout: quiet enough to read the value on top of it. */
 .hpfc-spark { pointer-events: none; }
-.hpfc-spark-area { fill: var(--hpfc-muted); opacity: 0.12; }
-.hpfc-spark-line { fill: none; stroke: var(--hpfc-muted); stroke-width: 1.25; stroke-linecap: round; stroke-linejoin: round; opacity: 0.6; }
+.hpfc-spark-area { fill: var(--hpfc-muted); opacity: 0.16; }
+.hpfc-spark-line { fill: none; stroke: var(--hpfc-muted); stroke-width: 1; stroke-linecap: round; stroke-linejoin: round; opacity: 0.3; }
 .hpfc-spark-tip { fill: var(--hpfc-muted); opacity: 0.85; }
 .hpfc-spark-empty, .hpfc-readout.hpfc-unset .hpfc-spark { display: none; }
 .hpfc-mode-heat rect { fill: rgba(249, 115, 22, 0.2); } .hpfc-mode-heat text { fill: #f97316; }
@@ -6228,6 +6461,13 @@ ha-card.hpfc-has-title { padding-top: 4px; }
 .hpfc-badge-plain text { fill: var(--hpfc-text); }
 /* Water is being drawn: the flow badge breathes while the tap is open. */
 .hpfc-badge.hpfc-flowing rect { animation: hpfc-glow 1.6s ease-in-out infinite; }
+/* The underlay of a badge: opaque in the surface colour, and still while the plate breathes. */
+.hpfc-badge rect.hpfc-badge-under {
+  fill: var(--hpfc-surface);
+  stroke: none;
+  transition: none;
+  animation: none;
+}
 
 /* status strip ----------------------------------------------------------- */
 .hpfc-status-chip rect {
@@ -6328,7 +6568,7 @@ ha-card.hpfc-has-title { padding-top: 4px; }
 @keyframes hpfc-rise {
   0% { opacity: 0; transform: translateY(6px); }
   25% { opacity: 0.85; }
-  100% { opacity: 0; transform: translateY(-12px); }
+  100% { opacity: 0; transform: translateY(-8px); }
 }
 .hpfc-floor { fill: rgba(127, 127, 127, 0.35); }
 .hpfc-emitter-line { stroke-width: 6; stroke-linecap: round; opacity: 0.9; }
@@ -6360,6 +6600,9 @@ svg.hpfc-passive .hpfc-circuit.hpfc-cooling .hpfc-wave { animation-duration: 5.6
 .hpfc-component-label { font-size: 8px; fill: var(--hpfc-muted); }
 .hpfc-component-state { font-size: 9px; font-weight: 600; fill: var(--hpfc-text); }
 .hpfc-valve.hpfc-running .hpfc-valve-body { fill: var(--info-color, #39b0e5); }
+
+/* Out of view, everything stands still; the timeline resumes where it was. */
+.hpfc-offscreen, .hpfc-offscreen * { animation-play-state: paused !important; }
 
 /* Anyone who asked the system for less motion gets stillness everywhere:
    no turning, no travelling dots, no steam, no glow. */
@@ -6449,10 +6692,29 @@ class HeatpumpFlowCard extends HTMLElement {
     }
     // Re-measure text once the card is actually laid out.
     this._update();
+    this._watchVisibility();
+  }
+
+  /**
+   * Stillness while the card is out of view: the dots, fans and waves cost
+   * compositor time that a scroller never sees. Resumes where it stood.
+   */
+  _watchVisibility() {
+    if (this._observer || typeof IntersectionObserver !== "function" || !this._scene) return;
+    this._observer = new IntersectionObserver((entries) => {
+      for (const entry of entries) {
+        entry.target.classList.toggle("hpfc-offscreen", !entry.isIntersecting);
+      }
+    });
+    this._observer.observe(this._scene.svg);
   }
 
   _render() {
     this.closeZoom();
+    if (this._observer) {
+      this._observer.disconnect();
+      this._observer = null;
+    }
     const root = this.shadowRoot;
     this._control = null;
     this._popover = null;
@@ -6496,6 +6758,7 @@ class HeatpumpFlowCard extends HTMLElement {
     if (typeof window.requestAnimationFrame === "function") {
       window.requestAnimationFrame(() => this._update());
     }
+    this._watchVisibility();
   }
 
   _update(signature) {
@@ -6812,6 +7075,10 @@ class HeatpumpFlowCard extends HTMLElement {
 
   disconnectedCallback() {
     this.closeZoom();
+    if (this._observer) {
+      this._observer.disconnect();
+      this._observer = null;
+    }
   }
 
   getCardSize() {
@@ -7657,9 +7924,32 @@ class HeatpumpFlowCardEditor extends HTMLElement {
     }
     const texts = this._texts;
     this._form.hass = this._hass;
-    this._form.data = this._toData(this._config);
-    this._form.schema = this._schema(this._form.data, texts);
-    this._form.computeLabel = (schema) => texts[schema.name] || schema.label || schema.name;
+    const data = this._toData(this._config);
+    // The same shape keeps the same schema object: the form is rebuilt for a
+    // structural change, not for every keystroke.
+    const stamp = this._schemaStamp(data);
+    if (stamp !== this._schemaKey || !this._schemaObject) {
+      this._schemaKey = stamp;
+      this._schemaObject = this._schema(data, texts);
+      this._form.computeLabel = (schema) => texts[schema.name] || schema.label || schema.name;
+    }
+    this._form.data = data;
+    this._form.schema = this._schemaObject;
+  }
+
+  /** What the form's shape depends on: on what is set at all, never on a value. */
+  _schemaStamp(data) {
+    return JSON.stringify({
+      language: this._editorLanguage,
+      ref: REF_CIRCUIT_FIELDS.some((field) => data.heatpump && data.heatpump[field]),
+      spark: SPARKLINE_FIELDS.filter(
+        (field) => typeof data.heatpump[field] === "string" && data.heatpump[field]
+      ),
+      fan: data.heatpump.fan !== undefined,
+      shows: ["buffer", "dhw", "pv", "solar", "wood_stove"].map((key) => Boolean(data[`show_${key}`])),
+      preserved: Object.keys(this._preserved).sort(),
+      circuits: data.circuit_count || 0,
+    });
   }
 
   _schema(data, texts) {
@@ -7858,6 +8148,9 @@ class HeatpumpFlowCardEditor extends HTMLElement {
       }
     }
     if (circuits && !Array.isArray(circuits)) circuits = [circuits];
+    // A card that says it has no circuits opens without any - the preset's
+    // defaults are for a configuration that says nothing at all.
+    if (circuits === false || circuits === null) circuits = [];
     if (!circuits) {
       circuits = [];
       for (let i = 0; i < preset.circuits; i++) {
@@ -7874,7 +8167,29 @@ class HeatpumpFlowCardEditor extends HTMLElement {
 
   /** Form data -> config. */
   _toConfig(data) {
-    const config = { type: this._config.type || "custom:heatpump-flow-card" };
+    // The saved configuration is the loaded one with the form's own keys
+    // replaced: everything the form does not show - `electrics`, `dim_inactive`,
+    // Home Assistant's own `view_layout` and `grid_options` - survives the editor.
+    const owned = [
+      "title",
+      "layout",
+      "animation",
+      "temperature_colors",
+      "controls",
+      "zoom",
+      "flow_speed",
+      "electrics_style",
+      "heatpump",
+      "buffer",
+      "dhw",
+      "pv",
+      "solar",
+      "wood_stove",
+      "circuits",
+    ];
+    const config = { ...this._config };
+    for (const key of owned) delete config[key];
+    config.type = config.type || "custom:heatpump-flow-card";
     if (data.title) config.title = data.title;
     config.layout = data.layout || "dual";
     if (data.animation === false) config.animation = false;
@@ -7928,7 +8243,8 @@ class HeatpumpFlowCardEditor extends HTMLElement {
       if (!circuit.type) circuit.type = "radiator";
       circuits.push(circuit);
     }
-    config.circuits = circuits;
+    // A card that came without circuits, by its own word, keeps that word.
+    config.circuits = !circuits.length && this._config && this._config.circuits === false ? false : circuits;
     return config;
   }
 

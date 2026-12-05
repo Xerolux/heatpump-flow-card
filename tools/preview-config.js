@@ -22,7 +22,7 @@ const buffer = {
 };
 
 const radiators = {
-  name: "Radiators, ground floor",
+  name: "Radiators",
   type: "radiator",
   entity: "switch.circuit_a",
   flow_temp: "sensor.circuit_a_flow",
@@ -35,7 +35,7 @@ const radiators = {
 };
 
 const underfloor = {
-  name: "Underfloor heating, first floor",
+  name: "Underfloor heating",
   type: "underfloor",
   entity: "switch.circuit_b",
   flow_temp: "sensor.circuit_b_flow",

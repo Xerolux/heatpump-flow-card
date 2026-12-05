@@ -294,8 +294,10 @@ pv:
 ```
 
 Leistungen, Energien und Durchflüsse werden **summiert**, Prozentwerte und
-Temperaturen **gemittelt**. Über die Langform lässt sich das überschreiben –
-zusammen mit den üblichen Zusätzen:
+Temperaturen **gemittelt** – in der Einheit der ersten Entität, ein kW-Zähler
+unter W-Zählern wird also erst umgerechnet, und formatiert, wie Home Assistant
+einen einzelnen Sensor formatiert. Über die Langform lässt sich das
+überschreiben – zusammen mit den üblichen Zusätzen:
 
 ```yaml
 power:
@@ -366,7 +368,7 @@ Designgröße würde die Zeichnung nur größer, nicht lesbarer – auf einem 4K
 | `entity` | Klick auf die Wärmepumpe schaltet diese Entität |
 | `state_entity` | Entscheidet, ob die Wärmepumpe als laufend gilt |
 | `mode` | Betriebsart; `Heizen`/`Kühlen`/`Warmwasser`/`Abtauen`/`Bereitschaft` werden aus dem Statustext erkannt, bei `climate`-Entitäten wird `hvac_action` automatisch verwendet |
-| `power`, `cop`, `outside_temp`, `compressor` | Werte neben dem Außengerät (die ersten drei werden angezeigt, die Verdichterlast bestimmt zusätzlich die Drehzahl des Ventilators) |
+| `power`, `cop`, `outside_temp`, `compressor` | Werte neben dem Außengerät – jeder konfigurierte wird angezeigt, die Verdichterlast bestimmt zusätzlich die Drehzahl des Ventilators |
 | `thermal_power` | Thermische Leistung, eigenes Readout – ein Wärmemengenzähler oder `{ calculate: true, power: sensor.wp_leistung, cop: sensor.cop }` rechnet sie aus Aufnahme mal COP (#41) |
 | `alarm`, `message` | Eine Störung rahmt das Panel rot; der Meldungstext des Reglers landet in der Statusleiste unter der Anlage |
 | `reason`, `smart_grid`, `cycles_today`, `defrosts_today` | Statusleiste unter der Anlage: warum sie läuft, der SG-Ready-Status, die Verdichter- und Abtaustarts des Tages |
@@ -402,6 +404,9 @@ die Heizkreise direkt.
 `flow_rate` sind die Liter pro Minute der Warmwasserstation – eine Badge unter
 dem Tanks-Einlass, die pulsiert, während Wasser gezapft wird; über 0,5 l/min
 (oder `threshold`) zählt der Tank als laufend.
+
+Neben dem Tank zeigt das Panel Ist-Temperatur, Sollwert, Ladezustand und Pumpe:
+drei Werte, ein vierter, wo das Panel breit genug ist.
 
 ### `pv` / `solar`
 
@@ -569,7 +574,8 @@ Rohre und Werte folgen einer Temperaturskala: tiefblau unter 0 °C, hellblau um
 15 °C, neutrales Grau bei Raumtemperatur, Bernstein ab 30 °C, Orange ab 40 °C
 und Rot ab 50 °C. Werte nahe der Raumtemperatur behalten die normale Textfarbe,
 damit sie lesbar bleiben. Mit `temperature_colors: false` gibt es das klassische
-Schema Vorlauf rot / Rücklauf blau.
+Schema Vorlauf rot / Rücklauf blau. Eine Anlage, die °F oder K meldet, wird nach
+ihrem Celsius-Pendant gefärbt.
 
 ## Mehr
 
