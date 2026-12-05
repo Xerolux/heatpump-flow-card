@@ -2636,7 +2636,8 @@ function heatPumpMode(hass, cfg) {
       for (const [mode, needles] of MODE_PATTERNS) {
         if (needles.some((needle) => raw.includes(needle))) return mode;
       }
-      return "heat";
+      // A wording the card does not know says nothing about heating: the
+      // plant's own running state decides, as it does without any status.
     }
   }
   return heatPumpRunning(hass, cfg) ? "heat" : "idle";

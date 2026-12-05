@@ -4135,3 +4135,30 @@ test("Fahrenheit readings get the colours of their Celsius", async () => {
   assert.deepEqual(fills.fahrenheit, fills.celsius, "140 °F is 60 °C");
   assert.deepEqual(fills.coolF, fills.coolC, "68 °F is 20 °C");
 });
+
+test("an unknown status follows the running state", async () => {
+  const modes = await page.evaluate(() => {
+    const build = (status, pump) => {
+      const card = document.createElement("heatpump-flow-card");
+      card.setConfig({
+        type: "custom:heatpump-flow-card",
+        layout: "single",
+        heatpump: { entity: "switch.heat_pump", status: "sensor.hp_status_x" },
+      });
+      document.body.appendChild(card);
+      const hass = window.makeHass("de");
+      hass.states["sensor.hp_status_x"] = { entity_id: "sensor.hp_status_x", state: status, attributes: {} };
+      hass.states["switch.heat_pump"] = { entity_id: "switch.heat_pump", state: pump, attributes: {} };
+      card.hass = hass;
+      const chip = card.shadowRoot.querySelector(".hpfc-heatpump .hpfc-chip");
+      const out = chip.getAttribute("class");
+      card.remove();
+      return out;
+    };
+    return { idle: build("Hält", "off"), running: build("Hält", "on"), heating: build("Heizen", "on") };
+  });
+  assert.match(modes.idle, /hpfc-mode-idle/, `a standing plant with an unknown status reads as heating: "${modes.idle}"`);
+  assert.doesNotMatch(modes.idle, /hpfc-mode-heat/);
+  assert.match(modes.running, /hpfc-mode-heat/);
+  assert.match(modes.heating, /hpfc-mode-heat/);
+});
