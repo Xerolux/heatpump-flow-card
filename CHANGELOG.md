@@ -21,6 +21,42 @@ changes shipped with the next tagged release.
 
 ## [Unreleased]
 
+## [1.18.0] - 2026-12-06
+
+Return pipes no longer drop to cold blue wherever a temperature is known, and
+the hot-water tank can now stratify like the buffer — with a circulation pump
+of its own.
+
+### ⚠️ Upgrade notes
+
+- **No configuration changes.** Every option works as before, and rolling back
+  to 1.17.0 keeps every configuration working.
+- **Hot water gains optional fields.** `top`, `middle` and `bottom` layer
+  temperatures and a `circulation` pump — nothing is required, so an existing
+  card is unchanged until you add them.
+
+### ✨ New
+
+- **The hot-water tank stratifies like the buffer.** Naming `top`, `middle` or
+  `bottom` on `dhw` widens the tank and fills it with a gradient between the
+  layers, one pill per configured sensor (#49).
+- **A hot-water circulation pump.** `circulation` draws the pump as a spinning
+  impeller below the tank while it runs, with its own On/Off state (#49).
+
+### 🐛 Bugfixes
+
+- **Return pipes keep their water's colour.** A return without a sensor of its
+  own — most notably the hot-water tank — used to fall back to cold blue; the
+  pipes now take the temperature the water actually carries (#48).
+- **The stub to the heat pump reads the return sensor.** Without a buffer the
+  return stub opened in blue and warmed toward the heat pump; it now carries
+  the return temperature along its whole length (#48).
+
+### ❤️ Thanks
+
+- Thanks to @AndyNew2 for the precise reports on the return colours and the
+  iDM hot-water sensors.
+
 ## [1.17.0] - 2026-12-05
 
 A full audit of the card — every layout in six languages and both themes, the

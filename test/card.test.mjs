@@ -1288,6 +1288,132 @@ test("the hot water litres appear as a badge and run the tank while water is dra
   assert.deepEqual(result.closed, { badge: true, value: "0.2 l/min", flowing: false, tankRunning: false });
 });
 
+test("return pipes keep the colour of the water they carry (#48)", async () => {
+  const result = await page.evaluate(() => {
+    const stopsOf = (root, group) => {
+      const id = group
+        .querySelector(".hpfc-pipe")
+        .getAttribute("stroke")
+        .replace(/^url\(#(.+)\)$/, "$1");
+      return [...root.querySelectorAll(`#${id} stop`)].map((stop) => stop.getAttribute("stop-color"));
+    };
+    const draw = (config) => {
+      const card = document.createElement("heatpump-flow-card");
+      card.setConfig(config);
+      document.body.appendChild(card);
+      card.hass = window.makeHass("en");
+      const root = card.shadowRoot;
+      const trunk = root.querySelector('.hpfc-pipe-group[data-part="return-trunk"]');
+      const branch = root.querySelector('.hpfc-pipe-group[data-part="return-dhw"]');
+      const out = {
+        trunk: trunk ? stopsOf(root, trunk) : null,
+        branch: branch ? stopsOf(root, branch) : null,
+        stubs: [...root.querySelectorAll(".hpfc-pipe-group:not([data-part])")].map((group) =>
+          stopsOf(root, group)
+        ),
+      };
+      card.remove();
+      return out;
+    };
+    const withTank = draw({
+      type: "custom:heatpump-flow-card",
+      layout: "dual",
+      heatpump: { state_entity: "binary_sensor.compressor", return_temp: "sensor.hp_return_temperature" },
+      buffer: { top: "sensor.buffer_top", bottom: "sensor.buffer_bottom" },
+      dhw: { temp: "sensor.dhw_temperature", pump: "binary_sensor.dhw_pump" },
+      circuits: [
+        { type: "radiator", pump: "binary_sensor.circuit_a_pump", return_temp: "sensor.circuit_a_return" },
+      ],
+    });
+    const direct = draw({
+      type: "custom:heatpump-flow-card",
+      layout: "dual",
+      buffer: false,
+      heatpump: { state_entity: "binary_sensor.compressor", return_temp: "sensor.hp_return_temperature" },
+      dhw: { temp: "sensor.dhw_temperature", pump: "binary_sensor.dhw_pump" },
+      circuits: [{ type: "radiator", pump: "binary_sensor.circuit_a_pump" }],
+    });
+    return { withTank, direct };
+  });
+  const BLUE = "rgb(59, 130, 246)"; // the cold fallback, never right here
+  const warm = (color) => {
+    const [r, , b] = color.match(/\d+/g).map(Number);
+    return r > b;
+  };
+  // The hot water tank has no return sensor of its own: its return pipe used
+  // to fall back to cold blue, now it carries the tank's 52.4 °C.
+  assert.ok(result.withTank.branch, "the hot water return branch is drawn");
+  assert.notEqual(result.withTank.branch[0], BLUE);
+  assert.ok(warm(result.withTank.branch[0]), `branch starts warm, was ${result.withTank.branch[0]}`);
+  // The trunk from the rail back to the tank used to open in cold blue for
+  // the same reason: the first consumer coloured it, and hot water had none.
+  assert.notEqual(result.withTank.trunk[0], BLUE);
+  assert.ok(warm(result.withTank.trunk[0]), `trunk starts warm, was ${result.withTank.trunk[0]}`);
+  // Without a buffer the stub to the heat pump reads the return sensor at
+  // both ends now - it cannot start colder than the water arriving there.
+  assert.equal(result.direct.stubs.length, 2);
+  assert.notEqual(result.direct.stubs[1][0], BLUE);
+  assert.equal(result.direct.stubs[1][0], result.direct.stubs[1][1], "one water, one colour");
+  assert.ok(warm(result.direct.stubs[1][0]), `stub is the return's colour, was ${result.direct.stubs[1][0]}`);
+  assert.deepEqual(pageErrors, []);
+});
+
+test("hot water shows stratification sensors and its circulation pump (#49)", async () => {
+  const result = await page.evaluate(() => {
+    const draw = (dhw) => {
+      const card = document.createElement("heatpump-flow-card");
+      card.setConfig({
+        type: "custom:heatpump-flow-card",
+        layout: "dual",
+        buffer: false,
+        heatpump: { state_entity: "binary_sensor.compressor" },
+        dhw,
+        circuits: [{ type: "radiator", pump: "binary_sensor.circuit_a_pump" }],
+      });
+      document.body.appendChild(card);
+      card.hass = window.makeHass("en");
+      const root = card.shadowRoot;
+      const panel = root.querySelector(".hpfc-dhw");
+      // The tank hangs next to the panel, not inside it - without a buffer
+      // the hot-water tank is the only one drawn.
+      const tank = root.querySelector(".hpfc-tank");
+      const viewBox = root.querySelector("svg").getAttribute("viewBox").split(" ").map(Number);
+      const pump = panel.querySelector(".hpfc-pump");
+      const out = {
+        height: viewBox[3],
+        pills: [...tank.querySelectorAll(".hpfc-tank-pill text")].map((node) => node.textContent),
+        tankWidth: Number(tank.querySelector(".hpfc-tank-fill").getAttribute("width")),
+        pumpRunning: pump ? pump.classList.contains("hpfc-running") : null,
+        pumpLabels: [...panel.querySelectorAll(".hpfc-component-label")].map((node) => node.textContent),
+        pumpStates: [...panel.querySelectorAll(".hpfc-component-state")].map((node) => node.textContent),
+      };
+      card.remove();
+      return out;
+    };
+    const plain = draw({ temp: "sensor.dhw_temperature", pump: "binary_sensor.dhw_pump" });
+    const stratified = draw({
+      temp: "sensor.dhw_temperature",
+      top: "sensor.dhw_top_temperature",
+      bottom: "sensor.dhw_bottom_temperature",
+      circulation: "binary_sensor.dhw_circulation_pump",
+    });
+    return { plain, stratified };
+  });
+  // Without the new fields the panel keeps its single-temperature look.
+  assert.equal(result.plain.pills.length, 0);
+  assert.equal(result.plain.tankWidth, 46);
+  assert.equal(result.plain.pumpRunning, null);
+  // With them the tank widens, stratifies and shows a pill per layer (#49).
+  assert.deepEqual(result.stratified.pills, ["54.8 °C", "47.9 °C"]);
+  assert.equal(result.stratified.tankWidth, 92);
+  // The circulation pump spins while it runs, and the panel grew a row.
+  assert.equal(result.stratified.pumpRunning, true);
+  assert.deepEqual(result.stratified.pumpLabels, ["Circulation"]);
+  assert.deepEqual(result.stratified.pumpStates, ["On"]);
+  assert.ok(result.stratified.height > result.plain.height);
+  assert.deepEqual(pageErrors, []);
+});
+
 test("without a buffer the stub pipes stay still until a consumer draws (#42)", async () => {
   const result = await page.evaluate(() => {
     const card = document.createElement("heatpump-flow-card");

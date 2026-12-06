@@ -10,7 +10,7 @@
 (() => {
 "use strict";
 
-const CARD_VERSION = "1.17.0";
+const CARD_VERSION = "1.18.0";
 
 console.info(
   `%c HEATPUMP-FLOW-CARD %c v${CARD_VERSION} `,
@@ -1827,6 +1827,7 @@ const TEXTS = {
     top: "Top",
     middle: "Middle",
     bottom: "Bottom",
+    circulation: "Circulation",
     battery: "Battery",
     grid: "Grid",
     wallbox: "Wallbox",
@@ -1899,6 +1900,7 @@ const TEXTS = {
     top: "Oben",
     middle: "Mitte",
     bottom: "Unten",
+    circulation: "Zirkulation",
     battery: "Batterie",
     grid: "Netz",
     wallbox: "Wallbox",
@@ -1971,6 +1973,7 @@ const TEXTS = {
     top: "Haut",
     middle: "Milieu",
     bottom: "Bas",
+    circulation: "Circulation",
     battery: "Batterie",
     grid: "Réseau",
     wallbox: "Borne",
@@ -2043,6 +2046,7 @@ const TEXTS = {
     top: "Alto",
     middle: "Centro",
     bottom: "Basso",
+    circulation: "Circolazione",
     battery: "Batteria",
     grid: "Rete",
     wallbox: "Wallbox",
@@ -2115,6 +2119,7 @@ const TEXTS = {
     top: "Boven",
     middle: "Midden",
     bottom: "Onder",
+    circulation: "Circulatie",
     battery: "Batterij",
     grid: "Net",
     wallbox: "Laadpaal",
@@ -2187,6 +2192,7 @@ const TEXTS = {
     top: "Góra",
     middle: "Środek",
     bottom: "Dół",
+    circulation: "Cyrkulacja",
     battery: "Bateria",
     grid: "Sieć",
     wallbox: "Ładowarka",
@@ -4728,13 +4734,30 @@ function drawDhw(scene, box, cfg, options) {
     });
   }
 
+  // Stratification sensors (top/middle/bottom) turn the hot-water tank into
+  // the buffer's little sibling: a wider tank with a pill per configured
+  // layer, coloured in strata (#49). Where the panel is too narrow for a
+  // widened tank next to its readouts, the layers become readout columns of
+  // their own instead. Without them the tank keeps its single-temperature
+  // look.
+  const layerKeys = ["top", "middle", "bottom"].filter((key) => cfg[key]);
+  const stratified = layerKeys.length > 0;
+  const roomy = box.w >= 290;
+  const tankW = stratified && roomy ? 92 : 46;
+  const layers = stratified
+    ? layerKeys.map((key) => ({ label: texts[key], field: cfg[key], pill: roomy }))
+    : [{ label: texts.dhw, field: cfg.temp, pill: false }];
+  // A circulation pump takes a row of its own below the tank and readouts;
+  // the scene makes the panel taller for it.
+  const tankH = box.h - 46 - (cfg.circulation ? 44 : 0);
+
   drawTank(
     scene,
-    { x: box.x + 14, y: box.y + 32, w: 46, h: box.h - 46 },
+    { x: box.x + 14, y: box.y + 32, w: tankW, h: tankH },
     cfg,
     {
       radius: 16,
-      layers: [{ label: texts.dhw, field: cfg.temp, pill: false }],
+      layers,
       heater: cfg.heater,
       heaterPower: cfg.heater_power,
       heaterTemp: cfg.heater_temp,
@@ -4746,16 +4769,41 @@ function drawDhw(scene, box, cfg, options) {
     }
   );
 
+  // The hot-water circulation pump: housing and impeller like the circuits'
+  // pumps, spinning while it runs (#49).
+  if (cfg.circulation) {
+    const baseY = box.y + box.h - 42;
+    const cx = box.x + 14 + tankW + 34;
+    drawPump(scene, group, cx, baseY, cfg.circulation, {
+      label: `${cfg.name || texts.dhw} – ${texts.circulation}`,
+    });
+    group.appendChild(
+      svgText(cx, baseY + 22, texts.circulation, {
+        "text-anchor": "middle",
+        class: "hpfc-component-label",
+      })
+    );
+    const circText = svgText(cx, baseY + 35, "", {
+      "text-anchor": "middle",
+      class: "hpfc-component-state",
+    });
+    group.appendChild(circText);
+    scene.add(() => {
+      setText(circText, pumpLabel(scene.hass(), cfg.circulation));
+    });
+  }
+
   // A dripping tap while water is drawn: three drops under the tank, in step
   // with the flow badge's pulse.
   if (cfg.flow_rate && cfg.flow_rate.entity) {
     const drops = svgEl("g", { class: "hpfc-drops" });
-    const tankCx = box.x + 14 + 23;
+    const tankCx = box.x + 14 + tankW / 2;
+    const dropsY = box.y + 32 + tankH + 1;
     for (let i = 0; i < 3; i++) {
       drops.appendChild(
         svgEl("circle", {
           cx: tankCx - 8 + i * 8,
-          cy: box.y + box.h - 13,
+          cy: dropsY,
           r: 1.8,
           style: `animation-delay:${i * 0.55}s`,
         })
@@ -4777,14 +4825,21 @@ function drawDhw(scene, box, cfg, options) {
     cfg.charge ? { label: cfg.charge.name || texts.charge, field: cfg.charge } : null,
     cfg.pump ? { label: cfg.pump.name || texts.pump, field: cfg.pump } : null,
   ].filter(Boolean);
+  // In a panel too narrow for the widened tank the stratification pills have
+  // no room, so the layers become readout columns of their own instead.
+  if (stratified && !roomy) {
+    columns.unshift(
+      ...layerKeys.map((key) => ({ label: texts[key], field: cfg[key], colorize: true }))
+    );
+  }
   // The columns share the width they are drawn in - not the width of a fourth
   // that has no room - and a flow badge inside the panel keeps its corner.
   const reserve = opts.flowBadgeInside && cfg.flow_rate && cfg.flow_rate.entity ? 84 : 0;
-  const room = box.w - 90 - reserve;
+  const room = box.w - tankW - 44 - reserve;
   const count = columns.length >= 4 && room / 4 >= 76 ? 4 : Math.min(columns.length, 3);
   const width = room / Math.max(count, 1);
   columns.slice(0, count).forEach((column, index) => {
-    drawReadout(scene, group, box.x + 76 + width * index, box.y + 50, column.label, column.field, {
+    drawReadout(scene, group, box.x + 30 + tankW + width * index, box.y + 50, column.label, column.field, {
       colorize: column.colorize,
       strong: index === 0,
       labelWidth: width - 8,
@@ -4889,9 +4944,13 @@ const SECTION_FIELDS = {
   buffer: ["top", "middle", "bottom", "charge", "heater", "heater_power", "heater_temp", "heater_mode"],
   dhw: [
     "temp",
+    "top",
+    "middle",
+    "bottom",
     "target_temp",
     "charge",
     "pump",
+    "circulation",
     "flow_rate",
     "mode",
     "boost",
@@ -5345,9 +5404,14 @@ function drawSpine(scene, options) {
   });
 }
 
-/** What a consumer hands back: its return temperature, or its flow's. */
+/**
+ * What a consumer hands back: its return temperature, or its flow's. A hot
+ * water tank has neither - it hands back what its heat exchanger leaves
+ * behind, closest to the tank's own temperature. Without any of them the
+ * answer stays null, and the pipe keeps the return blue (#48).
+ */
 function returnOf(item) {
-  return item ? item.cfg.return_temp || item.cfg.flow_temp : null;
+  return item ? item.cfg.return_temp || item.cfg.flow_temp || item.cfg.temp : null;
 }
 
 /**
@@ -5361,9 +5425,10 @@ function returnOf(item) {
 function buildNarrowScene(card, config) {
   const G = GEOMETRY;
   // The same height in every layout: a dense one keeps its narrower width,
-  // but a pump never sits on the values.
+  // but a pump never sits on the values. A hot-water circulation pump takes
+  // a row of its own below the tank (#49).
   const circuitHeight = 134;
-  const dhwHeight = 118;
+  const dhwHeight = config.dhw && config.dhw.circulation ? 162 : 118;
   const hpHeight =
     G.hp.h +
     (config.heatpump.aux_heat || config.heatpump.aux_heat_power ? 42 : 0) +
@@ -5540,7 +5605,9 @@ function buildNarrowScene(card, config) {
         [hpRight, hpReturnY],
       ],
       role: "return",
-      from: null,
+      // The water in this stub is what the return sensor measures: colour it
+      // so at both ends, never the cold fallback blue (#48).
+      from: config.heatpump.return_temp,
       to: config.heatpump.return_temp,
       active: distributing,
     });
@@ -5625,7 +5692,7 @@ function buildNarrowScene(card, config) {
         ],
         role: "return",
         part: `return-${part}`,
-        from: item.cfg.return_temp || item.cfg.flow_temp,
+        from: returnOf(item),
         to: config.buffer ? config.buffer.bottom : config.heatpump.return_temp,
         active: item.running,
       });
@@ -5666,9 +5733,10 @@ function buildScene(card) {
   const G = GEOMETRY;
   const consumerWidth = config.dense ? 268 : 304;
   // The same height in every layout: a dense one keeps its narrower width,
-  // but a pump never sits on the values.
+  // but a pump never sits on the values. A hot-water circulation pump takes
+  // a row of its own below the tank (#49).
   const circuitHeight = 134;
-  const dhwHeight = 118;
+  const dhwHeight = config.dhw && config.dhw.circulation ? 162 : 118;
   const showSources = Boolean(config.pv || config.solar);
   const hpHeight =
     G.hp.h +
@@ -5911,7 +5979,9 @@ function buildScene(card) {
         [hpRight, hpReturnY],
       ],
       role: "return",
-      from: null,
+      // The water in this stub is what the return sensor measures: colour it
+      // so at both ends, never the cold fallback blue (#48).
+      from: config.heatpump.return_temp,
       to: config.heatpump.return_temp,
       active: distributing,
     });
@@ -6085,7 +6155,7 @@ function buildScene(card) {
       ],
       role: "return",
       part: `return-${part}`,
-      from: item.cfg.return_temp || item.cfg.flow_temp,
+      from: returnOf(item),
       to: config.buffer ? config.buffer.bottom : config.heatpump.return_temp,
       active: item.running,
     });
@@ -7180,6 +7250,7 @@ const EDITOR_TEXTS = {
     temp: "Temperature",
     target_temp: "Target temperature",
     pump: "Circulation pump",
+    circulation: "Hot water circulation pump",
     valve: "Mixing valve",
     room_temp: "Room temperature",
     battery: "Battery",
@@ -7296,6 +7367,7 @@ const EDITOR_TEXTS = {
     temp: "Temperatur",
     target_temp: "Solltemperatur",
     pump: "Umwälzpumpe",
+    circulation: "Zirkulationspumpe (Warmwasser)",
     valve: "Mischer",
     room_temp: "Raumtemperatur",
     battery: "Batterie",
@@ -7412,6 +7484,7 @@ const EDITOR_TEXTS = {
     temp: "Température",
     target_temp: "Température de consigne",
     pump: "Pompe de circulation",
+    circulation: "Pompe de circulation d'eau chaude",
     valve: "Vanne de mélange",
     room_temp: "Température ambiante",
     battery: "Batterie",
@@ -7528,6 +7601,7 @@ const EDITOR_TEXTS = {
     temp: "Temperatura",
     target_temp: "Temperatura desiderata",
     pump: "Pompa di circolazione",
+    circulation: "Pompa di circolazione dell'acqua calda",
     valve: "Valvola miscelatrice",
     room_temp: "Temperatura ambiente",
     battery: "Batteria",
@@ -7644,6 +7718,7 @@ const EDITOR_TEXTS = {
     temp: "Temperatuur",
     target_temp: "Gewenste temperatuur",
     pump: "Circulatiepomp",
+    circulation: "Warmwatercirculatiepomp",
     valve: "Mengklep",
     room_temp: "Kamertemperatuur",
     battery: "Batterij",
@@ -7760,6 +7835,7 @@ const EDITOR_TEXTS = {
     temp: "Temperatura",
     target_temp: "Temperatura zadana",
     pump: "Pompa obiegowa",
+    circulation: "Pompa cyrkulacji ciepłej wody",
     valve: "Zawór mieszający",
     room_temp: "Temperatura w pomieszczeniu",
     battery: "Bateria",
@@ -7842,10 +7918,14 @@ const EDITOR_SECTIONS = {
   buffer: ["top", "middle", "bottom", "charge", "heater", "heater_power", "heater_temp", "heater_mode"],
   dhw: [
     "temp",
+    "top",
+    "middle",
+    "bottom",
     "target_temp",
     "mode",
     "boost",
     "pump",
+    "circulation",
     "flow_rate",
     "charge",
     "heater",

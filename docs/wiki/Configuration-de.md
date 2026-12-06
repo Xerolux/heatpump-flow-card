@@ -148,12 +148,16 @@ Nur `top` und `bottom` konfiguriert → zwei Pillen. Gar nichts → drei leere.
 
 ## dhw
 
-`name`, `entity`, `temp`, `target_temp` (Klick öffnet das Stellfeld), `mode`
-(Betriebsart-Chip), `boost` (Chip für die Einmalladung), `pump`,
-`flow_rate` (Liter pro Minute durch die Warmwasserstation, als Badge unter
-dem Tanks-Einlass, die pulsiert, während Wasser gezapft wird – drei Tropfen
-fallen im Takt darunter; über 0,5 l/min – oder `threshold` – zählt der Tank als
-laufend, während Wasser gezapft wird), `charge`, `heater`, `heater_power`.
+`name`, `entity`, `temp`, `top`, `middle`, `bottom` (Schichttemperaturen wie
+beim Pufferspeicher – der Tank verbreitert sich und wird mit einem Verlauf
+zwischen ihnen gefüllt, eine Pille pro Schicht), `target_temp` (Klick öffnet
+das Stellfeld), `mode` (Betriebsart-Chip), `boost` (Chip für die Einmalladung),
+`pump`, `circulation` (Warmwasser-Zirkulationspumpe, unter dem Tank als
+drehende Pumpe, solange sie läuft), `flow_rate` (Liter pro Minute durch die
+Warmwasserstation, als Badge unter dem Tanks-Einlass, die pulsiert, während
+Wasser gezapft wird – drei Tropfen fallen im Takt darunter; über 0,5 l/min –
+oder `threshold` – zählt der Tank als laufend, während Wasser gezapft wird),
+`charge`, `heater`, `heater_power`.
 
 Neben dem Tank zeigt das Panel `temp`, `target_temp`, `charge` und `pump` als
 Werte: drei, oder vier, wo das Panel breit genug ist.

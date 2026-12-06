@@ -59,7 +59,13 @@ dhw:
   entity: water_heater.idm_heatpump
   mode: water_heater.idm_heatpump
   temp: sensor.idm_heatpump_dhw_temp_top
+  # The iDM hot-water tank reports top and bottom separately: naming them
+  # widens the tank and fills it with a gradient between the two layers.
+  top: sensor.idm_heatpump_dhw_temp_top
+  bottom: sensor.idm_heatpump_dhw_temp_bottom
   target_temp: number.idm_heatpump_dhw_setpoint
+  # The hot-water circulation pump, drawn spinning below the tank while it runs.
+  circulation: binary_sensor.idm_heatpump_circulation_pump_status
   # Litres through the fresh-water station while someone draws water - shown
   # as a badge under the tank's inlet, pulsing while the tap is open.
   flow_rate: sensor.idm_heatpump_hotwater_station_flow_web
