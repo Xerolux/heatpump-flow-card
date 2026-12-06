@@ -398,8 +398,8 @@ die Heizkreise direkt.
 
 ### `dhw`
 
-`name`, `entity`, `temp`, `target_temp`, `charge`, `pump`, `flow_rate`, `mode`,
-`boost`, `heater`, `heater_power`
+`name`, `entity`, `temp`, `top`, `middle`, `bottom`, `target_temp`, `charge`,
+`pump`, `circulation`, `flow_rate`, `mode`, `boost`, `heater`, `heater_power`
 
 `flow_rate` sind die Liter pro Minute der Warmwasserstation – eine Badge unter
 dem Tanks-Einlass, die pulsiert, während Wasser gezapft wird; über 0,5 l/min
@@ -407,6 +407,12 @@ dem Tanks-Einlass, die pulsiert, während Wasser gezapft wird; über 0,5 l/min
 
 Neben dem Tank zeigt das Panel Ist-Temperatur, Sollwert, Ladezustand und Pumpe:
 drei Werte, ein vierter, wo das Panel breit genug ist.
+
+Werden `top`, `middle` oder `bottom` benannt – wie beim Pufferspeicher –,
+verbreitert sich der Tank und wird mit einem Verlauf zwischen den
+Schichttemperaturen gefüllt, eine Pille pro konfigurierter Schicht.
+`circulation` zeichnet die Warmwasser-Zirkulationspumpe als drehende Pumpe
+unter dem Tank, solange sie läuft.
 
 ### `pv` / `solar`
 

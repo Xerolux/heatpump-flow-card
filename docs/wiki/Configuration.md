@@ -148,10 +148,12 @@ the circuits.
 | `name` | Label, defaults to “Hot water” |
 | `entity` | Tapping the panel operates this entity |
 | `temp` | Current water temperature |
+| `top`, `middle`, `bottom` | Layer temperatures, like on the buffer tank — the tank widens and fills with a gradient between them, one pill per configured layer |
 | `target_temp` | Setpoint — tap it for a stepper |
 | `mode` | Operating mode chip (`select` or `water_heater`) |
 | `boost` | Extra chip for a one-time charge (`button` or `switch`) |
 | `pump` | Charging pump |
+| `circulation` | Hot-water circulation pump, drawn spinning below the tank while it runs |
 | `flow_rate` | Litres per minute through the fresh-water station, as a badge under the tank's inlet that pulses while water is drawn — three drops fall under the tank in step with it. Above 0.5 l/min (or `threshold`) the tank counts as running |
 | `charge` | Charge level |
 

@@ -196,6 +196,21 @@ window.demoStates["sensor.dhw_flow_rate"] = {
   state: "7.2",
   attributes: { friendly_name: "Hot water flow", unit_of_measurement: "l/min" },
 };
+window.demoStates["sensor.dhw_top_temperature"] = {
+  entity_id: "sensor.dhw_top_temperature",
+  state: "54.8",
+  attributes: { friendly_name: "Hot water top", unit_of_measurement: "°C", device_class: "temperature" },
+};
+window.demoStates["sensor.dhw_bottom_temperature"] = {
+  entity_id: "sensor.dhw_bottom_temperature",
+  state: "47.9",
+  attributes: { friendly_name: "Hot water bottom", unit_of_measurement: "°C", device_class: "temperature" },
+};
+window.demoStates["binary_sensor.dhw_circulation_pump"] = {
+  entity_id: "binary_sensor.dhw_circulation_pump",
+  state: "on",
+  attributes: { friendly_name: "Hot water circulation" },
+};
 window.demoStates["sensor.hp_thermal_power"] = {
   entity_id: "sensor.hp_thermal_power",
   state: "6.2",
