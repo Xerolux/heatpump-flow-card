@@ -254,8 +254,13 @@ schlecht erklären kann:
   ist er wieder aus. Dazu kommen die beiden Seiten des Kreises: `ref_condenser_pressure`
   und `ref_suction_pressure` (Hoch- und Niederdruck) sowie die vom Regler
   **berechneten** `ref_condensation_temp` und `ref_evaporation_temp` –
-  Kondensations- und Verdampfungstemperatur, die kein Sensor misst. Eine Zeile
-  pro Seite, die berechneten Werte mit gestrichelter Markierung (#52).
+  Kondensations- und Verdampfungstemperatur, die kein Sensor misst. Wer
+  `ref_superheat: { calculate: true }` und `ref_subcooling: { calculate: true }`
+  setzt, bekommt zusätzlich die beiden Differenzen, an denen ein Kältetechniker
+  zuerst liest: Sauggas minus Verdampfung und Kondensation minus
+  Flüssigkeitsleitung, in Kelvin. Die Hochdruckseite steht links, die
+  Niederdruckseite rechts; alles, was kein Sensor misst, trägt eine
+  gestrichelte Markierung (#52).
 * **Ein Heizstab im Speicher.** Ein Heizstab bei `buffer` oder `dhw` – ein my-PV
   AC-Thor, ein Booster, eine Notheizung – wird gezeichnet, sobald *eines* der
   Felder `heater`, `heater_power`, `heater_temp`, `heater_mode` gesetzt ist:

@@ -42,6 +42,8 @@ empty, a section you set to `false` is not drawn at all.
 | `ref_condensation_temp` | Condensing temperature — **computed** by the controller from the high-side pressure; no sensor measures it. Listed next to the high pressure with a dashed marker 2. With the iDM integration: `…_condenser_temperature` (B86v) (#52) |
 | `ref_suction_pressure` | Low-side pressure at the evaporator, listed under point 4 as “Low pressure” (#52) |
 | `ref_evaporation_temp` | Evaporating temperature — **computed** from the low-side pressure. Listed next to the low pressure with a dashed marker 4. With the iDM integration: `…_evaporation_temperature` (B78v) (#52) |
+| `ref_superheat` | Superheat in kelvin, suction gas minus evaporating — what keeps the refrigerant safely gaseous for the compressor. `{ calculate: true }` takes the loop's own `ref_suction_temp` and `ref_evaporation_temp`; `{ calculate: true, suction: …, evaporation: …, decimals: 1 }` names other sensors. Never clamped: a negative value is a fault worth seeing (#52) |
+| `ref_subcooling` | Subcooling in kelvin, condensing minus liquid line — what keeps the refrigerant safely liquid for the expansion valve. `{ calculate: true }` takes `ref_condensation_temp` and `ref_liquid_temp`; `{ calculate: true, condensation: …, liquid: … }` names other sensors (#52) |
 | `ref_circuit` | `false` hides the refrigerant circuit. It is drawn by default as soon as one of the refrigerant sensors above is set |
 | `defrost` | Binary sensor that forces the defrost look, if the status text does not say it |
 | `cooling` | Binary sensor that forces the cooling look — without it, a status or mode text of “cooling”/“Kühlen” is enough (see below) |

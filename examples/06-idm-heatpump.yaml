@@ -49,6 +49,11 @@ heatpump:
   ref_condensation_temp: sensor.idm_heatpump_condenser_temperature
   ref_suction_pressure: sensor.idm_heatpump_ref_suction_pressure
   ref_evaporation_temp: sensor.idm_heatpump_evaporation_temperature
+  # Superheat (suction gas - evaporating) and subcooling (condensing - liquid
+  # line), computed by the card from the four sensors above - in kelvin.
+  # Sensors of their own go in: { calculate: true, suction: …, evaporation: … }
+  ref_superheat: { calculate: true }
+  ref_subcooling: { calculate: true }
 
 buffer:
   name: Buffer tank

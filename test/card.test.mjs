@@ -4509,6 +4509,7 @@ async function renderRefSides(extra) {
         label: readout.querySelector(".hpfc-label").textContent,
         value: readout.querySelector(".hpfc-value").textContent.replace(",", "."),
         x: Number(readout.querySelector(".hpfc-label").getAttribute("x")),
+        y: Number(readout.querySelector(".hpfc-label").getAttribute("y")),
         marker: marker.querySelector("text").textContent,
         calculated: marker.classList.contains("hpfc-ref-calc"),
       };
@@ -4528,24 +4529,29 @@ test("the refrigerant circuit lists the computed condensing and evaporating temp
     ref_condensation_temp: "sensor.hp_ref_condensation_temperature",
     ref_evaporation_temp: "sensor.hp_ref_evaporation_temperature",
   });
-  // four measured temperatures, then one row per side: the pressure and the
-  // saturation temperature computed from it
+  // four measured temperatures, then the two sides below: the high side in
+  // the left column, the low side in the right - the pressure first, then
+  // the saturation temperature computed from it
   assert.deepEqual(
     result.rows.slice(4).map((row) => `${row.marker} ${row.label}: ${row.value}`),
     [
       "2 High pressure: 18.4 bar",
-      "2 Condensing: 51.1 °C",
       "4 Low pressure: 4.1 bar",
+      "2 Condensing: 51.1 °C",
       "4 Evaporating: 8.9 °C",
     ]
   );
-  // a side's two readings share a row: the high side above the low side
-  const [high, condensing, low] = result.rows.slice(4);
-  assert.notEqual(high.x, condensing.x, "pressure and condensing temperature sit side by side");
-  assert.equal(high.x, low.x, "the low side sits under the high side");
+  const [high, low, condensing, evaporating] = result.rows.slice(4);
+  assert.equal(high.x, condensing.x, "the high side keeps to the left column");
+  assert.equal(low.x, evaporating.x, "the low side keeps to the right column");
+  assert.equal(condensing.y, evaporating.y, "the two computed temperatures share a row");
+  // and every side reading sits below the two rows of temperatures
+  const lastTemperature = result.rows[3];
+  assert.ok(high.y > lastTemperature.y, "the sides start under the temperatures");
+  assert.ok(high.y < condensing.y, "the saturation temperature follows its pressure");
   assert.deepEqual(
     result.rows.slice(4).map((row) => row.calculated),
-    [false, true, false, true],
+    [false, false, true, true],
     "only the computed temperatures carry the dashed marker"
   );
   assert.equal(result.dots, 4, "the loop still numbers its four measuring points only");
@@ -4563,6 +4569,196 @@ test("the computed temperatures stand alone, without a pressure", async () => {
     ["Condensing", "Evaporating"]
   );
   assert.equal(result.panelHeight, (await renderRefSides({})).panelHeight + 38);
+});
+
+test("superheat and subcooling are computed from the loop's own sensors", async () => {
+  const result = await renderRefSides({
+    ref_evaporation_temp: "sensor.hp_ref_evaporation_temperature",
+    ref_condensation_temp: "sensor.hp_ref_condensation_temperature",
+    // the shorthand: no inputs of its own, so suction gas minus evaporating
+    // and condensing minus liquid line
+    ref_superheat: { calculate: true },
+    ref_subcooling: { calculate: true },
+  });
+  assert.deepEqual(
+    result.rows.slice(4).map((row) => `${row.marker} ${row.label}: ${row.value}`),
+    [
+      "2 Condensing: 51.1 °C",
+      "4 Evaporating: 8.9 °C",
+      "2 Subcooling: 7.9 K",
+      "4 Superheat: 21.8 K",
+    ]
+  );
+  assert.deepEqual(
+    result.rows.slice(4).map((row) => row.calculated),
+    [true, true, true, true]
+  );
+  assert.equal(result.dots, 4, "the loop still numbers its four measuring points only");
+  assert.equal(result.panelHeight, (await renderRefSides({})).panelHeight + 2 * 38);
+});
+
+test("superheat and subcooling take sensors of their own", async () => {
+  const result = await page.evaluate(() => {
+    const card = document.createElement("heatpump-flow-card");
+    card.setConfig({
+      type: "custom:heatpump-flow-card",
+      layout: "single",
+      heatpump: {
+        ref_suction_temp: "sensor.hp_ref_suction_gas_temperature",
+        ref_evaporation_temp: "sensor.hp_ref_evaporation_temperature",
+        ref_superheat: {
+          calculate: true,
+          suction: "sensor.suction_other",
+          evaporation: "sensor.hp_ref_evaporation_temperature",
+          decimals: 2,
+        },
+        ref_subcooling: { calculate: true, condensation: "sensor.hp_ref_condensation_temperature", liquid: "sensor.hp_ref_liquid_line_temperature" },
+      },
+    });
+    const hass = window.makeHass("en");
+    hass.states = {
+      ...hass.states,
+      "sensor.suction_other": { state: "40", attributes: { unit_of_measurement: "°C" } },
+    };
+    card.hass = hass;
+    document.body.appendChild(card);
+    const circuit = card.shadowRoot.querySelector(".hpfc-ref-circuit");
+    const rows = [...circuit.querySelectorAll(".hpfc-readout")].map((readout) => ({
+      label: readout.querySelector(".hpfc-label").textContent,
+      value: readout.querySelector(".hpfc-value").textContent.replace(",", "."),
+    }));
+    card.remove();
+    return rows;
+  });
+  // 40 - 8.9 with the configured second decimal, from the sensor of its own
+  // and not the loop's suction gas (30.7); subcooling 51.1 - 43.2. The high
+  // side has a single reading, so it takes the first row's left cell and the
+  // low side's superheat follows its evaporating temperature below.
+  assert.deepEqual(
+    result.slice(4).map((row) => `${row.label}: ${row.value}`),
+    ["Subcooling: 7.9 K", "Evaporating: 8.9 °C", "Superheat: 31.10 K"]
+  );
+});
+
+test("a superheat without its sensors is not drawn", async () => {
+  // suction gas is set, evaporating is not: nothing to subtract
+  const result = await renderRefSides({ ref_superheat: { calculate: true } });
+  assert.equal(result.rows.length, 4);
+});
+
+test("superheat follows its sensors and is never clamped", async () => {
+  const render = (suction, evaporation, unit = "°C") =>
+    page.evaluate(
+      ({ suction, evaporation, unit }) => {
+        const card = document.createElement("heatpump-flow-card");
+        card.setConfig({
+          type: "custom:heatpump-flow-card",
+          layout: "single",
+          heatpump: {
+            ref_suction_temp: "sensor.hp_ref_suction_gas_temperature",
+            ref_evaporation_temp: "sensor.hp_ref_evaporation_temperature",
+            ref_superheat: { calculate: true },
+          },
+        });
+        const hass = window.makeHass("en");
+        hass.states = {
+          ...hass.states,
+          "sensor.hp_ref_suction_gas_temperature": { state: suction, attributes: { unit_of_measurement: "°C" } },
+          "sensor.hp_ref_evaporation_temperature": { state: evaporation, attributes: { unit_of_measurement: unit } },
+        };
+        card.hass = hass;
+        document.body.appendChild(card);
+        const readouts = card.shadowRoot.querySelector(".hpfc-ref-circuit").querySelectorAll(".hpfc-readout");
+        // the suction gas is a loop point, so the superheat is the last readout
+        const readout = readouts[readouts.length - 1];
+        const report = () => ({
+          label: readout.querySelector(".hpfc-label").textContent,
+          value: readout.querySelector(".hpfc-value").textContent.replace(",", "."),
+          unset: readout.classList.contains("hpfc-unset"),
+          markerUnset: readout.nextElementSibling.classList.contains("hpfc-unset"),
+        });
+        const first = report();
+        card.remove();
+        return { first };
+      },
+      { suction, evaporation, unit }
+    );
+  // a suction gas colder than the evaporating temperature is a fault worth
+  // seeing, so the card prints the negative difference as it is
+  assert.deepEqual((await render("5", "8.9")).first, {
+    label: "Superheat",
+    value: "-3.9 K",
+    unset: false,
+    markerUnset: false,
+  });
+  // a Fahrenheit sensor among Celsius ones: 50 °F are 10 °C
+  assert.equal((await render("30.7", "50", "°F")).first.value, "20.7 K");
+  // one reading unavailable: nothing to subtract
+  assert.deepEqual((await render("30.7", "unavailable")).first, {
+    label: "Superheat",
+    value: "–",
+    unset: true,
+    markerUnset: true,
+  });
+
+  // a new reading on either input redraws the difference
+  const after = await page.evaluate(() => {
+    const card = document.createElement("heatpump-flow-card");
+    card.setConfig({
+      type: "custom:heatpump-flow-card",
+      layout: "single",
+      heatpump: {
+        ref_suction_temp: "sensor.hp_ref_suction_gas_temperature",
+        ref_evaporation_temp: "sensor.hp_ref_evaporation_temperature",
+        ref_superheat: { calculate: true },
+      },
+    });
+    card.hass = window.makeHass("en");
+    document.body.appendChild(card);
+    const last = () =>
+      card.shadowRoot
+        .querySelector(".hpfc-ref-circuit")
+        .querySelectorAll(".hpfc-readout")[5].querySelector(".hpfc-value")
+        .textContent.replace(",", ".");
+    const before = last();
+    const hass = window.makeHass("en");
+    hass.states["sensor.hp_ref_suction_gas_temperature"] = { state: "35", attributes: { unit_of_measurement: "°C" } };
+    card.hass = hass;
+    const result = { before, after: last() };
+    card.remove();
+    return result;
+  });
+  assert.deepEqual(after, { before: "21.8 K", after: "26.1 K" });
+});
+
+test("the editor keeps a computed superheat through a round-trip", async () => {
+  const result = await page.evaluate(() => {
+    const editor = document.createElement("heatpump-flow-card-editor");
+    const config = {
+      type: "custom:heatpump-flow-card",
+      layout: "full",
+      heatpump: {
+        ref_suction_temp: "sensor.hp_ref_suction_gas_temperature",
+        ref_superheat: { calculate: true },
+        ref_subcooling: { calculate: true, condensation: "sensor.a", liquid: "sensor.b" },
+      },
+    };
+    editor.setConfig(config);
+    const data = editor._toData(config);
+    const schema = editor._schema(data, editor._texts);
+    const names = (section) =>
+      section.schema.flatMap((row) =>
+        row.type === "grid" ? row.schema.map((field) => field.name) : [row.name]
+      );
+    return {
+      hpFields: names(schema.find((row) => row.name === "heatpump")),
+      roundTrip: editor._toConfig(data).heatpump,
+    };
+  });
+  assert.ok(result.hpFields.includes("ref_superheat"), "heat pump editor is missing ref_superheat");
+  assert.ok(result.hpFields.includes("ref_subcooling"), "heat pump editor is missing ref_subcooling");
+  assert.deepEqual(result.roundTrip.ref_superheat, { calculate: true });
+  assert.deepEqual(result.roundTrip.ref_subcooling, { calculate: true, condensation: "sensor.a", liquid: "sensor.b" });
 });
 
 test("an unavailable computed temperature is marked unset", async () => {

@@ -82,6 +82,9 @@ window.previewConfigs = {
       ref_suction_pressure: "sensor.hp_ref_suction_pressure",
       ref_condensation_temp: "sensor.hp_ref_condensation_temperature",
       ref_evaporation_temp: "sensor.hp_ref_evaporation_temperature",
+      // Superheat and subcooling, computed from the loop's own sensors.
+      ref_superheat: { calculate: true },
+      ref_subcooling: { calculate: true },
     },
     buffer: {
       ...buffer,

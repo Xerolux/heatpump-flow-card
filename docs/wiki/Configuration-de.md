@@ -44,6 +44,8 @@ gezeichnet, ein Abschnitt auf `false` gar nicht.
 | `ref_condensation_temp` | Kondensationstemperatur – **berechnet**, vom Regler aus dem Hochdruck; kein Sensor misst sie. Steht neben dem Hochdruck mit gestrichelter Markierung 2. In der iDM-Integration: `…_condenser_temperature` (B86v) (#52) |
 | `ref_suction_pressure` | Niederdruck am Verdampfer, gelistet als „Niederdruck“ (#52) |
 | `ref_evaporation_temp` | Verdampfungstemperatur – **berechnet** aus dem Niederdruck. Steht neben dem Niederdruck mit gestrichelter Markierung 4. In der iDM-Integration: `…_evaporation_temperature` (B78v) (#52) |
+| `ref_superheat` | Überhitzung in Kelvin, Sauggas minus Verdampfung – hält das Kältemittel für den Verdichter sicher gasförmig. `{ calculate: true }` nimmt `ref_suction_temp` und `ref_evaporation_temp` des Kreises; `{ calculate: true, suction: …, evaporation: …, decimals: 1 }` nennt eigene Sensoren. Wird nicht gekappt: ein negativer Wert ist eine Störung, die man sehen soll (#52) |
+| `ref_subcooling` | Unterkühlung in Kelvin, Kondensation minus Flüssigkeitsleitung – hält das Kältemittel für das Expansionsventil sicher flüssig. `{ calculate: true }` nimmt `ref_condensation_temp` und `ref_liquid_temp`; `{ calculate: true, condensation: …, liquid: … }` nennt eigene Sensoren (#52) |
 | `ref_circuit` | `false` blendet den Kältekreis aus. Standardmäßig wird er gezeichnet, sobald einer der Kältekreis-Sensoren gesetzt ist |
 | `defrost` | Binärsensor, der die Abtau-Darstellung erzwingt, wenn der Statustext sie nicht hergibt |
 | `cooling` | Binärsensor, der die Kühl-Darstellung erzwingt – ohne ihn genügt ein Status- oder Modustext „Kühlen“/“cooling“ (siehe unten) |

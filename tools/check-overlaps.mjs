@@ -240,6 +240,8 @@ const stressConfig = (name) => {
       ref_suction_pressure: "sensor.hp_ref_suction_pressure",
       ref_condensation_temp: "sensor.hp_ref_condensation_temperature",
       ref_evaporation_temp: "sensor.hp_ref_evaporation_temperature",
+      ref_superheat: { calculate: true },
+      ref_subcooling: { calculate: true },
       status: "sensor.hp_status",
       alarm: "binary_sensor.hp_alarm",
       message: "sensor.hp_message",

@@ -23,31 +23,34 @@ changes shipped with the next tagged release.
 
 ## [1.20.0] - 2026-12-07
 
-The refrigerant circuit learns the two temperatures no sensor measures: the
-condensing and the evaporating temperature the controller computes from its
-pressures.
+The refrigerant circuit learns what no sensor measures: the condensing and the
+evaporating temperature the controller computes from its pressures, and the two
+differences a refrigeration technician reads first - superheat and subcooling.
 
 ### ⚠️ Upgrade notes
 
 - **No configuration changes.** Every option works as before, and rolling back
   to 1.19.0 keeps every configuration working.
-- **Two new optional fields.** `ref_condensation_temp` and
-  `ref_evaporation_temp` — nothing is required, so an existing card is
-  unchanged until you add them.
+- **Four new optional fields.** `ref_condensation_temp`, `ref_evaporation_temp`,
+  `ref_superheat` and `ref_subcooling` — nothing is required, so an existing
+  card is unchanged until you add them.
 
 ### ✨ New
 
 - **The computed saturation temperatures.** `ref_condensation_temp` and
   `ref_evaporation_temp` list the temperatures the heat pump calculates from
-  the high-side and the low-side pressure — next to the pressures, one row per
-  side, with a dashed marker 2 and 4 (#52). With them, the superheat
-  (suction gas minus evaporating) and the subcooling (condensing minus liquid
-  line) are one subtraction away.
+  the high-side and the low-side pressure, with a dashed marker 2 and 4. The
+  high side lines up on the left, the low side on the right (#52).
+- **Superheat and subcooling, computed by the card.** `ref_superheat: {
+  calculate: true }` subtracts the evaporating from the suction gas
+  temperature, `ref_subcooling: { calculate: true }` the liquid line from the
+  condensing temperature — in kelvin, never clamped, so a fault shows as one.
+  Both take the loop's own sensors, or name their own (#52).
 
 ### ❤️ Thanks
 
 - Thanks to @AndyNew2 for explaining the difference between the measured and
-  the computed refrigerant temperatures.
+  the computed refrigerant temperatures — and what a technician reads off them.
 
 ## [1.19.0] - 2026-12-07
 

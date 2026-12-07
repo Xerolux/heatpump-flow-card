@@ -1847,6 +1847,8 @@ const TEXTS = {
     condenser_pressure: "High pressure",
     condensation: "Condensing",
     evaporation: "Evaporating",
+    superheat: "Superheat",
+    subcooling: "Subcooling",
     suction_pressure: "Low pressure",
     heater: "Element",
     defrosting: "Defrosting",
@@ -1924,6 +1926,8 @@ const TEXTS = {
     condenser_pressure: "Hochdruck",
     condensation: "Kondensation",
     evaporation: "Verdampfung",
+    superheat: "Überhitzung",
+    subcooling: "Unterkühlung",
     suction_pressure: "Niederdruck",
     heater: "Heizstab",
     defrosting: "Abtauen",
@@ -2001,6 +2005,8 @@ const TEXTS = {
     condenser_pressure: "Haute pression",
     condensation: "Condensation",
     evaporation: "Évaporation",
+    superheat: "Surchauffe",
+    subcooling: "Sous-refroid.",
     suction_pressure: "Basse pression",
     heater: "Résistance",
     defrosting: "Dégivrage",
@@ -2078,6 +2084,8 @@ const TEXTS = {
     condenser_pressure: "Alta pressione",
     condensation: "Condensazione",
     evaporation: "Evaporazione",
+    superheat: "Surriscaldam.",
+    subcooling: "Sottoraffr.",
     suction_pressure: "Bassa pressione",
     heater: "Resistenza",
     defrosting: "Sbrinamento",
@@ -2155,6 +2163,8 @@ const TEXTS = {
     condenser_pressure: "Hogedruk",
     condensation: "Condensatie",
     evaporation: "Verdamping",
+    superheat: "Oververhitting",
+    subcooling: "Onderkoeling",
     suction_pressure: "Lagedruk",
     heater: "Element",
     defrosting: "Ontdooien",
@@ -2232,6 +2242,8 @@ const TEXTS = {
     condenser_pressure: "Wys. ciśnienie",
     condensation: "Kondensacja",
     evaporation: "Parowanie",
+    superheat: "Przegrzanie",
+    subcooling: "Podchłodz.",
     suction_pressure: "Nisk. ciśnienie",
     heater: "Grzałka",
     defrosting: "Odmrażanie",
@@ -2841,6 +2853,8 @@ const REF_CIRCUIT_FIELDS = [
   "ref_suction_pressure",
   "ref_condensation_temp",
   "ref_evaporation_temp",
+  "ref_subcooling",
+  "ref_superheat",
 ];
 const REF_CIRCUIT_HEIGHT = 190;
 // The refrigerant loop's four temperature points, in loop order - the order
@@ -2851,17 +2865,22 @@ const REF_CIRCUIT_POINTS = [
   { field: "ref_liquid_temp", text: "liquid_line" },
   { field: "ref_suction_temp", text: "suction" },
 ];
-// The two sides of the loop, each with its pressure and the saturation
-// temperature the controller computes from that pressure - the condensing
-// and the evaporating temperature. No sensor measures those; they sit on the
-// same physical spots as the condenser and the evaporator, marker 2 and
-// marker 4 on the loop, and are listed below the temperatures, one row per
-// side (#52). A calculated reading gets a dashed marker.
+// The two sides of the loop, in the order they stack in their column: each
+// with its pressure, the saturation temperature the controller computes from
+// that pressure, and the difference to the measured temperature beside it -
+// subcooling to the liquid line, superheat to the suction gas. Only the
+// pressure is measured; the saturation temperature is the controller's, the
+// difference the card's own, and both get a dashed marker. They sit on the
+// same physical spots as the condenser and the evaporator - marker 2 and
+// marker 4 on the loop - and are listed below the temperatures, the high side
+// in the left column and the low side in the right (#52).
 const REF_CIRCUIT_SIDES = [
   { field: "ref_condenser_pressure", text: "condenser_pressure", marker: 2 },
   { field: "ref_condensation_temp", text: "condensation", marker: 2, calculated: true },
+  { field: "ref_subcooling", text: "subcooling", marker: 2, calculated: true, computed: true },
   { field: "ref_suction_pressure", text: "suction_pressure", marker: 4 },
   { field: "ref_evaporation_temp", text: "evaporation", marker: 4, calculated: true },
+  { field: "ref_superheat", text: "superheat", marker: 4, calculated: true, computed: true },
 ];
 const REF_CIRCUIT_COLORS = {
   discharge: "#dc2626",
@@ -2875,22 +2894,66 @@ function refCircuitShown(cfg) {
   return cfg.ref_circuit !== false && REF_CIRCUIT_FIELDS.some((key) => cfg[key]);
 }
 
-/** The readings listed under the loop, in drawing order: the four measured
- * temperature points, then the configured sides. `dot` names the numbered dot
- * on the loop a reading belongs to - the side readings have none of their own. */
-function refCircuitReadings(cfg) {
-  return [
-    ...REF_CIRCUIT_POINTS.map((point, index) => ({ ...point, marker: index + 1, dot: index })),
-    ...REF_CIRCUIT_SIDES.filter((point) => cfg[point.field]),
-  ];
+/**
+ * Superheat or subcooling in kelvin: one refrigerant temperature minus
+ * another - suction gas minus evaporating, condensing minus liquid line.
+ * Both readings are taken in Celsius first, so a Fahrenheit sensor among
+ * Celsius ones still gives the right difference. Null while either side is
+ * missing. Never clamped: a negative superheat is a fault, and a technician
+ * wants to see exactly that.
+ */
+function computedDifference(field) {
+  if (!field || field.calculate !== true) return null;
+  return (hass) => {
+    const hot = tempCelsius(hass, field.hot);
+    const cold = tempCelsius(hass, field.cold);
+    if (hot === null || cold === null) return null;
+    return `${formatNumber(hass, hot - cold, { decimals: field.decimals !== undefined ? field.decimals : 1 })} K`;
+  };
 }
 
-/** The refrigerant circuit's height: the four temperature readings, plus a
- * row for every pair of side readings (#52). */
+/**
+ * The side readings in their two columns: the high side (marker 2) on the
+ * left, the low side (marker 4) on the right, each stacked in list order.
+ */
+function refCircuitColumns(cfg) {
+  const columns = [[], []];
+  for (const point of REF_CIRCUIT_SIDES) {
+    if (!cfg[point.field]) continue;
+    const column = point.marker === 2 ? 0 : 1;
+    const row = columns[column].length;
+    columns[column].push({ ...point, column, row, compute: computedDifference(cfg[point.field]) });
+  }
+  return columns;
+}
+
+/** The readings listed under the loop, row by row: the four measured
+ * temperature points, then the two sides - the high side in the left column,
+ * the low side in the right. `dot` names the numbered dot on the loop a
+ * reading belongs to; the side readings have none of their own. */
+function refCircuitReadings(cfg) {
+  const readings = REF_CIRCUIT_POINTS.map((point, index) => ({
+    ...point,
+    marker: index + 1,
+    dot: index,
+    column: index % 2,
+    row: Math.floor(index / 2),
+  }));
+  const columns = refCircuitColumns(cfg);
+  const rows = Math.max(columns[0].length, columns[1].length);
+  // the sides start under the two rows of temperatures
+  for (let row = 0; row < rows; row++) {
+    for (const column of columns) if (column[row]) readings.push({ ...column[row], row: row + 2 });
+  }
+  return readings;
+}
+
+/** The refrigerant circuit's height: the four temperature readings, plus as
+ * many rows as the taller side needs (#52). */
 function refCircuitHeight(cfg) {
   if (!refCircuitShown(cfg)) return 0;
-  const rows = Math.ceil(refCircuitReadings(cfg).length / 2);
-  return REF_CIRCUIT_HEIGHT + Math.max(0, rows - 2) * 38;
+  const columns = refCircuitColumns(cfg);
+  return REF_CIRCUIT_HEIGHT + Math.max(columns[0].length, columns[1].length) * 38;
 }
 
 /**
@@ -2979,17 +3042,23 @@ function drawRefCircuit(scene, parent, box, cfg, running) {
   });
 
   // readings, two by two: the number sits in front of the value, the same
-  // marker as on the loop, so the label keeps the whole column. Each side's
-  // pressure and computed saturation temperature follow the temperatures as a
-  // row of their own, reusing the loop's markers 2 and 4 - dashed for the
-  // computed ones, which no sensor measures.
+  // marker as on the loop, so the label keeps the whole column. Below the
+  // temperatures follow the two sides, reusing the loop's markers 2 and 4:
+  // the high side in the left column, the low side in the right - the
+  // pressure, the saturation temperature computed from it and their
+  // difference to the measured temperature, dashed for the computed ones,
+  // which no sensor measures.
   const gridY = box.y + 122;
   const readings = refCircuitReadings(cfg);
   const markers = [];
   readings.forEach((point, index) => {
-    const x = box.x + 12 + (index % 2) * 90;
-    const y = gridY + Math.floor(index / 2) * 38;
-    drawReadout(scene, group, x, y, texts[point.text], cfg[point.field], { labelWidth: 86, indent: 18 });
+    const x = box.x + 12 + point.column * 90;
+    const y = gridY + point.row * 38;
+    drawReadout(scene, group, x, y, texts[point.text], cfg[point.field], {
+      labelWidth: 86,
+      indent: 18,
+      compute: point.compute,
+    });
     const marker = svgEl(
       "g",
       { class: point.calculated ? "hpfc-ref-dot hpfc-ref-marker hpfc-ref-calc" : "hpfc-ref-dot hpfc-ref-marker" },
@@ -3012,7 +3081,10 @@ function drawRefCircuit(scene, parent, box, cfg, running) {
     }
     readings.forEach((point, index) => {
       const field = cfg[point.field];
-      const unset = !field || isMissing(stateOf(hass, field));
+      // A computed difference is unset while either of its readings is.
+      const unset = point.compute
+        ? point.compute(hass) === null
+        : !field || isMissing(stateOf(hass, field));
       // The loop only numbers the four temperature points; a side reading has
       // a marker but no dot of its own on the loop.
       if (point.dot !== undefined) dots[point.dot].classList.toggle("hpfc-unset", unset);
@@ -5229,12 +5301,40 @@ function normalizeSection(raw, fields) {
         continue;
       }
     }
+    // Superheat and subcooling are no sensor reading either: one refrigerant
+    // temperature minus another, both given as fields of their own - or left
+    // out, in which case the loop's own sensors stand in (resolved below,
+    // once every field is in place).
+    if ((target === "ref_superheat" || target === "ref_subcooling") && field.calculate === true) {
+      const keys = target === "ref_superheat" ? ["suction", "evaporation"] : ["condensation", "liquid"];
+      result[target] = {
+        calculate: true,
+        hot: asField(field[keys[0]]),
+        cold: asField(field[keys[1]]),
+        decimals: field.decimals !== undefined ? field.decimals : 1,
+      };
+      continue;
+    }
     const auto = AUTO_ATTRIBUTES[target];
     if (auto && !field.attribute && field.entity) {
       const attribute = auto[domainOf(field.entity)];
       if (attribute) field.attribute = attribute;
     }
     result[target] = field;
+  }
+
+  // A superheat or subcooling without inputs of its own takes the loop's:
+  // suction gas minus evaporating, condensing minus liquid line. Without
+  // both readings there is nothing to subtract, and no readout either.
+  for (const [target, keys] of [
+    ["ref_superheat", ["ref_suction_temp", "ref_evaporation_temp"]],
+    ["ref_subcooling", ["ref_condensation_temp", "ref_liquid_temp"]],
+  ]) {
+    const field = result[target];
+    if (!field || field.calculate !== true) continue;
+    field.hot = field.hot || result[keys[0]];
+    field.cold = field.cold || result[keys[1]];
+    if (!field.hot || !field.cold) delete result[target];
   }
 
   // Custom consumers on the energy bus: each entry keeps its own entity,
@@ -5394,9 +5494,10 @@ function collectField(field, entities, attributes) {
     }
   }
   // A calculated COP divides two meters, a calculated thermal output
-  // multiplies two values - both name their inputs under other keys.
+  // multiplies two values, a superheat or subcooling subtracts one
+  // temperature from another - all name their inputs under other keys.
   if (field.calculate === true) {
-    for (const input of [field.thermal_power, field.heat_output, field.power, field.cop]) {
+    for (const input of [field.thermal_power, field.heat_output, field.power, field.cop, field.hot, field.cold]) {
       collectField(input, entities, attributes);
     }
   }
@@ -7391,6 +7492,8 @@ const EDITOR_TEXTS = {
     ref_suction_pressure: "Refrigerant, suction pressure",
     ref_condensation_temp: "Refrigerant, condensing temperature (computed from the high pressure)",
     ref_evaporation_temp: "Refrigerant, evaporating temperature (computed from the low pressure)",
+    ref_superheat: "Refrigerant, superheat (or { calculate: true, suction: …, evaporation: … })",
+    ref_subcooling: "Refrigerant, subcooling (or { calculate: true, condensation: …, liquid: … })",
     ref_circuit: "Show the refrigerant circuit",
     fan: "Outdoor unit fan (off for brine or water)",
     defrost: "Defrosting (binary sensor)",
@@ -7513,6 +7616,8 @@ const EDITOR_TEXTS = {
     ref_suction_pressure: "Kältekreis, Saugdruck",
     ref_condensation_temp: "Kältekreis, Kondensationstemperatur (aus dem Hochdruck berechnet)",
     ref_evaporation_temp: "Kältekreis, Verdampfungstemperatur (aus dem Niederdruck berechnet)",
+    ref_superheat: "Kältekreis, Überhitzung (oder { calculate: true, suction: …, evaporation: … })",
+    ref_subcooling: "Kältekreis, Unterkühlung (oder { calculate: true, condensation: …, liquid: … })",
     ref_circuit: "Kältekreis anzeigen",
     fan: "Ventilator des Außengeräts (aus für Sole oder Wasser)",
     defrost: "Abtauen (Binärsensor)",
@@ -7635,6 +7740,8 @@ const EDITOR_TEXTS = {
     ref_suction_pressure: "Frigorigène, pression d'aspiration",
     ref_condensation_temp: "Frigorigène, température de condensation (calculée depuis la haute pression)",
     ref_evaporation_temp: "Frigorigène, température d'évaporation (calculée depuis la basse pression)",
+    ref_superheat: "Frigorigène, surchauffe (ou { calculate: true, suction: …, evaporation: … })",
+    ref_subcooling: "Frigorigène, sous-refroidissement (ou { calculate: true, condensation: …, liquid: … })",
     ref_circuit: "Afficher le circuit frigorifique",
     fan: "Ventilateur de l'unité extérieure (désactivé pour géo-eau)",
     defrost: "Dégivrage (capteur binaire)",
@@ -7757,6 +7864,8 @@ const EDITOR_TEXTS = {
     ref_suction_pressure: "Refrigerante, pressione aspirazione",
     ref_condensation_temp: "Refrigerante, temperatura di condensazione (calcolata dalla pressione alta)",
     ref_evaporation_temp: "Refrigerante, temperatura di evaporazione (calcolata dalla pressione bassa)",
+    ref_superheat: "Refrigerante, surriscaldamento (oppure { calculate: true, suction: …, evaporation: … })",
+    ref_subcooling: "Refrigerante, sottoraffreddamento (oppure { calculate: true, condensation: …, liquid: … })",
     ref_circuit: "Mostra il circuito frigorifero",
     fan: "Ventilatore unità esterna (off per sonde geotermiche)",
     defrost: "Sbrinamento (sensore binario)",
@@ -7879,6 +7988,8 @@ const EDITOR_TEXTS = {
     ref_suction_pressure: "Koudemiddel, zuigdruk",
     ref_condensation_temp: "Koudemiddel, condensatietemperatuur (berekend uit de hoge druk)",
     ref_evaporation_temp: "Koudemiddel, verdampingstemperatuur (berekend uit de lage druk)",
+    ref_superheat: "Koudemiddel, oververhitting (of { calculate: true, suction: …, evaporation: … })",
+    ref_subcooling: "Koudemiddel, onderkoeling (of { calculate: true, condensation: …, liquid: … })",
     ref_circuit: "Toon het koudemiddelcircuit",
     fan: "Ventilator van het buitenunit (uit bij bodem- of waterwarmte)",
     defrost: "Ontdooien (binaire sensor)",
@@ -8001,6 +8112,8 @@ const EDITOR_TEXTS = {
     ref_suction_pressure: "Czynnik, ciśnienie ssania",
     ref_condensation_temp: "Czynnik, temperatura kondensacji (liczona z wysokiego ciśnienia)",
     ref_evaporation_temp: "Czynnik, temperatura parowania (liczona z niskiego ciśnienia)",
+    ref_superheat: "Czynnik, przegrzanie (lub { calculate: true, suction: …, evaporation: … })",
+    ref_subcooling: "Czynnik, podchłodzenie (lub { calculate: true, condensation: …, liquid: … })",
     ref_circuit: "Pokaż obieg czynnika",
     fan: "Wentylator jednostki zewnętrznej (wyłączony dla pomp glikol/woda)",
     defrost: "Odmrażanie (sensor binarny)",
