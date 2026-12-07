@@ -251,7 +251,11 @@ schlecht erklären kann:
   Verdichter dreht und der Kreis fließt, solange der Verdichter läuft – nach
   `compressor`, wenn gesetzt, sonst nach dem Zustand der Wärmepumpe. Ein Sensor
   genügt, um ihn anzuzeigen; fehlende bleiben leer, und mit `ref_circuit: false`
-  ist er wieder aus.
+  ist er wieder aus. Dazu kommen die beiden Seiten des Kreises: `ref_condenser_pressure`
+  und `ref_suction_pressure` (Hoch- und Niederdruck) sowie die vom Regler
+  **berechneten** `ref_condensation_temp` und `ref_evaporation_temp` –
+  Kondensations- und Verdampfungstemperatur, die kein Sensor misst. Eine Zeile
+  pro Seite, die berechneten Werte mit gestrichelter Markierung (#52).
 * **Ein Heizstab im Speicher.** Ein Heizstab bei `buffer` oder `dhw` – ein my-PV
   AC-Thor, ein Booster, eine Notheizung – wird gezeichnet, sobald *eines* der
   Felder `heater`, `heater_power`, `heater_temp`, `heater_mode` gesetzt ist:

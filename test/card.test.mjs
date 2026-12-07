@@ -4480,6 +4480,128 @@ test("the refrigerant circuit lists condenser and suction pressures", async () =
     result.readouts.slice(4).map((r) => r.value.replace(",", ".")),
     ["18.4 bar", "4.1 bar"]
   );
+  // one row of readings past the four temperatures
+  const baseline = await renderRefCircuit({ ...refCircuitFields });
+  assert.equal(result.panelHeight, baseline.panelHeight + 38);
+});
+
+/** Renders the refrigerant circuit with the given extra heatpump fields and reports its readings. */
+async function renderRefSides(extra) {
+  return page.evaluate((extra) => {
+    const card = document.createElement("heatpump-flow-card");
+    card.setConfig({
+      type: "custom:heatpump-flow-card",
+      layout: "single",
+      heatpump: {
+        ref_discharge_temp: "sensor.hp_ref_discharge_temperature",
+        ref_condenser_temp: "sensor.hp_ref_condenser_temperature",
+        ref_liquid_temp: "sensor.hp_ref_liquid_line_temperature",
+        ref_suction_temp: "sensor.hp_ref_suction_gas_temperature",
+        ...extra,
+      },
+    });
+    card.hass = window.makeHass("en");
+    document.body.appendChild(card);
+    const circuit = card.shadowRoot.querySelector(".hpfc-ref-circuit");
+    const rows = [...circuit.querySelectorAll(".hpfc-readout")].map((readout) => {
+      const marker = readout.nextElementSibling;
+      return {
+        label: readout.querySelector(".hpfc-label").textContent,
+        value: readout.querySelector(".hpfc-value").textContent.replace(",", "."),
+        x: Number(readout.querySelector(".hpfc-label").getAttribute("x")),
+        marker: marker.querySelector("text").textContent,
+        calculated: marker.classList.contains("hpfc-ref-calc"),
+      };
+    });
+    const panelHeight = Number(
+      card.shadowRoot.querySelector(".hpfc-heatpump .hpfc-panel").getAttribute("height")
+    );
+    card.remove();
+    return { rows, panelHeight, dots: circuit.querySelectorAll(".hpfc-ref-dot:not(.hpfc-ref-marker)").length };
+  }, extra);
+}
+
+test("the refrigerant circuit lists the computed condensing and evaporating temperatures", async () => {
+  const result = await renderRefSides({
+    ref_condenser_pressure: "sensor.hp_ref_condenser_pressure",
+    ref_suction_pressure: "sensor.hp_ref_suction_pressure",
+    ref_condensation_temp: "sensor.hp_ref_condensation_temperature",
+    ref_evaporation_temp: "sensor.hp_ref_evaporation_temperature",
+  });
+  // four measured temperatures, then one row per side: the pressure and the
+  // saturation temperature computed from it
+  assert.deepEqual(
+    result.rows.slice(4).map((row) => `${row.marker} ${row.label}: ${row.value}`),
+    [
+      "2 High pressure: 18.4 bar",
+      "2 Condensing: 51.1 °C",
+      "4 Low pressure: 4.1 bar",
+      "4 Evaporating: 8.9 °C",
+    ]
+  );
+  // a side's two readings share a row: the high side above the low side
+  const [high, condensing, low] = result.rows.slice(4);
+  assert.notEqual(high.x, condensing.x, "pressure and condensing temperature sit side by side");
+  assert.equal(high.x, low.x, "the low side sits under the high side");
+  assert.deepEqual(
+    result.rows.slice(4).map((row) => row.calculated),
+    [false, true, false, true],
+    "only the computed temperatures carry the dashed marker"
+  );
+  assert.equal(result.dots, 4, "the loop still numbers its four measuring points only");
+  // two rows of readings past the four temperatures
+  assert.equal(result.panelHeight, (await renderRefSides({})).panelHeight + 2 * 38);
+});
+
+test("the computed temperatures stand alone, without a pressure", async () => {
+  const result = await renderRefSides({
+    ref_condensation_temp: "sensor.hp_ref_condensation_temperature",
+    ref_evaporation_temp: "sensor.hp_ref_evaporation_temperature",
+  });
+  assert.deepEqual(
+    result.rows.slice(4).map((row) => row.label),
+    ["Condensing", "Evaporating"]
+  );
+  assert.equal(result.panelHeight, (await renderRefSides({})).panelHeight + 38);
+});
+
+test("an unavailable computed temperature is marked unset", async () => {
+  const unset = await page.evaluate(() => {
+    const card = document.createElement("heatpump-flow-card");
+    card.setConfig({
+      type: "custom:heatpump-flow-card",
+      layout: "single",
+      heatpump: {
+        ref_condenser_pressure: "sensor.hp_ref_condenser_pressure",
+        ref_condensation_temp: "sensor.hp_ref_condensation_temperature",
+      },
+    });
+    const hass = window.makeHass("en");
+    hass.states = {
+      ...hass.states,
+      "sensor.hp_ref_condensation_temperature": { state: "unavailable", attributes: {} },
+    };
+    card.hass = hass;
+    document.body.appendChild(card);
+    const circuit = card.shadowRoot.querySelector(".hpfc-ref-circuit");
+    const readout = circuit.querySelectorAll(".hpfc-readout")[1];
+    const result = {
+      value: readout.querySelector(".hpfc-value").textContent,
+      readout: readout.classList.contains("hpfc-unset"),
+      marker: readout.nextElementSibling.classList.contains("hpfc-unset"),
+    };
+    card.remove();
+    return result;
+  });
+  assert.deepEqual(unset, { value: "–", readout: true, marker: true });
+});
+
+test("the refrigerant circuit shows with only a computed temperature set", async () => {
+  const result = await renderRefCircuit({ ref_evaporation_temp: "sensor.hp_ref_evaporation_temperature" });
+  assert.equal(result.present, true);
+  assert.equal(result.readouts.length, 5);
+  assert.equal(result.readouts[4].value.replace(",", "."), "8.9 °C");
+  assert.equal(result.panelHeight, (await renderRefCircuit(refCircuitFields)).panelHeight + 38);
 });
 
 test("a hot-water status sensor decides whether the tank is loading", async () => {
@@ -4601,4 +4723,35 @@ test("the editor offers the new fields and keeps their round-trip", async () => 
   assert.ok(result.circuitFields.includes("target_bar"), "circuit editor is missing target_bar");
   assert.equal(result.roundTrip.dhw.status, "sensor.hp_active_mode");
   assert.equal(result.roundTrip.circuits[0].target_bar, true);
+});
+
+test("the editor offers the computed refrigerant temperatures and keeps their round-trip", async () => {
+  const result = await page.evaluate(() => {
+    const editor = document.createElement("heatpump-flow-card-editor");
+    const config = {
+      type: "custom:heatpump-flow-card",
+      layout: "full",
+      heatpump: {
+        ref_condensation_temp: "sensor.hp_ref_condensation_temperature",
+        ref_evaporation_temp: "sensor.hp_ref_evaporation_temperature",
+      },
+    };
+    editor.setConfig(config);
+    const data = editor._toData(config);
+    const schema = editor._schema(data, editor._texts);
+    const names = (section) =>
+      section.schema.flatMap((row) =>
+        row.type === "grid" ? row.schema.map((field) => field.name) : [row.name]
+      );
+    return {
+      hpFields: names(schema.find((row) => row.name === "heatpump")),
+      roundTrip: editor._toConfig(data),
+      label: editor._texts.ref_condensation_temp,
+    };
+  });
+  assert.ok(result.hpFields.includes("ref_condensation_temp"), "heat pump editor is missing ref_condensation_temp");
+  assert.ok(result.hpFields.includes("ref_evaporation_temp"), "heat pump editor is missing ref_evaporation_temp");
+  assert.equal(result.roundTrip.heatpump.ref_condensation_temp, "sensor.hp_ref_condensation_temperature");
+  assert.equal(result.roundTrip.heatpump.ref_evaporation_temp, "sensor.hp_ref_evaporation_temperature");
+  assert.match(result.label, /computed/);
 });

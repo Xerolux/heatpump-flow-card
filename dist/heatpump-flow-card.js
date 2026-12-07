@@ -10,7 +10,7 @@
 (() => {
 "use strict";
 
-const CARD_VERSION = "1.19.0";
+const CARD_VERSION = "1.20.0";
 
 console.info(
   `%c HEATPUMP-FLOW-CARD %c v${CARD_VERSION} `,
@@ -1845,6 +1845,8 @@ const TEXTS = {
     liquid_line: "Liquid line",
     suction: "Suction gas",
     condenser_pressure: "High pressure",
+    condensation: "Condensing",
+    evaporation: "Evaporating",
     suction_pressure: "Low pressure",
     heater: "Element",
     defrosting: "Defrosting",
@@ -1920,6 +1922,8 @@ const TEXTS = {
     liquid_line: "Flüssigkeit",
     suction: "Sauggas",
     condenser_pressure: "Hochdruck",
+    condensation: "Kondensation",
+    evaporation: "Verdampfung",
     suction_pressure: "Niederdruck",
     heater: "Heizstab",
     defrosting: "Abtauen",
@@ -1995,6 +1999,8 @@ const TEXTS = {
     liquid_line: "Ligne liquide",
     suction: "Gaz aspiré",
     condenser_pressure: "Haute pression",
+    condensation: "Condensation",
+    evaporation: "Évaporation",
     suction_pressure: "Basse pression",
     heater: "Résistance",
     defrosting: "Dégivrage",
@@ -2070,6 +2076,8 @@ const TEXTS = {
     liquid_line: "Linea liquido",
     suction: "Gas aspirato",
     condenser_pressure: "Alta pressione",
+    condensation: "Condensazione",
+    evaporation: "Evaporazione",
     suction_pressure: "Bassa pressione",
     heater: "Resistenza",
     defrosting: "Sbrinamento",
@@ -2145,6 +2153,8 @@ const TEXTS = {
     liquid_line: "Vloeistoflijn",
     suction: "Zuiggas",
     condenser_pressure: "Hogedruk",
+    condensation: "Condensatie",
+    evaporation: "Verdamping",
     suction_pressure: "Lagedruk",
     heater: "Element",
     defrosting: "Ontdooien",
@@ -2220,6 +2230,8 @@ const TEXTS = {
     liquid_line: "Linia cieczy",
     suction: "Gaz ssany",
     condenser_pressure: "Wys. ciśnienie",
+    condensation: "Kondensacja",
+    evaporation: "Parowanie",
     suction_pressure: "Nisk. ciśnienie",
     heater: "Grzałka",
     defrosting: "Odmrażanie",
@@ -2827,22 +2839,29 @@ const REF_CIRCUIT_FIELDS = [
   "ref_suction_temp",
   "ref_condenser_pressure",
   "ref_suction_pressure",
+  "ref_condensation_temp",
+  "ref_evaporation_temp",
 ];
 const REF_CIRCUIT_HEIGHT = 190;
 // The refrigerant loop's four temperature points, in loop order - the order
-// is also the numbering on the drawing.
+// is also the numbering on the drawing. These are the measured values.
 const REF_CIRCUIT_POINTS = [
   { field: "ref_discharge_temp", text: "discharge" },
   { field: "ref_condenser_temp", text: "condenser" },
   { field: "ref_liquid_temp", text: "liquid_line" },
   { field: "ref_suction_temp", text: "suction" },
 ];
-// The high-side and low-side pressures sit on the same physical spots as the
-// condenser and the evaporator - marker 2 and marker 4 on the loop - and are
-// listed as a third row of readings below the temperatures (#52).
-const REF_CIRCUIT_PRESSURES = [
+// The two sides of the loop, each with its pressure and the saturation
+// temperature the controller computes from that pressure - the condensing
+// and the evaporating temperature. No sensor measures those; they sit on the
+// same physical spots as the condenser and the evaporator, marker 2 and
+// marker 4 on the loop, and are listed below the temperatures, one row per
+// side (#52). A calculated reading gets a dashed marker.
+const REF_CIRCUIT_SIDES = [
   { field: "ref_condenser_pressure", text: "condenser_pressure", marker: 2 },
+  { field: "ref_condensation_temp", text: "condensation", marker: 2, calculated: true },
   { field: "ref_suction_pressure", text: "suction_pressure", marker: 4 },
+  { field: "ref_evaporation_temp", text: "evaporation", marker: 4, calculated: true },
 ];
 const REF_CIRCUIT_COLORS = {
   discharge: "#dc2626",
@@ -2856,13 +2875,22 @@ function refCircuitShown(cfg) {
   return cfg.ref_circuit !== false && REF_CIRCUIT_FIELDS.some((key) => cfg[key]);
 }
 
+/** The readings listed under the loop, in drawing order: the four measured
+ * temperature points, then the configured sides. `dot` names the numbered dot
+ * on the loop a reading belongs to - the side readings have none of their own. */
+function refCircuitReadings(cfg) {
+  return [
+    ...REF_CIRCUIT_POINTS.map((point, index) => ({ ...point, marker: index + 1, dot: index })),
+    ...REF_CIRCUIT_SIDES.filter((point) => cfg[point.field]),
+  ];
+}
+
 /** The refrigerant circuit's height: the four temperature readings, plus a
- * third row of readings when a pressure is configured (#52). */
+ * row for every pair of side readings (#52). */
 function refCircuitHeight(cfg) {
   if (!refCircuitShown(cfg)) return 0;
-  const pressureRows =
-    cfg.ref_condenser_pressure || cfg.ref_suction_pressure ? 1 : 0;
-  return REF_CIRCUIT_HEIGHT + pressureRows * 38;
+  const rows = Math.ceil(refCircuitReadings(cfg).length / 2);
+  return REF_CIRCUIT_HEIGHT + Math.max(0, rows - 2) * 38;
 }
 
 /**
@@ -2951,19 +2979,21 @@ function drawRefCircuit(scene, parent, box, cfg, running) {
   });
 
   // readings, two by two: the number sits in front of the value, the same
-  // marker as on the loop, so the label keeps the whole column. Pressures join
-  // the temperatures as a third row, reusing the loop's markers 2 and 4.
+  // marker as on the loop, so the label keeps the whole column. Each side's
+  // pressure and computed saturation temperature follow the temperatures as a
+  // row of their own, reusing the loop's markers 2 and 4 - dashed for the
+  // computed ones, which no sensor measures.
   const gridY = box.y + 122;
-  const readings = [
-    ...REF_CIRCUIT_POINTS.map((point, index) => ({ ...point, marker: index + 1 })),
-    ...REF_CIRCUIT_PRESSURES.filter((point) => cfg[point.field]),
-  ];
+  const readings = refCircuitReadings(cfg);
   const markers = [];
   readings.forEach((point, index) => {
     const x = box.x + 12 + (index % 2) * 90;
     const y = gridY + Math.floor(index / 2) * 38;
     drawReadout(scene, group, x, y, texts[point.text], cfg[point.field], { labelWidth: 86, indent: 18 });
-    const marker = svgEl("g", { class: "hpfc-ref-dot hpfc-ref-marker" }, [
+    const marker = svgEl(
+      "g",
+      { class: point.calculated ? "hpfc-ref-dot hpfc-ref-marker hpfc-ref-calc" : "hpfc-ref-dot hpfc-ref-marker" },
+      [
       svgEl("circle", { cx: x + 7, cy: y + 12, r: 6.5 }),
       svgText(x + 7, y + 14.6, String(point.marker), { "text-anchor": "middle" }),
     ]);
@@ -2983,9 +3013,9 @@ function drawRefCircuit(scene, parent, box, cfg, running) {
     readings.forEach((point, index) => {
       const field = cfg[point.field];
       const unset = !field || isMissing(stateOf(hass, field));
-      // The loop only numbers the four temperature points; a pressure reading
-      // has a marker but no dot of its own on the loop.
-      if (index < REF_CIRCUIT_POINTS.length) dots[index].classList.toggle("hpfc-unset", unset);
+      // The loop only numbers the four temperature points; a side reading has
+      // a marker but no dot of its own on the loop.
+      if (point.dot !== undefined) dots[point.dot].classList.toggle("hpfc-unset", unset);
       markers[index].classList.toggle("hpfc-unset", unset);
     });
   });
@@ -6590,6 +6620,9 @@ ha-card.hpfc-has-title { padding-top: 4px; }
 .hpfc-ref-gear { fill: var(--hpfc-text); }
 .hpfc-ref-dot circle { fill: var(--hpfc-text); }
 .hpfc-ref-dot text { fill: var(--hpfc-surface); font-size: 9px; font-weight: 700; }
+/* the computed saturation temperatures: no sensor measures them, so the marker is dashed */
+.hpfc-ref-calc circle { fill: var(--hpfc-surface); stroke: var(--hpfc-text); stroke-width: 1.4; stroke-dasharray: 2 1.6; }
+.hpfc-ref-calc text { fill: var(--hpfc-text); }
 
 /* defrost vapour */
 .hpfc-steam path {
@@ -7356,6 +7389,8 @@ const EDITOR_TEXTS = {
     ref_suction_temp: "Refrigerant, suction gas temperature",
     ref_condenser_pressure: "Refrigerant, condenser pressure",
     ref_suction_pressure: "Refrigerant, suction pressure",
+    ref_condensation_temp: "Refrigerant, condensing temperature (computed from the high pressure)",
+    ref_evaporation_temp: "Refrigerant, evaporating temperature (computed from the low pressure)",
     ref_circuit: "Show the refrigerant circuit",
     fan: "Outdoor unit fan (off for brine or water)",
     defrost: "Defrosting (binary sensor)",
@@ -7476,6 +7511,8 @@ const EDITOR_TEXTS = {
     ref_suction_temp: "Kältekreis, Sauggastemperatur",
     ref_condenser_pressure: "Kältekreis, Verflüssigerdruck",
     ref_suction_pressure: "Kältekreis, Saugdruck",
+    ref_condensation_temp: "Kältekreis, Kondensationstemperatur (aus dem Hochdruck berechnet)",
+    ref_evaporation_temp: "Kältekreis, Verdampfungstemperatur (aus dem Niederdruck berechnet)",
     ref_circuit: "Kältekreis anzeigen",
     fan: "Ventilator des Außengeräts (aus für Sole oder Wasser)",
     defrost: "Abtauen (Binärsensor)",
@@ -7596,6 +7633,8 @@ const EDITOR_TEXTS = {
     ref_suction_temp: "Frigorigène, température du gaz aspiré",
     ref_condenser_pressure: "Frigorigène, pression du condenseur",
     ref_suction_pressure: "Frigorigène, pression d'aspiration",
+    ref_condensation_temp: "Frigorigène, température de condensation (calculée depuis la haute pression)",
+    ref_evaporation_temp: "Frigorigène, température d'évaporation (calculée depuis la basse pression)",
     ref_circuit: "Afficher le circuit frigorifique",
     fan: "Ventilateur de l'unité extérieure (désactivé pour géo-eau)",
     defrost: "Dégivrage (capteur binaire)",
@@ -7716,6 +7755,8 @@ const EDITOR_TEXTS = {
     ref_suction_temp: "Refrigerante, temperatura gas aspirato",
     ref_condenser_pressure: "Refrigerante, pressione condensatore",
     ref_suction_pressure: "Refrigerante, pressione aspirazione",
+    ref_condensation_temp: "Refrigerante, temperatura di condensazione (calcolata dalla pressione alta)",
+    ref_evaporation_temp: "Refrigerante, temperatura di evaporazione (calcolata dalla pressione bassa)",
     ref_circuit: "Mostra il circuito frigorifero",
     fan: "Ventilatore unità esterna (off per sonde geotermiche)",
     defrost: "Sbrinamento (sensore binario)",
@@ -7836,6 +7877,8 @@ const EDITOR_TEXTS = {
     ref_suction_temp: "Koudemiddel, zuiggastemperatuur",
     ref_condenser_pressure: "Koudemiddel, condensordruk",
     ref_suction_pressure: "Koudemiddel, zuigdruk",
+    ref_condensation_temp: "Koudemiddel, condensatietemperatuur (berekend uit de hoge druk)",
+    ref_evaporation_temp: "Koudemiddel, verdampingstemperatuur (berekend uit de lage druk)",
     ref_circuit: "Toon het koudemiddelcircuit",
     fan: "Ventilator van het buitenunit (uit bij bodem- of waterwarmte)",
     defrost: "Ontdooien (binaire sensor)",
@@ -7956,6 +7999,8 @@ const EDITOR_TEXTS = {
     ref_suction_temp: "Czynnik, temperatura gazu ssanego",
     ref_condenser_pressure: "Czynnik, ciśnienie skraplania",
     ref_suction_pressure: "Czynnik, ciśnienie ssania",
+    ref_condensation_temp: "Czynnik, temperatura kondensacji (liczona z wysokiego ciśnienia)",
+    ref_evaporation_temp: "Czynnik, temperatura parowania (liczona z niskiego ciśnienia)",
     ref_circuit: "Pokaż obieg czynnika",
     fan: "Wentylator jednostki zewnętrznej (wyłączony dla pomp glikol/woda)",
     defrost: "Odmrażanie (sensor binarny)",

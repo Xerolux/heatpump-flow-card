@@ -21,6 +21,34 @@ changes shipped with the next tagged release.
 
 ## [Unreleased]
 
+## [1.20.0] - 2026-12-07
+
+The refrigerant circuit learns the two temperatures no sensor measures: the
+condensing and the evaporating temperature the controller computes from its
+pressures.
+
+### ⚠️ Upgrade notes
+
+- **No configuration changes.** Every option works as before, and rolling back
+  to 1.19.0 keeps every configuration working.
+- **Two new optional fields.** `ref_condensation_temp` and
+  `ref_evaporation_temp` — nothing is required, so an existing card is
+  unchanged until you add them.
+
+### ✨ New
+
+- **The computed saturation temperatures.** `ref_condensation_temp` and
+  `ref_evaporation_temp` list the temperatures the heat pump calculates from
+  the high-side and the low-side pressure — next to the pressures, one row per
+  side, with a dashed marker 2 and 4 (#52). With them, the superheat
+  (suction gas minus evaporating) and the subcooling (condensing minus liquid
+  line) are one subtraction away.
+
+### ❤️ Thanks
+
+- Thanks to @AndyNew2 for explaining the difference between the measured and
+  the computed refrigerant temperatures.
+
 ## [1.19.0] - 2026-12-07
 
 Three iDM/iPump requests land together: the hot-water panel learns to read the

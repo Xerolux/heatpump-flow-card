@@ -38,14 +38,17 @@ heatpump:
   smart_grid: sensor.idm_heatpump_smart_grid_status
   cycles_today: sensor.idm_heatpump_analysis_heat_pump_cycles_today
   defrosts_today: sensor.idm_heatpump_analysis_defrost_starts_today
-  # The refrigerant circuit: four temperatures on the loop, plus the high-side
-  # and low-side pressures at the condenser and the evaporator.
+  # The refrigerant circuit: four measured temperatures on the loop, then one
+  # row per side - the high and the low pressure, each with the saturation
+  # temperature the controller computes from it (dashed marker).
   ref_discharge_temp: sensor.idm_heatpump_ref_discharge_temp
   ref_condenser_temp: sensor.idm_heatpump_ref_condenser_temp
   ref_liquid_temp: sensor.idm_heatpump_ref_liquid_temp
   ref_suction_temp: sensor.idm_heatpump_ref_suction_temp
   ref_condenser_pressure: sensor.idm_heatpump_ref_condenser_pressure
+  ref_condensation_temp: sensor.idm_heatpump_condenser_temperature
   ref_suction_pressure: sensor.idm_heatpump_ref_suction_pressure
+  ref_evaporation_temp: sensor.idm_heatpump_evaporation_temperature
 
 buffer:
   name: Buffer tank

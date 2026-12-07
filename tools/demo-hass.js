@@ -136,8 +136,9 @@ for (const [entity, state] of Object.entries({
     attributes: { unit_of_measurement: "°C", device_class: "temperature" },
   };
 }
-// The refrigerant loop's pressures: high side at the condenser, low side at
-// the evaporator (#52).
+// The two sides of the refrigerant loop (#52): the pressure at the condenser
+// and at the evaporator, each with the saturation temperature the controller
+// computes from it. No sensor measures those two.
 for (const [entity, state] of Object.entries({
   "sensor.hp_ref_condenser_pressure": "18.4",
   "sensor.hp_ref_suction_pressure": "4.1",
@@ -146,6 +147,16 @@ for (const [entity, state] of Object.entries({
     entity_id: entity,
     state,
     attributes: { unit_of_measurement: "bar", device_class: "pressure" },
+  };
+}
+for (const [entity, state] of Object.entries({
+  "sensor.hp_ref_condensation_temperature": "51.1",
+  "sensor.hp_ref_evaporation_temperature": "8.9",
+})) {
+  window.demoStates[entity] = {
+    entity_id: entity,
+    state,
+    attributes: { unit_of_measurement: "°C", device_class: "temperature" },
   };
 }
 // The iPump's only notion of what it is doing: an active-mode sensor whose

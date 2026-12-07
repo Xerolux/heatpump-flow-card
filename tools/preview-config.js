@@ -80,6 +80,8 @@ window.previewConfigs = {
       ref_suction_temp: "sensor.hp_ref_suction_gas_temperature",
       ref_condenser_pressure: "sensor.hp_ref_condenser_pressure",
       ref_suction_pressure: "sensor.hp_ref_suction_pressure",
+      ref_condensation_temp: "sensor.hp_ref_condensation_temperature",
+      ref_evaporation_temp: "sensor.hp_ref_evaporation_temperature",
     },
     buffer: {
       ...buffer,

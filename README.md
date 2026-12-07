@@ -244,7 +244,11 @@ afterwards:
   compressor turns and the loop flows while the compressor runs — by
   `compressor` when it is set, otherwise by the state of the heat pump. Set any
   one of them to show it, leave out the ones you do not have, or switch it off
-  again with `ref_circuit: false`.
+  again with `ref_circuit: false`. The two sides of the loop join in below the
+  temperatures, one row each: `ref_condenser_pressure` and `ref_suction_pressure`
+  (high and low pressure) and the **computed** `ref_condensation_temp` and
+  `ref_evaporation_temp` — the condensing and evaporating temperature no sensor
+  measures, drawn with a dashed marker (#52).
 * **An electric element in the tank.** An electric element on `buffer` or
   `dhw` — a my-PV AC-Thor, a booster, a backup heater — is drawn when *any* of
   `heater`, `heater_power`, `heater_temp`, `heater_mode` is set: a plant whose

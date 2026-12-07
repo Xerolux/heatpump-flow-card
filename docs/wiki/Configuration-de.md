@@ -36,13 +36,15 @@ gezeichnet, ein Abschnitt auf `false` gar nicht.
 | `status` | Was die Wärmepumpe gerade meldet. Sticht `mode` für Chip und Animation – der Chip kann also „Abtauen“ zeigen, während die Anlage auf „Automatik“ steht |
 | `aux_heat` | Zweiter Wärmeerzeuger – eigene Zeile im Panel, leuchtet unter Last |
 | `aux_heat_power` | Dessen Leistung, in derselben Zeile |
-| `ref_discharge_temp` | Heißgastemperatur des Kältemittels, Messpunkt 1 des Kältekreises |
-| `ref_condenser_temp` | Verflüssigertemperatur, Punkt 2 |
-| `ref_liquid_temp` | Temperatur der Flüssigkeitsleitung, Punkt 3 |
-| `ref_suction_temp` | Sauggastemperatur, Punkt 4 |
-| `ref_condenser_pressure` | Hochdruck am Verflüssiger, unter Punkt 2 als „Hochdruck“ gelistet (#52) |
-| `ref_suction_pressure` | Niederdruck am Verdampfer, unter Punkt 4 als „Niederdruck“ gelistet (#52) |
-| `ref_circuit` | `false` blendet den Kältekreis aus. Standardmäßig wird er gezeichnet, sobald einer der vier Sensoren gesetzt ist |
+| `ref_discharge_temp` | Heißgastemperatur des Kältemittels, gemessen, Messpunkt 1 des Kältekreises |
+| `ref_condenser_temp` | Temperatur am Verflüssiger, gemessen, Punkt 2 |
+| `ref_liquid_temp` | Temperatur der Flüssigkeitsleitung, gemessen, Punkt 3 |
+| `ref_suction_temp` | Sauggas- bzw. Verdampferaustrittstemperatur, gemessen, Punkt 4 |
+| `ref_condenser_pressure` | Hochdruck am Verflüssiger, gelistet als „Hochdruck“ (#52) |
+| `ref_condensation_temp` | Kondensationstemperatur – **berechnet**, vom Regler aus dem Hochdruck; kein Sensor misst sie. Steht neben dem Hochdruck mit gestrichelter Markierung 2. In der iDM-Integration: `…_condenser_temperature` (B86v) (#52) |
+| `ref_suction_pressure` | Niederdruck am Verdampfer, gelistet als „Niederdruck“ (#52) |
+| `ref_evaporation_temp` | Verdampfungstemperatur – **berechnet** aus dem Niederdruck. Steht neben dem Niederdruck mit gestrichelter Markierung 4. In der iDM-Integration: `…_evaporation_temperature` (B78v) (#52) |
+| `ref_circuit` | `false` blendet den Kältekreis aus. Standardmäßig wird er gezeichnet, sobald einer der Kältekreis-Sensoren gesetzt ist |
 | `defrost` | Binärsensor, der die Abtau-Darstellung erzwingt, wenn der Statustext sie nicht hergibt |
 | `cooling` | Binärsensor, der die Kühl-Darstellung erzwingt – ohne ihn genügt ein Status- oder Modustext „Kühlen“/“cooling“ (siehe unten) |
 | `passive_cooling` | Binärsensor (oder ein Statustext „natürliche/passive Kühlung“) – der Ventilator steht still und die Wellen fallen sanft: Es läuft kein Verdichter, nur das Kalte wird getragen |
