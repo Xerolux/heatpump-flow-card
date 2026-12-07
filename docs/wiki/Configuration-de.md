@@ -40,6 +40,8 @@ gezeichnet, ein Abschnitt auf `false` gar nicht.
 | `ref_condenser_temp` | Verflüssigertemperatur, Punkt 2 |
 | `ref_liquid_temp` | Temperatur der Flüssigkeitsleitung, Punkt 3 |
 | `ref_suction_temp` | Sauggastemperatur, Punkt 4 |
+| `ref_condenser_pressure` | Hochdruck am Verflüssiger, unter Punkt 2 als „Hochdruck“ gelistet (#52) |
+| `ref_suction_pressure` | Niederdruck am Verdampfer, unter Punkt 4 als „Niederdruck“ gelistet (#52) |
 | `ref_circuit` | `false` blendet den Kältekreis aus. Standardmäßig wird er gezeichnet, sobald einer der vier Sensoren gesetzt ist |
 | `defrost` | Binärsensor, der die Abtau-Darstellung erzwingt, wenn der Statustext sie nicht hergibt |
 | `cooling` | Binärsensor, der die Kühl-Darstellung erzwingt – ohne ihn genügt ein Status- oder Modustext „Kühlen“/“cooling“ (siehe unten) |
@@ -151,7 +153,11 @@ Nur `top` und `bottom` konfiguriert → zwei Pillen. Gar nichts → drei leere.
 `name`, `entity`, `temp`, `top`, `middle`, `bottom` (Schichttemperaturen wie
 beim Pufferspeicher – der Tank verbreitert sich und wird mit einem Verlauf
 zwischen ihnen gefüllt, eine Pille pro Schicht), `target_temp` (Klick öffnet
-das Stellfeld), `mode` (Betriebsart-Chip), `boost` (Chip für die Einmalladung),
+das Stellfeld), `mode` (Betriebsart-Chip), `status` (was die Anlage gerade
+tatsächlich tut – beim iPump der einzige Hinweis, ein Aktivmodus-Sensor, der
+`hotwater` meldet, solange der Tank lädt; ein Wert mit „Wasser“/“ww“/“dhw“
+zählt als Laden, Heizen/Kühlen/Abtauen/Bereitschaft als nicht (#51)),
+`boost` (Chip für die Einmalladung),
 `pump`, `circulation` (Warmwasser-Zirkulationspumpe, unter dem Tank als
 drehende Pumpe, solange sie läuft), `flow_rate` (Liter pro Minute durch die
 Warmwasserstation, als Badge unter dem Tanks-Einlass, die pulsiert, während
@@ -201,6 +207,7 @@ circuits:
 | `mode` | Betriebsart-Chip |
 | `flow_temp`, `return_temp` | Temperaturen und Rohrfarben |
 | `room_temp`, `target_temp`, `humidity` | Weitere Werte – vier Spalten werden gezeichnet |
+| `target_bar` | `true` zeichnet einen senkrechten Abweichungsbalken zwischen `room_temp` und `target_temp`: Der Sollwert ist die Mitte, der Istwert füllt nach unten (blau) oder oben (rot), und ±2 °C füllen die ganze Höhe. `{ range: 3 }` vergrößert die Spanne (#53) |
 | `pump` | Umwälzpumpe, bestimmt auch, ob der Kreis durchströmt wird |
 | `valve` | Mischer: Prozentwert oder Ansteuerung `Öffnet` / `Schließt` / `Hält` |
 

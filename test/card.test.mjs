@@ -4442,3 +4442,163 @@ test("a push that changes only numbers measures no text and writes little", asyn
   assert.equal(cost.reads, 0, "text was measured for a change of numbers");
   assert.ok(cost.writes < 20, `${cost.writes} attribute writes for one number`);
 });
+
+test("the refrigerant circuit lists condenser and suction pressures", async () => {
+  const result = await page.evaluate(() => {
+    const card = document.createElement("heatpump-flow-card");
+    card.setConfig({
+      type: "custom:heatpump-flow-card",
+      layout: "single",
+      heatpump: {
+        ref_discharge_temp: "sensor.hp_ref_discharge_temperature",
+        ref_condenser_temp: "sensor.hp_ref_condenser_temperature",
+        ref_liquid_temp: "sensor.hp_ref_liquid_line_temperature",
+        ref_suction_temp: "sensor.hp_ref_suction_gas_temperature",
+        ref_condenser_pressure: "sensor.hp_ref_condenser_pressure",
+        ref_suction_pressure: "sensor.hp_ref_suction_pressure",
+      },
+    });
+    card.hass = window.makeHass("en");
+    document.body.appendChild(card);
+    const circuit = card.shadowRoot.querySelector(".hpfc-ref-circuit");
+    const readouts = [...circuit.querySelectorAll(".hpfc-readout")].map((r) => ({
+      label: r.querySelector(".hpfc-label").textContent,
+      value: r.querySelector(".hpfc-value").textContent,
+    }));
+    const panelHeight = Number(
+      card.shadowRoot.querySelector(".hpfc-heatpump .hpfc-panel").getAttribute("height")
+    );
+    card.remove();
+    return { readouts, panelHeight };
+  });
+  assert.equal(result.readouts.length, 6);
+  assert.deepEqual(
+    result.readouts.slice(4).map((r) => r.label),
+    ["High pressure", "Low pressure"]
+  );
+  assert.deepEqual(
+    result.readouts.slice(4).map((r) => r.value.replace(",", ".")),
+    ["18.4 bar", "4.1 bar"]
+  );
+});
+
+test("a hot-water status sensor decides whether the tank is loading", async () => {
+  const report = (state) =>
+    page.evaluate((state) => {
+      const card = document.createElement("heatpump-flow-card");
+      card.setConfig({
+        type: "custom:heatpump-flow-card",
+        layout: "single",
+        buffer: false,
+        dhw: {
+          temp: "sensor.dhw_temperature",
+          target_temp: "number.dhw_setpoint",
+          status: "sensor.hp_active_mode",
+        },
+      });
+      const hass = window.makeHass("en");
+      hass.states = {
+        ...hass.states,
+        "sensor.dhw_temperature": { state: "60", attributes: { unit_of_measurement: "°C" } },
+        "number.dhw_setpoint": { state: "55", attributes: { unit_of_measurement: "°C" } },
+        "sensor.hp_active_mode": { state, attributes: {} },
+      };
+      card.hass = hass;
+      document.body.appendChild(card);
+      const running = card.shadowRoot.querySelector(".hpfc-dhw").classList.contains("hpfc-running");
+      card.remove();
+      return running;
+    }, state);
+  assert.equal(await report("hotwater"), true, "hotwater means loading");
+  assert.equal(await report("heating"), false, "heating means the plant is busy elsewhere");
+  assert.equal(await report("cooling"), false);
+  assert.equal(await report("standby"), false);
+  assert.equal(await report("off"), false);
+});
+
+test("the deviation bar fills below and above the target", async () => {
+  const result = await page.evaluate(() => {
+    const card = document.createElement("heatpump-flow-card");
+    card.setConfig({
+      type: "custom:heatpump-flow-card",
+      layout: "dual",
+      buffer: false,
+      circuits: [
+        {
+          type: "underfloor",
+          room_temp: "sensor.bathroom_temperature", // 23.4, above the 20.0 target
+          target_temp: "number.room_setpoint",
+          target_bar: true,
+        },
+        {
+          type: "radiator",
+          room_temp: "sensor.living_room_temperature", // 21.6, below the 24.0 target
+          target_temp: "number.radiator_setpoint",
+          target_bar: { range: 3 },
+        },
+      ],
+    });
+    card.hass = window.makeHass("en");
+    document.body.appendChild(card);
+    const circuits = [...card.shadowRoot.querySelectorAll(".hpfc-circuit")];
+    const read = (circuit) => {
+      const gauge = circuit.querySelector(".hpfc-target-bar");
+      const fill = gauge.querySelector(".hpfc-target-fill");
+      const line = gauge.querySelector(".hpfc-target-line");
+      return {
+        present: Boolean(gauge),
+        y: Number(fill.getAttribute("y")),
+        height: Number(fill.getAttribute("height")),
+        mid: Number(line.getAttribute("y1")),
+        fill: getComputedStyle(fill).fill,
+        panelHeight: Number(circuit.querySelector(".hpfc-panel").getAttribute("height")),
+      };
+    };
+    const above = read(circuits[0]);
+    const below = read(circuits[1]);
+    card.remove();
+    return { above, below };
+  });
+  assert.equal(result.above.present, true);
+  assert.equal(result.below.present, true);
+  assert.equal(result.above.fill, "rgb(239, 68, 68)", "above the target fills red");
+  assert.equal(result.below.fill, "rgb(59, 130, 246)", "below the target fills blue");
+  assert.ok(result.above.height > 0 && result.above.y < result.above.mid, "above fills upward");
+  assert.ok(result.below.height > 0 && result.below.y === result.below.mid, "below fills downward");
+  assert.ok(result.above.panelHeight > 150, "the circuit grows for the bar");
+});
+
+test("the editor offers the new fields and keeps their round-trip", async () => {
+  const result = await page.evaluate(() => {
+    const editor = document.createElement("heatpump-flow-card-editor");
+    const config = {
+      type: "custom:heatpump-flow-card",
+      layout: "full",
+      dhw: { status: "sensor.hp_active_mode" },
+      heatpump: {
+        ref_condenser_pressure: "sensor.hp_ref_condenser_pressure",
+        ref_suction_pressure: "sensor.hp_ref_suction_pressure",
+      },
+      circuits: [{ type: "underfloor", target_bar: true }],
+    };
+    editor.setConfig(config);
+    const data = editor._toData(config);
+    const schema = editor._schema(data, editor._texts);
+    const names = (section) =>
+      section.schema.flatMap((row) =>
+        row.type === "grid" ? row.schema.map((field) => field.name) : [row.name]
+      );
+    return {
+      dhwFields: names(schema.find((row) => row.name === "dhw")),
+      hpFields: names(schema.find((row) => row.name === "heatpump")),
+      circuitFields: names(schema.find((row) => row.name === "circuit_1")),
+      roundTrip: editor._toConfig(data),
+    };
+  });
+  assert.ok(result.dhwFields.includes("status"), "dhw editor is missing status");
+  assert.ok(result.hpFields.includes("ref_condenser_pressure"), "heat pump editor is missing ref_condenser_pressure");
+  assert.ok(result.hpFields.includes("ref_suction_pressure"), "heat pump editor is missing ref_suction_pressure");
+  assert.ok(result.circuitFields.includes("target_bar"), "circuit editor is missing target_bar");
+  assert.equal(result.roundTrip.dhw.status, "sensor.hp_active_mode");
+  assert.equal(result.roundTrip.circuits[0].target_bar, true);
+});

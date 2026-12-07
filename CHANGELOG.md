@@ -21,6 +21,39 @@ changes shipped with the next tagged release.
 
 ## [Unreleased]
 
+## [1.19.0] - 2026-12-07
+
+Three iDM/iPump requests land together: the hot-water panel learns to read the
+heat pump's active mode, the refrigerant circuit gains its two pressures, and a
+heating circuit can draw its room temperature against its target as a bar.
+
+### ⚠️ Upgrade notes
+
+- **No configuration changes.** Every option works as before, and rolling back
+  to 1.18.0 keeps every configuration working.
+- **Three new optional fields.** `dhw.status`, the refrigerant pressures and a
+  circuit's `target_bar` — nothing is required, so an existing card is
+  unchanged until you add them.
+
+### ✨ New
+
+- **The hot-water panel reads the iPump's active mode.** `dhw.status` accepts a
+  plain sensor whose value reads `hotwater` (or `ww`, `Warmwasser`, `dhw`)
+  while the tank loads; heating, cooling, defrosting or standby count as not
+  loading (#51).
+- **The refrigerant circuit gains its pressures.** `ref_condenser_pressure` and
+  `ref_suction_pressure` add a third row to the loop's readings — “High
+  pressure” under point 2 and “Low pressure” under point 4 (#52).
+- **A deviation bar for the room against its target.** `target_bar: true` draws
+  a vertical gauge between `room_temp` and `target_temp`: the target is the
+  middle, the reading fills downward in blue or upward in red, ±2 °C spans the
+  height, and `{ range: 3 }` widens it (#53).
+
+### ❤️ Thanks
+
+- Thanks to @AndyNew2 for the three iDM reports and the sketches behind the
+  deviation bar.
+
 ## [1.18.0] - 2026-12-06
 
 Return pipes no longer drop to cold blue wherever a temperature is known, and

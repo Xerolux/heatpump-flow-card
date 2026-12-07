@@ -38,6 +38,8 @@ empty, a section you set to `false` is not drawn at all.
 | `ref_condenser_temp` | Refrigerant condenser temperature, point 2 |
 | `ref_liquid_temp` | Refrigerant liquid line temperature, point 3 |
 | `ref_suction_temp` | Refrigerant suction gas temperature, point 4 |
+| `ref_condenser_pressure` | High-side pressure at the condenser, listed under point 2 as “High pressure” (#52) |
+| `ref_suction_pressure` | Low-side pressure at the evaporator, listed under point 4 as “Low pressure” (#52) |
 | `ref_circuit` | `false` hides the refrigerant circuit. It is drawn by default as soon as one of the four sensors above is set |
 | `defrost` | Binary sensor that forces the defrost look, if the status text does not say it |
 | `cooling` | Binary sensor that forces the cooling look — without it, a status or mode text of “cooling”/“Kühlen” is enough (see below) |
@@ -151,6 +153,7 @@ the circuits.
 | `top`, `middle`, `bottom` | Layer temperatures, like on the buffer tank — the tank widens and fills with a gradient between them, one pill per configured layer |
 | `target_temp` | Setpoint — tap it for a stepper |
 | `mode` | Operating mode chip (`select` or `water_heater`) |
+| `status` | What the plant is actually doing — the iPump's only tell, an active-mode sensor that reads `hotwater` while the tank loads. A value with a “water” word (“hotwater”, “ww”, “dhw”…) counts as loading, one that reports heating, cooling, defrosting or standby counts as not (#51) |
 | `boost` | Extra chip for a one-time charge (`button` or `switch`) |
 | `pump` | Charging pump |
 | `circulation` | Hot-water circulation pump, drawn spinning below the tank while it runs |
@@ -300,6 +303,7 @@ circuits:
 | `mode` | Operating mode chip |
 | `flow_temp`, `return_temp` | Temperatures and pipe colours |
 | `room_temp`, `target_temp`, `humidity` | Extra values — four columns are drawn |
+| `target_bar` | `true` draws a vertical deviation bar between `room_temp` and `target_temp`: the target is the middle, the reading fills downward (blue) or upward (red), and ±2 °C spans the whole height. `{ range: 3 }` widens the span (#53) |
 | `pump` | Circulation pump; also decides whether the circuit flows |
 | `valve` | Mixing valve, printed as a percentage under the symbol |
 

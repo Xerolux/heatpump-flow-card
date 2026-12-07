@@ -10,7 +10,7 @@
 (() => {
 "use strict";
 
-const CARD_VERSION = "1.18.0";
+const CARD_VERSION = "1.19.0";
 
 console.info(
   `%c HEATPUMP-FLOW-CARD %c v${CARD_VERSION} `,
@@ -1844,6 +1844,8 @@ const TEXTS = {
     condenser: "Condenser",
     liquid_line: "Liquid line",
     suction: "Suction gas",
+    condenser_pressure: "High pressure",
+    suction_pressure: "Low pressure",
     heater: "Element",
     defrosting: "Defrosting",
     heat: "Heating",
@@ -1917,6 +1919,8 @@ const TEXTS = {
     condenser: "Verflüssiger",
     liquid_line: "Flüssigkeit",
     suction: "Sauggas",
+    condenser_pressure: "Hochdruck",
+    suction_pressure: "Niederdruck",
     heater: "Heizstab",
     defrosting: "Abtauen",
     heat: "Heizen",
@@ -1990,6 +1994,8 @@ const TEXTS = {
     condenser: "Condenseur",
     liquid_line: "Ligne liquide",
     suction: "Gaz aspiré",
+    condenser_pressure: "Haute pression",
+    suction_pressure: "Basse pression",
     heater: "Résistance",
     defrosting: "Dégivrage",
     heat: "Chauffage",
@@ -2063,6 +2069,8 @@ const TEXTS = {
     condenser: "Condensatore",
     liquid_line: "Linea liquido",
     suction: "Gas aspirato",
+    condenser_pressure: "Alta pressione",
+    suction_pressure: "Bassa pressione",
     heater: "Resistenza",
     defrosting: "Sbrinamento",
     heat: "Riscaldamento",
@@ -2136,6 +2144,8 @@ const TEXTS = {
     condenser: "Condensor",
     liquid_line: "Vloeistoflijn",
     suction: "Zuiggas",
+    condenser_pressure: "Hogedruk",
+    suction_pressure: "Lagedruk",
     heater: "Element",
     defrosting: "Ontdooien",
     heat: "Verwarmen",
@@ -2209,6 +2219,8 @@ const TEXTS = {
     condenser: "Skraplacz",
     liquid_line: "Linia cieczy",
     suction: "Gaz ssany",
+    condenser_pressure: "Wys. ciśnienie",
+    suction_pressure: "Nisk. ciśnienie",
     heater: "Grzałka",
     defrosting: "Odmrażanie",
     heat: "Grzanie",
@@ -2707,6 +2719,22 @@ function heatPumpMode(hass, cfg) {
 }
 
 /**
+ * Which known mode a status/mode field's wording names - "water", "cool",
+ * "heat", "defrost", "auto", "idle" or "off" - or null when the wording says
+ * nothing the card knows.
+ */
+function modeCategory(hass, field) {
+  if (!field || !field.entity) return null;
+  const st = stateOf(hass, field);
+  if (!st || isMissing(st)) return null;
+  const raw = String(field.attribute ? rawValue(hass, field) : st.state).toLowerCase();
+  for (const [mode, needles] of MODE_PATTERNS) {
+    if (needles.some((needle) => raw.includes(needle))) return mode;
+  }
+  return null;
+}
+
+/**
  * Whether the plant cools right now. An explicit `cooling` signal beats
  * everything (the way `defrost` does); otherwise the mode says it - a status
  * or mode text of "Kühlen"/"cooling" is exactly what the heat pump reports.
@@ -2792,14 +2820,29 @@ function computedThermal(thermal) {
   };
 }
 
-const REF_CIRCUIT_FIELDS = ["ref_discharge_temp", "ref_condenser_temp", "ref_liquid_temp", "ref_suction_temp"];
+const REF_CIRCUIT_FIELDS = [
+  "ref_discharge_temp",
+  "ref_condenser_temp",
+  "ref_liquid_temp",
+  "ref_suction_temp",
+  "ref_condenser_pressure",
+  "ref_suction_pressure",
+];
 const REF_CIRCUIT_HEIGHT = 190;
-// Loop order, which is also the numbering on the drawing.
+// The refrigerant loop's four temperature points, in loop order - the order
+// is also the numbering on the drawing.
 const REF_CIRCUIT_POINTS = [
   { field: "ref_discharge_temp", text: "discharge" },
   { field: "ref_condenser_temp", text: "condenser" },
   { field: "ref_liquid_temp", text: "liquid_line" },
   { field: "ref_suction_temp", text: "suction" },
+];
+// The high-side and low-side pressures sit on the same physical spots as the
+// condenser and the evaporator - marker 2 and marker 4 on the loop - and are
+// listed as a third row of readings below the temperatures (#52).
+const REF_CIRCUIT_PRESSURES = [
+  { field: "ref_condenser_pressure", text: "condenser_pressure", marker: 2 },
+  { field: "ref_suction_pressure", text: "suction_pressure", marker: 4 },
 ];
 const REF_CIRCUIT_COLORS = {
   discharge: "#dc2626",
@@ -2811,6 +2854,15 @@ const REF_CIRCUIT_COLORS = {
 /** The refrigerant circuit is drawn when a sensor for it is set and it is not switched off. */
 function refCircuitShown(cfg) {
   return cfg.ref_circuit !== false && REF_CIRCUIT_FIELDS.some((key) => cfg[key]);
+}
+
+/** The refrigerant circuit's height: the four temperature readings, plus a
+ * third row of readings when a pressure is configured (#52). */
+function refCircuitHeight(cfg) {
+  if (!refCircuitShown(cfg)) return 0;
+  const pressureRows =
+    cfg.ref_condenser_pressure || cfg.ref_suction_pressure ? 1 : 0;
+  return REF_CIRCUIT_HEIGHT + pressureRows * 38;
 }
 
 /**
@@ -2899,16 +2951,21 @@ function drawRefCircuit(scene, parent, box, cfg, running) {
   });
 
   // readings, two by two: the number sits in front of the value, the same
-  // marker as on the loop, so the label keeps the whole column
+  // marker as on the loop, so the label keeps the whole column. Pressures join
+  // the temperatures as a third row, reusing the loop's markers 2 and 4.
   const gridY = box.y + 122;
+  const readings = [
+    ...REF_CIRCUIT_POINTS.map((point, index) => ({ ...point, marker: index + 1 })),
+    ...REF_CIRCUIT_PRESSURES.filter((point) => cfg[point.field]),
+  ];
   const markers = [];
-  REF_CIRCUIT_POINTS.forEach((point, index) => {
+  readings.forEach((point, index) => {
     const x = box.x + 12 + (index % 2) * 90;
     const y = gridY + Math.floor(index / 2) * 38;
     drawReadout(scene, group, x, y, texts[point.text], cfg[point.field], { labelWidth: 86, indent: 18 });
     const marker = svgEl("g", { class: "hpfc-ref-dot hpfc-ref-marker" }, [
       svgEl("circle", { cx: x + 7, cy: y + 12, r: 6.5 }),
-      svgText(x + 7, y + 14.6, String(index + 1), { "text-anchor": "middle" }),
+      svgText(x + 7, y + 14.6, String(point.marker), { "text-anchor": "middle" }),
     ]);
     group.appendChild(marker);
     markers.push(marker);
@@ -2923,10 +2980,12 @@ function drawRefCircuit(scene, parent, box, cfg, running) {
     for (const dotPath of dotLayer) {
       setStyle(dotPath, "display", on && scene.config.animation !== false ? "" : "none");
     }
-    REF_CIRCUIT_POINTS.forEach((point, index) => {
+    readings.forEach((point, index) => {
       const field = cfg[point.field];
       const unset = !field || isMissing(stateOf(hass, field));
-      dots[index].classList.toggle("hpfc-unset", unset);
+      // The loop only numbers the four temperature points; a pressure reading
+      // has a marker but no dot of its own on the loop.
+      if (index < REF_CIRCUIT_POINTS.length) dots[index].classList.toggle("hpfc-unset", unset);
       markers[index].classList.toggle("hpfc-unset", unset);
     });
   });
@@ -2946,7 +3005,7 @@ function heatPumpReadoutCount(cfg) {
 function drawHeatPump(scene, box, cfg) {
   const texts = textsFor(scene.hass());
   // The refrigerant circuit sits below the mode chip; everything above keeps its place.
-  const baseH = box.h - (refCircuitShown(cfg) ? REF_CIRCUIT_HEIGHT : 0);
+  const baseH = box.h - refCircuitHeight(cfg);
   const group = drawPanel(scene, box, cfg.name || texts.heatpump, {
     entity: cfg.entity,
     tap_action: cfg.tap_action,
@@ -4565,6 +4624,68 @@ function circuitCooling(scene, cfg, running) {
   };
 }
 
+/** Whether a circuit draws the room-vs-target deviation bar (#53). */
+function targetBarShown(cfg) {
+  return Boolean(cfg.target_bar) && Boolean(cfg.room_temp) && Boolean(cfg.target_temp);
+}
+
+/** The ±range the deviation bar spans, configurable, default 2 °C. */
+function targetBarRange(cfg) {
+  if (cfg.target_bar && typeof cfg.target_bar === "object" && Number.isFinite(Number(cfg.target_bar.range))) {
+    const range = Math.abs(Number(cfg.target_bar.range));
+    if (range > 0) return range;
+  }
+  return 2;
+}
+
+/** The height of a heating-circuit panel: taller when it draws the deviation bar. */
+function circuitHeight(cfg) {
+  return 134 + (targetBarShown(cfg) ? 48 : 0);
+}
+
+/**
+ * A compact vertical gauge for how far the room sits from its target: the
+ * target is the middle, the reading fills downward (below, blue) or upward
+ * (above, red), and ±range spans the whole height (#53).
+ */
+function drawTargetBar(scene, group, box, cfg) {
+  const range = targetBarRange(cfg);
+  const cx = box.x + box.w / 2;
+  const top = box.y + 76;
+  const h = 52;
+  const mid = top + h / 2;
+  const half = h / 2;
+
+  const gauge = svgEl("g", { class: "hpfc-target-bar" });
+  group.appendChild(gauge);
+  gauge.appendChild(svgEl("rect", { x: cx - 4, y: top, width: 8, height: h, rx: 4, class: "hpfc-target-track" }));
+  gauge.appendChild(svgEl("line", { x1: cx - 9, y1: mid, x2: cx + 9, y2: mid, class: "hpfc-target-line" }));
+  const bar = svgEl("rect", { x: cx - 3, y: mid, width: 6, height: 0, rx: 3, class: "hpfc-target-fill" });
+  gauge.appendChild(bar);
+
+  scene.add(() => {
+    const hass = scene.hass();
+    const current = numberValue(hass, cfg.room_temp);
+    const target = numberValue(hass, cfg.target_temp);
+    const unset = current === null || target === null;
+    gauge.classList.toggle("hpfc-unset", unset);
+    if (unset) return;
+    const deviation = current - target;
+    const clamped = Math.max(-range, Math.min(range, deviation));
+    const nearTarget = Math.abs(clamped) < 0.05;
+    setStyle(bar, "display", nearTarget ? "none" : "");
+    if (nearTarget) return;
+    const length = (Math.abs(clamped) / range) * half;
+    const above = clamped >= 0;
+    const intensity = Math.min(1, Math.abs(clamped) / range);
+    setAttr(bar, "y", above ? mid - length : mid);
+    setAttr(bar, "height", Math.max(length, 1));
+    setStyle(bar, "fill", above ? "#ef4444" : "#3b82f6");
+    setStyle(bar, "opacity", String(0.45 + intensity * 0.55));
+  });
+  return gauge;
+}
+
 function drawCircuit(scene, box, cfg) {
   const texts = textsFor(scene.hass());
   const fallbackName =
@@ -4604,6 +4725,11 @@ function drawCircuit(scene, box, cfg) {
       strong: index === 0,
     });
   });
+
+  // The room-vs-target deviation bar sits in the row the panel grew for it.
+  if (targetBarShown(cfg)) {
+    drawTargetBar(scene, group, box, cfg);
+  }
 
   // Pump, mixer and emitter along the bottom
   const baseY = box.y + box.h - 42;
@@ -4680,6 +4806,16 @@ function drawDhw(scene, box, cfg, options) {
   const running = (hass) => {
     // A mode that says off parks the tank, whatever anything else reports.
     if (modeSaysOff(hass, cfg.mode)) return false;
+    // A `status` that reports the plant is actually making hot water - the
+    // iDM iPump has no dedicated DHW entity, only an active-mode sensor whose
+    // value reads "hotwater" while it loads - says the tank is loading. A
+    // status that reports the pump is busy elsewhere (heating, cooling,
+    // defrosting, standby) says it is not (#51).
+    if (cfg.status && cfg.status.entity) {
+      const category = modeCategory(hass, cfg.status);
+      if (category === "water") return true;
+      if (category && category !== "auto") return false;
+    }
     // Litres leaving the fresh-water station: someone is drawing water, so the
     // station is loading - whatever its circulation pump reports at the moment.
     if (cfg.flow_rate && cfg.flow_rate.entity) {
@@ -4953,6 +5089,7 @@ const SECTION_FIELDS = {
     "circulation",
     "flow_rate",
     "mode",
+    "status",
     "boost",
     "heater",
     "heater_power",
@@ -4991,7 +5128,7 @@ const FIELD_ALIASES = {
   electric_energy: "energy_electric",
 };
 
-const PASSTHROUGH_KEYS = ["name", "entity", "type", "tap_action", "hold_action", "power_threshold", "threshold", "fan"];
+const PASSTHROUGH_KEYS = ["name", "entity", "type", "tap_action", "hold_action", "power_threshold", "threshold", "fan", "target_bar"];
 
 /**
  * A climate or water_heater entity carries its temperatures in attributes, so
@@ -5427,13 +5564,12 @@ function buildNarrowScene(card, config) {
   // The same height in every layout: a dense one keeps its narrower width,
   // but a pump never sits on the values. A hot-water circulation pump takes
   // a row of its own below the tank (#49).
-  const circuitHeight = 134;
   const dhwHeight = config.dhw && config.dhw.circulation ? 162 : 118;
   const hpHeight =
     G.hp.h +
     (config.heatpump.aux_heat || config.heatpump.aux_heat_power ? 42 : 0) +
     Math.max(0, heatPumpReadoutCount(config.heatpump) - 3) * 38 +
-    (refCircuitShown(config.heatpump) ? REF_CIRCUIT_HEIGHT : 0);
+    refCircuitHeight(config.heatpump);
 
   // Top row: the heat pump, its tank close enough for the pipes' badges.
   const hpX = G.pad;
@@ -5449,7 +5585,7 @@ function buildNarrowScene(card, config) {
 
   const consumers = [];
   if (config.dhw) consumers.push({ kind: "dhw", cfg: config.dhw, h: dhwHeight });
-  for (const circuit of config.circuits) consumers.push({ kind: "circuit", cfg: circuit, h: circuitHeight });
+  for (const circuit of config.circuits) consumers.push({ kind: "circuit", cfg: circuit, h: circuitHeight(circuit) });
 
   // The status strip wraps inside the consumers' width - the rails run down
   // the right of it - and the column makes room for every row it needs.
@@ -5735,14 +5871,13 @@ function buildScene(card) {
   // The same height in every layout: a dense one keeps its narrower width,
   // but a pump never sits on the values. A hot-water circulation pump takes
   // a row of its own below the tank (#49).
-  const circuitHeight = 134;
   const dhwHeight = config.dhw && config.dhw.circulation ? 162 : 118;
   const showSources = Boolean(config.pv || config.solar);
   const hpHeight =
     G.hp.h +
     (config.heatpump.aux_heat || config.heatpump.aux_heat_power ? 42 : 0) +
     Math.max(0, heatPumpReadoutCount(config.heatpump) - 3) * 38 +
-    (refCircuitShown(config.heatpump) ? REF_CIRCUIT_HEIGHT : 0);
+    refCircuitHeight(config.heatpump);
   const wsHeight = config.wood_stove ? G.ws.h : 0;
   const leftHeight = config.wood_stove ? hpHeight + G.gapY + wsHeight : hpHeight;
 
@@ -5764,7 +5899,7 @@ function buildScene(card) {
   const consumers = [];
   if (config.dhw) consumers.push({ kind: "dhw", cfg: config.dhw, h: dhwHeight });
   for (const circuit of config.circuits) {
-    consumers.push({ kind: "circuit", cfg: circuit, h: circuitHeight });
+    consumers.push({ kind: "circuit", cfg: circuit, h: circuitHeight(circuit) });
   }
 
   const rightH = consumers.length
@@ -6508,6 +6643,11 @@ ha-card.hpfc-has-title { padding-top: 4px; }
 .hpfc-chip-active text { fill: var(--success-color, #43a047); }
 .hpfc-chevron { stroke: var(--hpfc-muted); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 .hpfc-affordance { stroke: var(--hpfc-muted); stroke-width: 1.2; stroke-dasharray: 2 2; opacity: 0.55; }
+
+/* room-vs-target deviation bar (#53) */
+.hpfc-target-track { fill: rgba(127, 127, 127, 0.16); }
+.hpfc-target-line { stroke: var(--hpfc-muted); stroke-width: 1.6; stroke-linecap: round; }
+.hpfc-target-fill { transition: y 0.5s ease, height 0.5s ease, opacity 0.5s ease; }
 /* The curve behind a readout: quiet enough to read the value on top of it. */
 .hpfc-spark { pointer-events: none; }
 .hpfc-spark-area { fill: var(--hpfc-muted); opacity: 0.16; }
@@ -7214,6 +7354,8 @@ const EDITOR_TEXTS = {
     ref_condenser_temp: "Refrigerant, condenser temperature",
     ref_liquid_temp: "Refrigerant, liquid line temperature",
     ref_suction_temp: "Refrigerant, suction gas temperature",
+    ref_condenser_pressure: "Refrigerant, condenser pressure",
+    ref_suction_pressure: "Refrigerant, suction pressure",
     ref_circuit: "Show the refrigerant circuit",
     fan: "Outdoor unit fan (off for brine or water)",
     defrost: "Defrosting (binary sensor)",
@@ -7263,6 +7405,7 @@ const EDITOR_TEXTS = {
     yield: "Yield",
     type: "Emitter type",
     humidity: "Humidity",
+    target_bar: "Deviation bar (room vs target)",
     yaml_only: "Configured in YAML",
     layouts: {
       compact: "Compact · tank · 1 circuit",
@@ -7331,6 +7474,8 @@ const EDITOR_TEXTS = {
     ref_condenser_temp: "Kältekreis, Verflüssigertemperatur",
     ref_liquid_temp: "Kältekreis, Flüssigkeitsleitung",
     ref_suction_temp: "Kältekreis, Sauggastemperatur",
+    ref_condenser_pressure: "Kältekreis, Verflüssigerdruck",
+    ref_suction_pressure: "Kältekreis, Saugdruck",
     ref_circuit: "Kältekreis anzeigen",
     fan: "Ventilator des Außengeräts (aus für Sole oder Wasser)",
     defrost: "Abtauen (Binärsensor)",
@@ -7380,6 +7525,7 @@ const EDITOR_TEXTS = {
     yield: "Ertrag",
     type: "Heizflächen-Typ",
     humidity: "Luftfeuchte",
+    target_bar: "Abweichungsbalken (Ist vs. Soll)",
     yaml_only: "In YAML konfiguriert",
     layouts: {
       compact: "Kompakt · Speicher · 1 Heizkreis",
@@ -7448,6 +7594,8 @@ const EDITOR_TEXTS = {
     ref_condenser_temp: "Frigorigène, température du condenseur",
     ref_liquid_temp: "Frigorigène, température de la ligne de liquide",
     ref_suction_temp: "Frigorigène, température du gaz aspiré",
+    ref_condenser_pressure: "Frigorigène, pression du condenseur",
+    ref_suction_pressure: "Frigorigène, pression d'aspiration",
     ref_circuit: "Afficher le circuit frigorifique",
     fan: "Ventilateur de l'unité extérieure (désactivé pour géo-eau)",
     defrost: "Dégivrage (capteur binaire)",
@@ -7497,6 +7645,7 @@ const EDITOR_TEXTS = {
     yield: "Production",
     type: "Type d'émetteur",
     humidity: "Humidité",
+    target_bar: "Barre d'écart (consigne vs. mesure)",
     yaml_only: "Configuré en YAML",
     layouts: {
       compact: "Compact · ballon · 1 circuit",
@@ -7565,6 +7714,8 @@ const EDITOR_TEXTS = {
     ref_condenser_temp: "Refrigerante, temperatura condensatore",
     ref_liquid_temp: "Refrigerante, temperatura linea liquido",
     ref_suction_temp: "Refrigerante, temperatura gas aspirato",
+    ref_condenser_pressure: "Refrigerante, pressione condensatore",
+    ref_suction_pressure: "Refrigerante, pressione aspirazione",
     ref_circuit: "Mostra il circuito frigorifero",
     fan: "Ventilatore unità esterna (off per sonde geotermiche)",
     defrost: "Sbrinamento (sensore binario)",
@@ -7614,6 +7765,7 @@ const EDITOR_TEXTS = {
     yield: "Rendimento",
     type: "Tipo di emettitore",
     humidity: "Umidità",
+    target_bar: "Barra scostamento (setpoint vs. misura)",
     yaml_only: "Configurato in YAML",
     layouts: {
       compact: "Compatto · puffer · 1 circuito",
@@ -7682,6 +7834,8 @@ const EDITOR_TEXTS = {
     ref_condenser_temp: "Koudemiddel, condensortemperatuur",
     ref_liquid_temp: "Koudemiddel, vloeistoflijntemperatuur",
     ref_suction_temp: "Koudemiddel, zuiggastemperatuur",
+    ref_condenser_pressure: "Koudemiddel, condensordruk",
+    ref_suction_pressure: "Koudemiddel, zuigdruk",
     ref_circuit: "Toon het koudemiddelcircuit",
     fan: "Ventilator van het buitenunit (uit bij bodem- of waterwarmte)",
     defrost: "Ontdooien (binaire sensor)",
@@ -7731,6 +7885,7 @@ const EDITOR_TEXTS = {
     yield: "Opbrengst",
     type: "Afgifetype",
     humidity: "Vochtigheid",
+    target_bar: "Afwijkingsbalk (ruimte vs. doel)",
     yaml_only: "In YAML ingesteld",
     layouts: {
       compact: "Compact · vat · 1 kring",
@@ -7799,6 +7954,8 @@ const EDITOR_TEXTS = {
     ref_condenser_temp: "Czynnik, temperatura skraplacza",
     ref_liquid_temp: "Czynnik, temperatura linii cieczy",
     ref_suction_temp: "Czynnik, temperatura gazu ssanego",
+    ref_condenser_pressure: "Czynnik, ciśnienie skraplania",
+    ref_suction_pressure: "Czynnik, ciśnienie ssania",
     ref_circuit: "Pokaż obieg czynnika",
     fan: "Wentylator jednostki zewnętrznej (wyłączony dla pomp glikol/woda)",
     defrost: "Odmrażanie (sensor binarny)",
@@ -7848,6 +8005,7 @@ const EDITOR_TEXTS = {
     yield: "Uzysk",
     type: "Typ grzejnika",
     humidity: "Wilgotność",
+    target_bar: "Pasek odchylenia (pomiar vs. zadana)",
     yaml_only: "Skonfigurowane w YAML",
     layouts: {
       compact: "Kompaktowo · zasobnik · 1 obieg",
@@ -7923,6 +8081,7 @@ const EDITOR_SECTIONS = {
     "bottom",
     "target_temp",
     "mode",
+    "status",
     "boost",
     "pump",
     "circulation",
@@ -8162,6 +8321,7 @@ class HeatpumpFlowCardEditor extends HTMLElement {
             type: "grid",
             schema: EDITOR_CIRCUIT_FIELDS.map((field) => ({ name: field, selector: { entity: {} } })),
           },
+          { name: "target_bar", selector: { boolean: {} } },
         ],
       });
     }

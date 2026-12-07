@@ -38,6 +38,14 @@ heatpump:
   smart_grid: sensor.idm_heatpump_smart_grid_status
   cycles_today: sensor.idm_heatpump_analysis_heat_pump_cycles_today
   defrosts_today: sensor.idm_heatpump_analysis_defrost_starts_today
+  # The refrigerant circuit: four temperatures on the loop, plus the high-side
+  # and low-side pressures at the condenser and the evaporator.
+  ref_discharge_temp: sensor.idm_heatpump_ref_discharge_temp
+  ref_condenser_temp: sensor.idm_heatpump_ref_condenser_temp
+  ref_liquid_temp: sensor.idm_heatpump_ref_liquid_temp
+  ref_suction_temp: sensor.idm_heatpump_ref_suction_temp
+  ref_condenser_pressure: sensor.idm_heatpump_ref_condenser_pressure
+  ref_suction_pressure: sensor.idm_heatpump_ref_suction_pressure
 
 buffer:
   name: Buffer tank
@@ -58,6 +66,9 @@ dhw:
   name: Hot water
   entity: water_heater.idm_heatpump
   mode: water_heater.idm_heatpump
+  # The iPump has no dedicated DHW switch: its active mode reads "hotwater"
+  # while the tank loads, so `status` turns that value into the loading state.
+  status: sensor.idm_heatpump_active_mode
   temp: sensor.idm_heatpump_dhw_temp_top
   # The iDM hot-water tank reports top and bottom separately: naming them
   # widens the tank and fills it with a gradient between the two layers.

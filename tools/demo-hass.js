@@ -136,6 +136,37 @@ for (const [entity, state] of Object.entries({
     attributes: { unit_of_measurement: "°C", device_class: "temperature" },
   };
 }
+// The refrigerant loop's pressures: high side at the condenser, low side at
+// the evaporator (#52).
+for (const [entity, state] of Object.entries({
+  "sensor.hp_ref_condenser_pressure": "18.4",
+  "sensor.hp_ref_suction_pressure": "4.1",
+})) {
+  window.demoStates[entity] = {
+    entity_id: entity,
+    state,
+    attributes: { unit_of_measurement: "bar", device_class: "pressure" },
+  };
+}
+// The iPump's only notion of what it is doing: an active-mode sensor whose
+// value reads "hotwater" while it loads the tank (#51).
+window.demoStates["sensor.hp_active_mode"] = {
+  entity_id: "sensor.hp_active_mode",
+  state: "hotwater",
+  attributes: { friendly_name: "Active mode" },
+};
+// Room setpoints for the room-vs-target deviation bar (#53): one clearly below
+// its reading, one clearly above, so the bar fills both ways in the demo.
+for (const [entity, state] of Object.entries({
+  "number.room_setpoint": "20.0",
+  "number.radiator_setpoint": "24.0",
+})) {
+  window.demoStates[entity] = {
+    entity_id: entity,
+    state,
+    attributes: { friendly_name: "Room setpoint", unit_of_measurement: "°C", min: 10, max: 30, step: 0.5 },
+  };
+}
 // A wood stove: a second, hand-fed heat source feeding the buffer alongside
 // the heat pump.
 window.demoStates["binary_sensor.wood_stove"] = {

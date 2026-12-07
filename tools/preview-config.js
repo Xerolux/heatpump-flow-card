@@ -78,6 +78,8 @@ window.previewConfigs = {
       ref_condenser_temp: "sensor.hp_ref_condenser_temperature",
       ref_liquid_temp: "sensor.hp_ref_liquid_line_temperature",
       ref_suction_temp: "sensor.hp_ref_suction_gas_temperature",
+      ref_condenser_pressure: "sensor.hp_ref_condenser_pressure",
+      ref_suction_pressure: "sensor.hp_ref_suction_pressure",
     },
     buffer: {
       ...buffer,
@@ -96,6 +98,7 @@ window.previewConfigs = {
       pump: "binary_sensor.dhw_pump",
       circulation: "binary_sensor.dhw_circulation_pump",
       flow_rate: "sensor.dhw_flow_rate",
+      status: "sensor.hp_active_mode",
       boost: "button.dhw_boost",
     },
     circuits: [radiators, underfloor],
@@ -428,4 +431,34 @@ window.previewConfigs.intermediate = {
   },
   buffer,
   circuits: [radiators, underfloor],
+};
+
+// The room-vs-target deviation bar (#53): one circuit below its target, one
+// above, so the bar fills blue and red in the same card.
+window.previewConfigs.deviation = {
+  type: "custom:heatpump-flow-card",
+  layout: "dual",
+  title: "Room vs target",
+  heatpump,
+  buffer,
+  circuits: [
+    {
+      name: "Underfloor heating",
+      type: "underfloor",
+      flow_temp: "sensor.circuit_b_flow",
+      pump: "binary_sensor.circuit_b_pump",
+      room_temp: "sensor.bathroom_temperature",
+      target_temp: "number.room_setpoint",
+      target_bar: true,
+    },
+    {
+      name: "Radiators",
+      type: "radiator",
+      flow_temp: "sensor.circuit_a_flow",
+      pump: "binary_sensor.circuit_a_pump",
+      room_temp: "sensor.living_room_temperature",
+      target_temp: "number.radiator_setpoint",
+      target_bar: { range: 3 },
+    },
+  ],
 };
