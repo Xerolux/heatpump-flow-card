@@ -5051,3 +5051,137 @@ test("editor preserves circuits: false and top-level flags on round-trip", async
   assert.equal(out.roundTripped.dim_inactive, false);
   assert.equal(out.roundTripped.electrics, false);
 });
+
+test("DHW circulation pump stays paused while hot water loads if its sensor is off (#57)", async () => {
+  const res = await page.evaluate(() => {
+    const card = document.createElement("heatpump-flow-card");
+    card.setConfig({
+      type: "custom:heatpump-flow-card",
+      layout: "dual",
+      heatpump: { status: "sensor.hp_status" },
+      dhw: {
+        temp: "sensor.dhw_temp",
+        target: "sensor.dhw_target",
+        circulation: "binary_sensor.dhw_circ",
+      },
+    });
+    document.body.appendChild(card);
+    const hass = window.makeHass("en");
+    hass.states["sensor.hp_status"] = { state: "Hot water", attributes: {} };
+    hass.states["sensor.dhw_temp"] = { state: "42", attributes: { unit_of_measurement: "°C" } };
+    hass.states["sensor.dhw_target"] = { state: "50", attributes: { unit_of_measurement: "°C" } };
+    hass.states["binary_sensor.dhw_circ"] = { state: "off", attributes: {} };
+    card.hass = hass;
+    const dhw = card.shadowRoot.querySelector(".hpfc-dhw");
+    const pump = dhw.querySelector(".hpfc-pump");
+    const spin = pump.querySelector(".hpfc-spin");
+    const offState = {
+      dhwRunning: dhw.classList.contains("hpfc-running"),
+      pumpRunning: pump.classList.contains("hpfc-running"),
+      playState: getComputedStyle(spin).animationPlayState,
+    };
+
+    const hassOn = window.makeHass("en");
+    hassOn.states["sensor.hp_status"] = { state: "Hot water", attributes: {} };
+    hassOn.states["sensor.dhw_temp"] = { state: "42", attributes: { unit_of_measurement: "°C" } };
+    hassOn.states["sensor.dhw_target"] = { state: "50", attributes: { unit_of_measurement: "°C" } };
+    hassOn.states["binary_sensor.dhw_circ"] = { state: "on", attributes: {} };
+    card.hass = hassOn;
+    const onState = {
+      pumpRunning: pump.classList.contains("hpfc-running"),
+      playState: getComputedStyle(spin).animationPlayState,
+    };
+    card.remove();
+    return { offState, onState };
+  });
+  assert.equal(res.offState.dhwRunning, true);
+  assert.equal(res.offState.pumpRunning, false);
+  assert.equal(res.offState.playState, "paused");
+  assert.equal(res.onState.pumpRunning, true);
+  assert.equal(res.onState.playState, "running");
+});
+
+test("heat circuit target bar compares flow_temp vs target_temp when no room_temp is set (#56)", async () => {
+  const res = await page.evaluate(() => {
+    const card = document.createElement("heatpump-flow-card");
+    card.setConfig({
+      type: "custom:heatpump-flow-card",
+      layout: "single",
+      heatpump: { power: "sensor.hp_power" },
+      circuits: [
+        {
+          type: "underfloor",
+          flow_temp: "sensor.ufh_flow",
+          target_temp: "sensor.ufh_target",
+          target_bar: true,
+        },
+        {
+          type: "radiator",
+          flow_temp: "sensor.rad_flow",
+          room_temp: "sensor.rad_room",
+          target_temp: "sensor.rad_target",
+          target_bar: { source: "flow", range: 4 },
+        },
+      ],
+    });
+    document.body.appendChild(card);
+    const hass = window.makeHass("en");
+    hass.states["sensor.ufh_flow"] = { state: "31", attributes: { unit_of_measurement: "°C" } };
+    hass.states["sensor.ufh_target"] = { state: "30", attributes: { unit_of_measurement: "°C" } };
+    hass.states["sensor.rad_flow"] = { state: "38", attributes: { unit_of_measurement: "°C" } };
+    hass.states["sensor.rad_room"] = { state: "21", attributes: { unit_of_measurement: "°C" } };
+    hass.states["sensor.rad_target"] = { state: "40", attributes: { unit_of_measurement: "°C" } };
+    card.hass = hass;
+    const bars = Array.from(card.shadowRoot.querySelectorAll(".hpfc-target-bar"));
+    const info = bars.map((g) => {
+      const fill = g.querySelector(".hpfc-target-fill");
+      return {
+        unset: g.classList.contains("hpfc-unset"),
+        height: Number(fill.getAttribute("height")),
+        color: fill.style.fill,
+      };
+    });
+    card.remove();
+    return info;
+  });
+  assert.equal(res.length, 2);
+  assert.equal(res[0].unset, false);
+  assert.ok(res[0].height > 0);
+  assert.equal(res[0].color, "rgb(239, 68, 68)");
+  assert.equal(res[1].unset, false);
+  assert.ok(res[1].height > 0);
+  assert.equal(res[1].color, "rgb(59, 130, 246)");
+});
+
+test("heat pump shows fan_speed readout and editor preserves it (#54)", async () => {
+  const res = await page.evaluate(() => {
+    const card = document.createElement("heatpump-flow-card");
+    card.setConfig({
+      type: "custom:heatpump-flow-card",
+      layout: "single",
+      heatpump: {
+        power: "sensor.hp_power",
+        fan_speed: "sensor.hp_fan_speed",
+      },
+    });
+    document.body.appendChild(card);
+    const hass = window.makeHass("de");
+    hass.states["sensor.hp_fan_speed"] = { state: "650", attributes: { unit_of_measurement: "rpm" } };
+    card.hass = hass;
+    const text = card.shadowRoot.querySelector(".hpfc-heatpump").textContent;
+    card.remove();
+
+    const editor = document.createElement("heatpump-flow-card-editor");
+    const original = {
+      type: "custom:heatpump-flow-card",
+      layout: "single",
+      heatpump: { fan_speed: "sensor.hp_fan_speed" },
+    };
+    editor.setConfig(original);
+    const roundTripped = editor._toConfig(editor._toData(original));
+    return { text, fanSpeed: roundTripped.heatpump.fan_speed };
+  });
+  assert.match(res.text, /Ventilator/);
+  assert.match(res.text, /650/);
+  assert.equal(res.fanSpeed, "sensor.hp_fan_speed");
+});

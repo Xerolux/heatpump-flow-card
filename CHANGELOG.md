@@ -21,6 +21,23 @@ changes shipped with the next tagged release.
 
 ## [Unreleased]
 
+## [1.21.0] - 2026-12-15
+
+Fan speed readout for the heat pump, flow-based deviation bars on heating circuits, and an independent hot-water circulation pump.
+
+### ⚠️ Upgrade notes
+
+- **No configuration changes.** Every existing option works as before, and rolling back to 1.20.1 keeps every configuration working.
+
+### ✨ New
+
+- **Fan speed readout (#54).** `heatpump.fan_speed` displays the outdoor fan speed in the heat pump panel and the visual editor.
+- **Target bar on heating circuits (#56).** `target_bar` now compares `flow_temp` against `target_temp` when `room_temp` is absent, or with `source: flow`.
+
+### 🐛 Bugfixes
+
+- **Hot-water circulation pump (#57).** The circulation pump stays paused while hot water loads whenever its own sensor is off.
+
 ## [1.20.1] - 2026-12-15
 
 Stability, security and performance fixes across the card and its visual editor.

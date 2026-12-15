@@ -10,7 +10,7 @@
 (() => {
 "use strict";
 
-const CARD_VERSION = "1.20.1";
+const CARD_VERSION = "1.21.0";
 
 console.info(
   `%c HEATPUMP-FLOW-CARD %c v${CARD_VERSION} `,
@@ -1827,6 +1827,7 @@ const TEXTS = {
     power: "Power",
     intermediate: "Intermediate circuit",
     compressor: "Compressor",
+    fan_speed: "Fan",
     devices: "Devices",
     hub_note: "Estimated distribution from power readings",
     cop: "COP",
@@ -1907,6 +1908,7 @@ const TEXTS = {
     power: "Leistung",
     intermediate: "Zwischenkreis",
     compressor: "Kompressor",
+    fan_speed: "Ventilator",
     devices: "Verbraucher",
     hub_note: "Geschätzte Verteilung aus den Leistungsmesswerten",
     cop: "COP",
@@ -1987,6 +1989,7 @@ const TEXTS = {
     power: "Puissance",
     intermediate: "Circuit intermédiaire",
     compressor: "Compresseur",
+    fan_speed: "Ventilateur",
     devices: "Appareils",
     hub_note: "Répartition estimée d'après les mesures de puissance",
     cop: "COP",
@@ -2066,6 +2069,7 @@ const TEXTS = {
     power: "Potenza",
     intermediate: "Circuito intermedio",
     compressor: "Compressore",
+    fan_speed: "Ventola",
     devices: "Dispositivi",
     hub_note: "Distribuzione stimata dalle letture di potenza",
     cop: "COP",
@@ -2145,6 +2149,7 @@ const TEXTS = {
     power: "Vermogen",
     intermediate: "Tussencircuit",
     compressor: "Compressor",
+    fan_speed: "Ventilator",
     devices: "Apparaten",
     hub_note: "Geschatte verdeling op basis van vermogensmetingen",
     cop: "COP",
@@ -2224,6 +2229,7 @@ const TEXTS = {
     power: "Moc",
     intermediate: "Obieg pośredni",
     compressor: "Sprężarka",
+    fan_speed: "Wentylator",
     devices: "Urządzenia",
     hub_note: "Szacunkowy podział na podstawie odczytów mocy",
     cop: "COP",
@@ -3133,7 +3139,7 @@ function compressorRunning(hass, cfg) {
 
 /** How many readouts stand beside the heat pump's unit; the panel grows 38 px per row past the third. */
 function heatPumpReadoutCount(cfg) {
-  return [cfg.power, cfg.thermal_power, cfg.cop, cfg.eer, cfg.outside_temp, cfg.compressor].filter(Boolean).length;
+  return [cfg.power, cfg.thermal_power, cfg.cop, cfg.eer, cfg.outside_temp, cfg.compressor, cfg.fan_speed].filter(Boolean).length;
 }
 
 function drawHeatPump(scene, box, cfg) {
@@ -3244,6 +3250,7 @@ function drawHeatPump(scene, box, cfg) {
     cfg.eer ? { label: texts.eer, field: cfg.eer, compute: eerCompute } : null,
     cfg.outside_temp ? { label: texts.outside, field: cfg.outside_temp, colorize: true } : null,
     cfg.compressor ? { label: cfg.compressor.name || texts.compressor, field: cfg.compressor } : null,
+    cfg.fan_speed ? { label: cfg.fan_speed.name || texts.fan_speed, field: cfg.fan_speed } : null,
   ].filter(Boolean);
   const startY = box.y + 52;
   const sparkWidth = box.w - 122;
@@ -4758,9 +4765,17 @@ function circuitCooling(scene, cfg, running) {
   };
 }
 
-/** Whether a circuit draws the room-vs-target deviation bar (#53). */
+/** Which temperature field the deviation bar compares against target_temp (#53, #56). */
+function targetBarCurrentField(cfg) {
+  if (cfg.target_bar && typeof cfg.target_bar === "object" && cfg.target_bar.source === "flow") {
+    return cfg.flow_temp || null;
+  }
+  return cfg.room_temp || cfg.flow_temp || null;
+}
+
+/** Whether a circuit draws the actual-vs-target deviation bar (#53, #56). */
 function targetBarShown(cfg) {
-  return Boolean(cfg.target_bar) && Boolean(cfg.room_temp) && Boolean(cfg.target_temp);
+  return Boolean(cfg.target_bar) && Boolean(targetBarCurrentField(cfg)) && Boolean(cfg.target_temp);
 }
 
 /** The ±range the deviation bar spans, configurable, default 2 °C. */
@@ -4797,9 +4812,10 @@ function drawTargetBar(scene, group, box, cfg) {
   const bar = svgEl("rect", { x: cx - 3, y: mid, width: 6, height: 0, rx: 3, class: "hpfc-target-fill" });
   gauge.appendChild(bar);
 
+  const currentField = targetBarCurrentField(cfg);
   scene.add(() => {
     const hass = scene.hass();
-    const current = numberValue(hass, cfg.room_temp);
+    const current = numberValue(hass, currentField);
     const target = numberValue(hass, cfg.target_temp);
     const unset = current === null || target === null;
     gauge.classList.toggle("hpfc-unset", unset);
@@ -5189,6 +5205,7 @@ const SECTION_FIELDS = {
     "intermediate_flow_temp",
     "intermediate_return_temp",
     "compressor",
+    "fan_speed",
     "mode",
     "status",
     "state_entity",
@@ -6968,6 +6985,8 @@ svg.hpfc-passive .hpfc-circuit.hpfc-cooling .hpfc-wave { animation-duration: 5.6
 /* pump & valve ---------------------------------------------------------- */
 .hpfc-pump-body { fill: var(--hpfc-surface); stroke: var(--hpfc-stroke); stroke-width: 1.5; transition: stroke 0.5s ease; }
 .hpfc-vane { fill: var(--hpfc-muted); transition: fill 0.5s ease; }
+.hpfc-pump .hpfc-spin { animation-play-state: paused; }
+.hpfc-pump.hpfc-running .hpfc-spin { animation-play-state: running; }
 .hpfc-pump.hpfc-running .hpfc-vane { fill: var(--info-color, #39b0e5); }
 .hpfc-pump.hpfc-running .hpfc-pump-body { stroke: var(--info-color, #39b0e5); }
 .hpfc-valve-body { fill: var(--hpfc-muted); transition: fill 0.5s ease; }
@@ -7559,6 +7578,7 @@ const EDITOR_TEXTS = {
     intermediate_return_temp: "Intermediate circuit, return temperature",
     outside_temp: "Outside temperature",
     compressor: "Compressor load",
+    fan_speed: "Fan speed",
     thermal_power: "Thermal power (or { calculate: true, power: …, cop: … })",
     alarm: "Fault (binary sensor)",
     message: "Fault message (text sensor)",
@@ -7683,6 +7703,7 @@ const EDITOR_TEXTS = {
     intermediate_return_temp: "Zwischenkreis, Rücklauftemperatur",
     outside_temp: "Außentemperatur",
     compressor: "Verdichterlast",
+    fan_speed: "Ventilatordrehzahl",
     thermal_power: "Thermische Leistung (oder { calculate: true, power: …, cop: … })",
     alarm: "Störung (Binary Sensor)",
     message: "Störungstext (Text-Sensor)",
@@ -7807,6 +7828,7 @@ const EDITOR_TEXTS = {
     intermediate_return_temp: "Circuit intermédiaire, température de retour",
     outside_temp: "Température extérieure",
     compressor: "Charge du compresseur",
+    fan_speed: "Vitesse du ventilateur",
     thermal_power: "Puissance thermique (ou { calculate: true, power: …, cop: … })",
     alarm: "Défaut (capteur binaire)",
     message: "Message de défaut (capteur texte)",
@@ -7931,6 +7953,7 @@ const EDITOR_TEXTS = {
     intermediate_return_temp: "Circuito intermedio, temperatura di ritorno",
     outside_temp: "Temperatura esterna",
     compressor: "Carico del compressore",
+    fan_speed: "Velocità ventola",
     thermal_power: "Potenza termica (oppure { calculate: true, power: …, cop: … })",
     alarm: "Guasto (sensore binario)",
     message: "Messaggio di guasto (sensore testo)",
@@ -8055,6 +8078,7 @@ const EDITOR_TEXTS = {
     intermediate_return_temp: "Tussencircuit, retourtemperatuur",
     outside_temp: "Buitentemperatuur",
     compressor: "Compressorbelasting",
+    fan_speed: "Ventilatorsnelheid",
     thermal_power: "Warmtevermogen (of { calculate: true, power: …, cop: … })",
     alarm: "Storing (binaire sensor)",
     message: "Storingsmelding (tekstsensor)",
@@ -8179,6 +8203,7 @@ const EDITOR_TEXTS = {
     intermediate_return_temp: "Obieg pośredni, temperatura powrotu",
     outside_temp: "Temperatura zewnętrzna",
     compressor: "Obciążenie sprężarki",
+    fan_speed: "Prędkość wentylatora",
     thermal_power: "Moc cieplna (lub { calculate: true, power: …, cop: … })",
     alarm: "Awaria (sensor binarny)",
     message: "Komunikat awarii (sensor tekstowy)",
@@ -8259,6 +8284,7 @@ const EDITOR_SECTIONS = {
     "intermediate_return_temp",
     "outside_temp",
     "compressor",
+    "fan_speed",
     "aux_heat",
     "aux_heat_power",
     "defrost",
