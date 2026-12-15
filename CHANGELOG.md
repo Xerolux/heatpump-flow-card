@@ -21,6 +21,22 @@ changes shipped with the next tagged release.
 
 ## [Unreleased]
 
+## [1.20.1] - 2026-12-15
+
+Stability, security and performance fixes across the card and its visual editor.
+
+### ⚠️ Upgrade notes
+
+- **No configuration changes.** Every option works as before, and rolling back to 1.20.0 keeps every configuration working.
+
+### 🐛 Fixed
+
+- **Safe external URL actions.** `url` tap actions now block unsafe schemes like `javascript:` and open new tabs with `noopener,noreferrer`.
+- **Cleaner control and frame teardown.** Re-rendering or disconnecting the card now closes open control popovers and cancels pending animation frames.
+- **Safer state and attribute handling.** Missing `hass.states` objects and non-numeric stepper attributes no longer throw or send `NaN` service calls.
+- **Editor round-trip fidelity.** Top-level `dim_inactive: false` and `electrics: false` flags survive visual editor round-trips.
+- **Faster text fitting.** `shrinkToFit` now uses binary search instead of shrinking one character at a time.
+
 ## [1.20.0] - 2026-12-07
 
 The refrigerant circuit learns what no sensor measures: the condensing and the
