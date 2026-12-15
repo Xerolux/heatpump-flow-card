@@ -29,7 +29,7 @@ Stability, security and performance fixes across the card and its visual editor.
 
 - **No configuration changes.** Every option works as before, and rolling back to 1.20.0 keeps every configuration working.
 
-### 🐛 Fixed
+### 🐛 Bugfixes
 
 - **Safe external URL actions.** `url` tap actions now block unsafe schemes like `javascript:` and open new tabs with `noopener,noreferrer`.
 - **Cleaner control and frame teardown.** Re-rendering or disconnecting the card now closes open control popovers and cancels pending animation frames.
