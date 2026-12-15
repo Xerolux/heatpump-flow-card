@@ -4951,3 +4951,103 @@ test("the editor offers the computed refrigerant temperatures and keeps their ro
   assert.equal(result.roundTrip.heatpump.ref_evaporation_temp, "sensor.hp_ref_evaporation_temperature");
   assert.match(result.label, /computed/);
 });
+
+test("repeated hass updates with electrics do not leak scene updaters", async () => {
+  const counts = await page.evaluate(() => {
+    const card = document.createElement("heatpump-flow-card");
+    card.setConfig({
+      type: "custom:heatpump-flow-card",
+      layout: "pv-single",
+      heatpump: { power: "sensor.hp_power" },
+      pv: {
+        power: "sensor.pv_power",
+        battery: "sensor.battery_soc",
+        battery_power: "sensor.battery_power",
+        grid_power: "sensor.grid_power",
+      },
+    });
+    document.body.appendChild(card);
+    const hass = window.makeHass("en");
+    card.hass = hass;
+    const initial = card._scene.updaters.length;
+    for (let i = 0; i < 10; i++) {
+      card.hass = { ...hass };
+    }
+    const after = card._scene.updaters.length;
+    card.remove();
+    return { initial, after };
+  });
+  assert.equal(counts.after, counts.initial);
+});
+
+test("url tap action blocks javascript URLs and uses noopener for external links", async () => {
+  const calls = await page.evaluate(() => {
+    const opened = [];
+    const origOpen = window.open;
+    window.open = (...args) => {
+      opened.push(args);
+      return null;
+    };
+    try {
+      const card = document.createElement("heatpump-flow-card");
+      card.setConfig({
+        type: "custom:heatpump-flow-card",
+        layout: "single",
+        heatpump: {
+          tap_action: { action: "url", url_path: "javascript:alert(1)" },
+        },
+        buffer: {
+          tap_action: { action: "url", url_path: "https://example.com" },
+        },
+      });
+      document.body.appendChild(card);
+      card.hass = window.makeHass("en");
+      card.shadowRoot.querySelector(".hpfc-heatpump").dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      card.shadowRoot.querySelector(".hpfc-tank").dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      card.remove();
+      return opened;
+    } finally {
+      window.open = origOpen;
+    }
+  });
+  assert.equal(calls.length, 1);
+  assert.deepEqual(calls[0], ["https://example.com", "_blank", "noopener,noreferrer"]);
+});
+
+test("card handles missing hass.states without throwing", async () => {
+  const ok = await page.evaluate(() => {
+    const card = document.createElement("heatpump-flow-card");
+    card.setConfig({
+      type: "custom:heatpump-flow-card",
+      layout: "single",
+      heatpump: { power: "sensor.hp_power" },
+    });
+    document.body.appendChild(card);
+    card.hass = { locale: { language: "en" } };
+    const hasSvg = Boolean(card.shadowRoot.querySelector("svg.hpfc-svg"));
+    card.remove();
+    return hasSvg;
+  });
+  assert.equal(ok, true);
+});
+
+test("editor preserves circuits: false and top-level flags on round-trip", async () => {
+  const out = await page.evaluate(() => {
+    const editor = document.createElement("heatpump-flow-card-editor");
+    const original = {
+      type: "custom:heatpump-flow-card",
+      layout: "dual",
+      dim_inactive: false,
+      electrics: false,
+      circuits: false,
+    };
+    editor.setConfig(original);
+    const data = editor._toData(original);
+    const roundTripped = editor._toConfig(data);
+    return { count: data.circuit_count, roundTripped };
+  });
+  assert.equal(out.count, 0);
+  assert.equal(out.roundTripped.circuits, false);
+  assert.equal(out.roundTripped.dim_inactive, false);
+  assert.equal(out.roundTripped.electrics, false);
+});

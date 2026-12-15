@@ -50,6 +50,25 @@ const SVG_NS = "http://www.w3.org/2000/svg";
 
 const clamp = (value, lo, hi) => Math.min(hi, Math.max(lo, value));
 
+function finiteNumber(value, fallback) {
+  if (value === undefined || value === null || value === "") return fallback;
+  const num = Number(value);
+  return Number.isFinite(num) ? num : fallback;
+}
+
+function isSafeUrl(url) {
+  if (typeof url !== "string") return false;
+  const trimmed = url.trim();
+  if (!trimmed) return false;
+  if (trimmed.startsWith("/") && !trimmed.startsWith("//")) return true;
+  try {
+    const parsed = new URL(trimmed, window.location.href);
+    return parsed.protocol === "http:" || parsed.protocol === "https:" || parsed.protocol === "mailto:";
+  } catch (err) {
+    return false;
+  }
+}
+
 const TOGGLE_DOMAINS = new Set([
   "switch",
   "light",
@@ -106,7 +125,7 @@ function asField(value) {
   }
   if (typeof value === "object") {
     if (Array.isArray(value.entities)) {
-      const entities = value.entities.filter((entry) => typeof entry === "string");
+      const entities = value.entities.filter((entry) => typeof entry === "string" && entry.includes("."));
       if (!entities.length) return null;
       return { ...value, entity: value.entity || entities[0], entities };
     }
@@ -152,7 +171,7 @@ function combineValues(values, mode) {
 }
 
 function stateOf(hass, field) {
-  if (!hass || !field) return undefined;
+  if (!hass || !hass.states || !field) return undefined;
   const entities = fieldEntities(field);
   if (!entities.length) return undefined;
   for (const entity of entities) {
@@ -731,7 +750,7 @@ function displayValue(hass, field, fallback) {
     return formatNumber(hass, total, field) + suffix(unitOf(hass, field));
   }
 
-  const st = hass.states[field.entity];
+  const st = hass.states ? hass.states[field.entity] : undefined;
   if (isMissing(st)) return dash;
 
   if (field.attribute) {
@@ -1086,13 +1105,15 @@ function controlModel(hass, entityId) {
     (hass.config && hass.config.unit_system && hass.config.unit_system.temperature) || "°C";
 
   if (domain === "number" || domain === "input_number") {
-    const value = Number(st.state);
+    const min = finiteNumber(attrs.min, -50);
+    const max = finiteNumber(attrs.max, 100);
+    const step = finiteNumber(attrs.step, 1);
     model.kind = "stepper";
     model.stepper = {
-      value: Number.isFinite(value) ? value : 0,
-      min: attrs.min !== undefined ? Number(attrs.min) : -50,
-      max: attrs.max !== undefined ? Number(attrs.max) : 100,
-      step: attrs.step !== undefined ? Number(attrs.step) : 1,
+      value: finiteNumber(st.state, clamp(0, min, max)),
+      min,
+      max,
+      step: step > 0 ? step : 1,
       unit: attrs.unit_of_measurement || "",
       service: [domain, "set_value"],
       field: "value",
@@ -1115,12 +1136,14 @@ function controlModel(hass, entityId) {
     }));
     model.optionService = ["climate", "set_hvac_mode"];
     model.optionField = "hvac_mode";
-    if (attrs.temperature !== undefined && attrs.temperature !== null) {
+    const temp = finiteNumber(attrs.temperature, null);
+    if (temp !== null) {
+      const step = finiteNumber(attrs.target_temp_step, 0.5);
       model.stepper = {
-        value: Number(attrs.temperature),
-        min: attrs.min_temp !== undefined ? Number(attrs.min_temp) : 5,
-        max: attrs.max_temp !== undefined ? Number(attrs.max_temp) : 35,
-        step: attrs.target_temp_step !== undefined ? Number(attrs.target_temp_step) : 0.5,
+        value: temp,
+        min: finiteNumber(attrs.min_temp, 5),
+        max: finiteNumber(attrs.max_temp, 35),
+        step: step > 0 ? step : 0.5,
         unit: temperatureUnit,
         service: ["climate", "set_temperature"],
         field: "temperature",
@@ -1135,11 +1158,12 @@ function controlModel(hass, entityId) {
     }));
     model.optionService = ["water_heater", "set_operation_mode"];
     model.optionField = "operation_mode";
-    if (attrs.temperature !== undefined && attrs.temperature !== null) {
+    const temp = finiteNumber(attrs.temperature, null);
+    if (temp !== null) {
       model.stepper = {
-        value: Number(attrs.temperature),
-        min: attrs.min_temp !== undefined ? Number(attrs.min_temp) : 30,
-        max: attrs.max_temp !== undefined ? Number(attrs.max_temp) : 80,
+        value: temp,
+        min: finiteNumber(attrs.min_temp, 30),
+        max: finiteNumber(attrs.max_temp, 80),
         step: 0.5,
         unit: temperatureUnit,
         service: ["water_heater", "set_temperature"],
@@ -1182,12 +1206,15 @@ function applyOption(hass, model, option) {
 
 function applyStep(hass, model, direction) {
   const stepper = model && model.stepper;
-  if (!stepper) return null;
+  if (!hass || !stepper) return null;
   const step = Number.isFinite(stepper.step) && stepper.step > 0 ? stepper.step : 1;
+  const min = Number.isFinite(stepper.min) ? stepper.min : -Infinity;
+  const max = Number.isFinite(stepper.max) ? stepper.max : Infinity;
   const base = Number.isFinite(stepper.min) ? stepper.min : 0;
-  const raw = stepper.value + direction * step;
+  const current = Number.isFinite(stepper.value) ? stepper.value : base;
+  const raw = current + direction * step;
   const snapped = base + Math.round((raw - base) / step) * step;
-  const value = Number(clamp(snapped, stepper.min, stepper.max).toFixed(3));
+  const value = Number(clamp(snapped, min, max).toFixed(3));
   stepper.value = value;
   hass.callService(stepper.service[0], stepper.service[1], {
     entity_id: model.entityId,
@@ -1253,7 +1280,10 @@ function performAction(node, scene, actionConfig, entityId) {
       fireEvent(window, "location-changed", { replace: false });
       return;
     case "url":
-      if (config.url_path) window.open(config.url_path, config.new_tab === false ? "_self" : "_blank");
+      if (isSafeUrl(config.url_path)) {
+        const targetWin = config.new_tab === false ? "_self" : "_blank";
+        window.open(config.url_path, targetWin, targetWin === "_blank" ? "noopener,noreferrer" : undefined);
+      }
       return;
     case "call-service":
     case "perform-action": {
@@ -1293,11 +1323,13 @@ function attachAction(scene, node, options) {
   // ancestor that armed its hold timer for it would open its own more-info
   // dialog half a second after a tap on one of its values.
   const start = (event) => {
+    cancel();
     held = false;
     if (event && event.__hpfcClaimed) return;
     if (event) event.__hpfcClaimed = true;
     if (!hold) return;
     holdTimer = window.setTimeout(() => {
+      holdTimer = null;
       held = true;
       performAction(node, scene, hold, entityId);
     }, 500);
@@ -1310,11 +1342,11 @@ function attachAction(scene, node, options) {
   };
   const finish = (event) => {
     cancel();
+    event.stopPropagation();
     if (held) {
       held = false;
       return;
     }
-    event.stopPropagation();
     performAction(node, scene, tapAction, entityId);
   };
 
@@ -1397,11 +1429,20 @@ function shrinkToFit(node, text, maxWidth) {
   }
   fitted.set(node, { text, maxWidth });
   if (width <= maxWidth) return;
-  let content = text;
-  while (content.length > 1 && textWidth(node) > maxWidth) {
-    content = content.slice(0, -1);
-    node.textContent = `${content.trimEnd()}…`;
+  let lo = 1;
+  let hi = text.length - 1;
+  let best = 1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    node.textContent = `${text.slice(0, mid).trimEnd()}…`;
+    if (textWidth(node) <= maxWidth) {
+      best = mid;
+      lo = mid + 1;
+    } else {
+      hi = mid - 1;
+    }
   }
+  node.textContent = `${text.slice(0, best).trimEnd()}…`;
 }
 
 /*
@@ -1429,20 +1470,9 @@ function fitText(scene, node, text, maxWidth) {
   let done = false;
   scene.add(() => {
     if (done) return;
-    let width = 0;
-    try {
-      width = node.getComputedTextLength();
-    } catch (err) {
-      width = 0;
-    }
-    if (!width) return;
+    if (!textWidth(node)) return;
     done = true;
-    if (width <= maxWidth) return;
-    let content = text;
-    while (content.length > 1 && node.getComputedTextLength() > maxWidth) {
-      content = content.slice(0, -1);
-      node.textContent = `${content.trimEnd()}…`;
-    }
+    shrinkToFit(node, text, maxWidth);
   });
 }
 
@@ -1802,6 +1832,7 @@ const TEXTS = {
     cop: "COP",
     eer: "EER",
     outside: "Outside",
+    compressor: "Compressor",
     flow: "Flow",
     ret: "Return",
     flow_rate: "Flow rate",
@@ -1881,6 +1912,7 @@ const TEXTS = {
     cop: "COP",
     eer: "EER",
     outside: "Außen",
+    compressor: "Kompressor",
     flow: "Vorlauf",
     ret: "Rücklauf",
     flow_rate: "Durchfluss",
@@ -3130,7 +3162,7 @@ function drawHeatPump(scene, box, cfg) {
   // never turn.
   const unit = { x: box.x + 14, y: box.y + 52, w: 80, h: 80 };
   group.appendChild(
-    svgEl("rect", { ...{ x: unit.x, y: unit.y, width: unit.w, height: unit.h }, rx: 12, class: "hpfc-hp-body" })
+    svgEl("rect", { x: unit.x, y: unit.y, width: unit.w, height: unit.h, rx: 12, class: "hpfc-hp-body" })
   );
   for (let i = 0; i < 4; i++) {
     group.appendChild(
@@ -4820,8 +4852,9 @@ function drawCircuit(scene, box, cfg) {
     cfg.target_temp ? { label: texts.target, field: cfg.target_temp } : null,
     cfg.humidity ? { label: cfg.humidity.name || "rH", field: cfg.humidity } : null,
   ].filter(Boolean);
-  const columnWidth = (box.w - 28) / Math.max(columns.length, 1);
-  columns.slice(0, 4).forEach((column, index) => {
+  const visible = columns.slice(0, 4);
+  const columnWidth = (box.w - 28) / Math.max(visible.length, 1);
+  visible.forEach((column, index) => {
     drawReadout(scene, group, box.x + 14 + columnWidth * index, box.y + 46, column.label, column.field, {
       colorize: column.colorize,
       strong: index === 0,
@@ -5387,9 +5420,6 @@ function normalizeConfig(raw) {
     circuits: [],
   };
 
-  if (raw.heatpump && raw.heatpump.power_threshold !== undefined) {
-    config.heatpump.power_threshold = raw.heatpump.power_threshold;
-  }
   if (raw.heatpump && raw.heatpump.ref_circuit === false) {
     config.heatpump.ref_circuit = false;
   }
@@ -7055,14 +7085,16 @@ class HeatpumpFlowCard extends HTMLElement {
 
   _render() {
     this.closeZoom();
+    this.closeControl();
     if (this._observer) {
       this._observer.disconnect();
       this._observer = null;
     }
+    if (this._rafId && typeof window.cancelAnimationFrame === "function") {
+      window.cancelAnimationFrame(this._rafId);
+      this._rafId = null;
+    }
     const root = this.shadowRoot;
-    this._control = null;
-    this._popover = null;
-    this._backdrop = null;
     root.innerHTML = "";
     const style = document.createElement("style");
     style.textContent = CARD_STYLES;
@@ -7100,7 +7132,10 @@ class HeatpumpFlowCard extends HTMLElement {
     card.appendChild(this._stage);
     this._update();
     if (typeof window.requestAnimationFrame === "function") {
-      window.requestAnimationFrame(() => this._update());
+      this._rafId = window.requestAnimationFrame(() => {
+        this._rafId = null;
+        this._update();
+      });
     }
     this._watchVisibility();
   }
@@ -7161,7 +7196,7 @@ class HeatpumpFlowCard extends HTMLElement {
 
   _refreshControl() {
     if (!this._control) return;
-    const st = this._hass.states[this._control.entityId];
+    const st = this._hass && this._hass.states ? this._hass.states[this._control.entityId] : undefined;
     if (!st) {
       this.closeControl();
       return;
@@ -7178,7 +7213,11 @@ class HeatpumpFlowCard extends HTMLElement {
       this.closeControl();
       return;
     }
-    const st = hass.states[this._control.entityId];
+    const st = hass.states ? hass.states[this._control.entityId] : undefined;
+    if (!st) {
+      this.closeControl();
+      return;
+    }
     this._control.signature = `${st.state}|${st.attributes ? st.attributes.temperature : ""}`;
 
     if (!this._backdrop) {
@@ -7418,6 +7457,11 @@ class HeatpumpFlowCard extends HTMLElement {
   }
 
   disconnectedCallback() {
+    if (this._rafId && typeof window.cancelAnimationFrame === "function") {
+      window.cancelAnimationFrame(this._rafId);
+      this._rafId = null;
+    }
+    this.closeControl();
     this.closeZoom();
     if (this._observer) {
       this._observer.disconnect();
@@ -8594,12 +8638,14 @@ class HeatpumpFlowCardEditor extends HTMLElement {
     if (data.temperature_colors === false) config.temperature_colors = false;
     if (data.controls === false) config.controls = false;
     if (data.zoom === false) config.zoom = false;
+    if (this._config.dim_inactive === false) config.dim_inactive = false;
+    if (this._config.electrics === false) config.electrics = false;
     if (data.flow_speed !== undefined && Number(data.flow_speed) !== 1) {
       config.flow_speed = Number(data.flow_speed);
     }
     if (["flow", "hub"].includes(data.electrics_style)) config.electrics_style = data.electrics_style;
 
-    const preset = LAYOUT_PRESETS[config.layout];
+    const preset = LAYOUT_PRESETS[config.layout] || LAYOUT_PRESETS.dual;
     const clean = (raw, path) => {
       const result = {};
       for (const key of Object.keys(raw || {})) {
