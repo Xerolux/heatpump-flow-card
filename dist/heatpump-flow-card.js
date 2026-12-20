@@ -2826,6 +2826,22 @@ function valveOnHotWater(hass, field) {
 }
 
 /**
+ * The changeover valve's verdict while it means anything (#58). A valve shows
+ * where the heat pump sends its water, so it keeps quiet whenever a signal of
+ * the heat pump says it stands still: then the valve rests wherever its last
+ * cycle left it. A heat pump without any signal of its own leaves the valve
+ * to speak - it is the only thing on the card that moves.
+ */
+function routedValveOnHotWater(scene, hass, field) {
+  const heatpump = (scene.config && scene.config.heatpump) || {};
+  const signalled = ["state_entity", "power", "compressor", "entity", "mode"].some(
+    (key) => heatpump[key] && heatpump[key].entity
+  );
+  if (signalled && scene.flags.heatpumpRunning && !scene.flags.heatpumpRunning(hass)) return null;
+  return valveOnHotWater(hass, field);
+}
+
+/**
  * Whether the plant cools right now. An explicit `cooling` signal beats
  * everything (the way `defrost` does); otherwise the mode says it - a status
  * or mode text of "Kühlen"/"cooling" is exactly what the heat pump reports.
@@ -5043,9 +5059,13 @@ function drawDhw(scene, box, cfg, options) {
     }
     // A changeover valve says where the heat pump's water goes: on hot water
     // the tank is loading, routed to the heating circuits it is not (#58).
+    // It only speaks while the heat pump runs, and a defrosting heat pump
+    // draws its heat from the tank rather than adding any.
     if (cfg.changeover_valve && cfg.changeover_valve.entity) {
-      const onHotWater = valveOnHotWater(hass, cfg.changeover_valve);
-      if (onHotWater !== null) return onHotWater;
+      const onHotWater = routedValveOnHotWater(scene, hass, cfg.changeover_valve);
+      if (onHotWater !== null) {
+        return onHotWater && heatPumpMode(hass, scene.config.heatpump || {}) !== "defrost";
+      }
     }
     // Litres leaving the fresh-water station: someone is drawing water, so the
     // station is loading - whatever its circulation pump reports at the moment.
@@ -5905,7 +5925,7 @@ function buildNarrowScene(card, config) {
   scene.flags.heatpumpRunning = heatpump.running;
   scene.flags.heatpumpCooling = heatpump.cooling;
   scene.flags.heatingPaused = (hass) =>
-    valveOnHotWater(hass, config.dhw && config.dhw.changeover_valve) === true;
+    routedValveOnHotWater(scene, hass, config.dhw && config.dhw.changeover_valve) === true;
 
   if (config.buffer) {
     const texts = textsFor(scene.hass());
@@ -6256,7 +6276,7 @@ function buildScene(card) {
   scene.flags.heatpumpRunning = heatpump.running;
   scene.flags.heatpumpCooling = heatpump.cooling;
   scene.flags.heatingPaused = (hass) =>
-    valveOnHotWater(hass, config.dhw && config.dhw.changeover_valve) === true;
+    routedValveOnHotWater(scene, hass, config.dhw && config.dhw.changeover_valve) === true;
 
   let woodStove = null;
   if (config.wood_stove) {

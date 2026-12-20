@@ -406,9 +406,11 @@ tank's inlet that pulses while someone draws water, and above 0.5 l/min (or
 
 `changeover_valve` names the valve that routes the heat pump either to the
 heating circuits or to the tank — with the iDM integration its *Heating/hot
-water valve (Web)*. While it reports hot water the tank counts as loading and
-every heating circuit without a pump of its own stands still; a circuit that
-names its pump keeps showing what the pump reports.
+water valve (Web)*. While the heat pump runs and the valve reports hot water,
+the tank counts as loading and every heating circuit without a pump of its own
+stands still; a circuit that names its pump keeps showing what the pump
+reports. A valve that rests on hot water while the heat pump stands still
+changes nothing.
 
 The panel shows the current temperature, the setpoint, the charge level and the
 pump beside the tank: three readouts, a fourth where the panel is wide enough.

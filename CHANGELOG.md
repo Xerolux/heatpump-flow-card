@@ -34,7 +34,7 @@ and hot water stops looking like heating.
 
 ### ✨ New
 
-- **The changeover valve between heating and hot water (#58).** `dhw.changeover_valve` takes the controller's wording or a binary sensor. On hot water the tank counts as loading and every heating circuit without a pump of its own stands still; a circuit that names its pump keeps showing what the pump reports.
+- **The changeover valve between heating and hot water (#58).** `dhw.changeover_valve` takes the controller's wording or a binary sensor. While the heat pump runs, hot water there loads the tank and stops every heating circuit without a pump of its own; one with a named pump follows it. With the heat pump standing still the valve changes nothing.
 
 ### 🐛 Bugfixes
 

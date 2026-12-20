@@ -417,9 +417,10 @@ dem Tanks-Einlass, die pulsiert, während Wasser gezapft wird; über 0,5 l/min
 
 `changeover_valve` nennt das Ventil, das die Wärmepumpe entweder auf die
 Heizkreise oder auf den Tank schaltet – in der iDM-Integration das *Ventil
-Heizung/Warmwasser (Web)*. Solange es Warmwasser meldet, lädt der Tank, und
-jeder Heizkreis ohne eigene Pumpe steht still; ein Kreis mit benannter Pumpe
-zeigt weiter, was sie meldet.
+Heizung/Warmwasser (Web)*. Solange die Wärmepumpe läuft und das Ventil
+Warmwasser meldet, lädt der Tank, und jeder Heizkreis ohne eigene Pumpe steht
+still; ein Kreis mit benannter Pumpe zeigt weiter, was sie meldet. Ein Ventil,
+das auf Warmwasser steht, während die Wärmepumpe stillsteht, ändert nichts.
 
 Neben dem Tank zeigt das Panel Ist-Temperatur, Sollwert, Ladezustand und Pumpe:
 drei Werte, ein vierter, wo das Panel breit genug ist.

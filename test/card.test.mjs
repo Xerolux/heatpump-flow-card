@@ -5502,3 +5502,60 @@ test("an element pushed below the pills keeps its value readable", async () => {
   assert.deepEqual(await read(true), { below: true }, "under three pills the value sits below the tank");
   assert.deepEqual(await read(false), { below: false }, "inside the tank the value stays white");
 });
+
+test("a changeover valve only speaks while the heat pump runs (#58)", async () => {
+  const read = (power, mode, valveState) =>
+    page.evaluate(
+      ({ power, mode, valveState }) => {
+        const card = document.createElement("heatpump-flow-card");
+        card.setConfig({
+          type: "custom:heatpump-flow-card",
+          layout: "single",
+          buffer: false,
+          heatpump: { power: "sensor.hp_power", mode: "sensor.hp_mode" },
+          dhw: {
+            temp: "sensor.dhw_temperature",
+            target_temp: "sensor.dhw_target",
+            changeover_valve: "sensor.changeover_valve",
+          },
+          circuits: [{ name: "mixer", valve: "sensor.circuit_a_mixer" }, { name: "nothing" }],
+        });
+        const hass = window.makeHass("en");
+        hass.states = {
+          ...hass.states,
+          "sensor.hp_power": { state: power, attributes: { unit_of_measurement: "W" } },
+          "sensor.hp_mode": { state: mode, attributes: {} },
+          "sensor.dhw_temperature": { state: "60", attributes: { unit_of_measurement: "°C" } },
+          "sensor.dhw_target": { state: "50", attributes: { unit_of_measurement: "°C" } },
+          "sensor.changeover_valve": { state: valveState, attributes: {} },
+          "sensor.circuit_a_mixer": { state: "64", attributes: { unit_of_measurement: "%" } },
+        };
+        card.hass = hass;
+        document.body.appendChild(card);
+        const root = card.shadowRoot;
+        const result = {
+          dhw: root.querySelector(".hpfc-dhw").classList.contains("hpfc-running"),
+          circuits: [...root.querySelectorAll(".hpfc-circuit")].map((circuit) =>
+            circuit.classList.contains("hpfc-running")
+          ),
+        };
+        card.remove();
+        return result;
+      },
+      { power, mode, valveState }
+    );
+  // Standing still, a valve rests where its last cycle left it: the tank is at
+  // its target and nothing but the valve would call it loading.
+  const idle = await read("0", "Hot Water", "Warmwasser");
+  assert.equal(idle.dhw, false, "a valve resting on hot water loads nothing while the heat pump stands still");
+  assert.deepEqual(idle.circuits, [true, false], "standing still, the circuits answer to their own signals");
+  // Defrosting takes its heat from the tank side, so the tank is not loading -
+  // but no heating circuit is served either.
+  const defrost = await read("900", "Defrost", "Warmwasser");
+  assert.equal(defrost.dhw, false, "defrosting, the valve's position does not load the tank");
+  assert.deepEqual(defrost.circuits, [false, false], "defrosting on hot water still serves no circuit");
+  const running = await read("900", "Hot Water", "Warmwasser");
+  assert.equal(running.dhw, true, "running, the valve loads the tank");
+  assert.deepEqual(running.circuits, [false, false], "running on hot water, the valve parks the circuits");
+});
+

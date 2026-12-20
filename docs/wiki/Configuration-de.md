@@ -163,10 +163,14 @@ tatsächlich tut – beim iPump der einzige Hinweis, ein Aktivmodus-Sensor, der
 zählt als Laden, Heizen/Kühlen/Abtauen/Bereitschaft als nicht (#51)),
 `changeover_valve` (das Umschaltventil, das die Wärmepumpe entweder auf die
 Heizkreise oder auf den Tank schaltet, #58: ein Wert mit „Wasser“/“ww“/“dhw“
-oder ein binäres `on` heißt Warmwasser – der Tank lädt, und jeder Heizkreis
-**ohne eigene Pumpe** steht still; ein Kreis mit benannter Pumpe zeigt weiter,
-was sie meldet; jede andere Stellung heißt, dass der Tank nicht geladen wird,
-eine nicht verfügbare Entität oder unbekannte Wortwahl sagt nichts;
+oder ein binäres `on` heißt Warmwasser – solange die Wärmepumpe läuft, lädt
+der Tank, und jeder Heizkreis **ohne eigene Pumpe** steht still; ein Kreis mit
+benannter Pumpe zeigt weiter, was sie meldet; ein Heiz- oder Kühlwort oder ein
+binäres `off` heißt, dass der Tank nicht geladen wird; eine Zahl über null
+zählt als Warmwasser, bis null als Heizen; ausgelesen wird das Ventil nur,
+solange die Wärmepumpe läuft – das entscheidet ihr eigenes Signal, und beim
+Abtauen lädt kein Tank; eine nicht verfügbare Entität, `auto` oder unbekannte
+Wortwahl sagt nichts;
 `{ entity: …, invert: true }` dreht einen Binärsensor um, dessen `on` Heizen
 heißt; in der iDM-Integration `web_valve_heating_hotwater` (die Wortwahl des
 Reglers) oder der Binärsensor `valve_heat_dhw`),
