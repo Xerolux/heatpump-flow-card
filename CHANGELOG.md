@@ -36,6 +36,16 @@ and hot water stops looking like heating.
 
 - **The changeover valve between heating and hot water (#58).** `dhw.changeover_valve` takes the controller's wording or a binary sensor. On hot water the tank counts as loading and every heating circuit without a pump of its own stands still; a circuit that names its pump keeps showing what the pump reports.
 
+### 🐛 Bugfixes
+
+- **The deviation bar speaks one unit.** A Fahrenheit room sensor against a Celsius setpoint drew a full bar for no deviation at all, and a plant reporting in °F read its bar almost twice too sensitive. Room and target are converted to Celsius before they are compared.
+- **The editor keeps a long-form deviation bar.** `target_bar: { source: flow, range: 4 }` showed as switched off, and switching it on saved a bare `true` in place of the long form. The switch now shows it as on, and the long form stays.
+- **Three stratification pills no longer sit on each other.** In the hot-water tank the layer pills overlapped by a few pixels, and an electric element crossed the middle one. The tank grows for three layers, and the element takes the gap the pills leave open.
+
+### 💼 Maintenance
+
+- **The overlap check sees three layers.** A seventh stress configuration draws three pills, an element and the circulation pump in a wide panel. The hot-water one ran in the narrow layout, where layers are readout columns and no pill is drawn.
+
 ### ❤️ Thanks
 
 - Thanks to @steffenj87 for the report from a plant whose changeover valve does the switching between heating and hot water.
