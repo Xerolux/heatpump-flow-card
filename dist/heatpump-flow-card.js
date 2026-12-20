@@ -2796,6 +2796,35 @@ function modeCategory(hass, field) {
   return null;
 }
 
+/** The binary readings a changeover valve can give, each naming its side. */
+const VALVE_HOT_WATER_WORDS = new Set(["on", "open", "true", "1"]);
+const VALVE_HEATING_WORDS = new Set(["off", "closed", "false", "0"]);
+
+/**
+ * Whether the changeover valve between heating and hot water routes the heat
+ * pump to the tank (#58). `true` on hot water, `false` on heating or any other
+ * position the card knows, `null` when the valve says nothing - no field, a
+ * dead entity, or a wording the card does not know. `invert: true` flips the
+ * binary readings of a valve whose "on" means heating.
+ */
+function valveOnHotWater(hass, field) {
+  if (!field || !field.entity) return null;
+  const st = stateOf(hass, field);
+  if (!st || isMissing(st)) return null;
+  const raw = field.attribute ? rawValue(hass, field) : st.state;
+  if (raw === undefined || raw === null || raw === "") return null;
+  const text = String(raw).trim().toLowerCase();
+  const flip = (onHotWater) => (field.invert ? !onHotWater : onHotWater);
+  if (VALVE_HOT_WATER_WORDS.has(text)) return flip(true);
+  if (VALVE_HEATING_WORDS.has(text)) return flip(false);
+  const num = Number(text.replace(",", "."));
+  if (Number.isFinite(num)) return flip(num > 0);
+  const category = modeCategory(hass, field);
+  if (category === "water") return true;
+  if (category && category !== "auto") return false;
+  return null;
+}
+
 /**
  * Whether the plant cools right now. An explicit `cooling` signal beats
  * everything (the way `defrost` does); otherwise the mode says it - a status
@@ -4967,6 +4996,12 @@ function drawDhw(scene, box, cfg, options) {
       if (category === "water") return true;
       if (category && category !== "auto") return false;
     }
+    // A changeover valve says where the heat pump's water goes: on hot water
+    // the tank is loading, routed to the heating circuits it is not (#58).
+    if (cfg.changeover_valve && cfg.changeover_valve.entity) {
+      const onHotWater = valveOnHotWater(hass, cfg.changeover_valve);
+      if (onHotWater !== null) return onHotWater;
+    }
     // Litres leaving the fresh-water station: someone is drawing water, so the
     // station is loading - whatever its circulation pump reports at the moment.
     if (cfg.flow_rate && cfg.flow_rate.entity) {
@@ -5242,6 +5277,7 @@ const SECTION_FIELDS = {
     "flow_rate",
     "mode",
     "status",
+    "changeover_valve",
     "boost",
     "heater",
     "heater_power",

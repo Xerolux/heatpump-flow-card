@@ -5185,3 +5185,41 @@ test("heat pump shows fan_speed readout and editor preserves it (#54)", async ()
   assert.match(res.text, /650/);
   assert.equal(res.fanSpeed, "sensor.hp_fan_speed");
 });
+
+test("a changeover valve decides whether the tank is loading (#58)", async () => {
+  const report = (valve, state) =>
+    page.evaluate(
+      ({ valve, state }) => {
+        const card = document.createElement("heatpump-flow-card");
+        card.setConfig({
+          type: "custom:heatpump-flow-card",
+          layout: "single",
+          buffer: false,
+          dhw: { temp: "sensor.dhw_temperature", pump: "binary_sensor.dhw_pump", changeover_valve: valve },
+        });
+        const hass = window.makeHass("en");
+        hass.states = {
+          ...hass.states,
+          "sensor.dhw_temperature": { state: "60", attributes: { unit_of_measurement: "°C" } },
+          "binary_sensor.dhw_pump": { state: "on", attributes: {} },
+          "sensor.changeover_valve": { state, attributes: {} },
+        };
+        card.hass = hass;
+        document.body.appendChild(card);
+        const running = card.shadowRoot.querySelector(".hpfc-dhw").classList.contains("hpfc-running");
+        card.remove();
+        return running;
+      },
+      { valve, state }
+    );
+  const valve = "sensor.changeover_valve";
+  // Without the valve the charging pump says "loading"; only the valve can say otherwise.
+  assert.equal(await report(valve, "Warmwasser"), true, "Warmwasser means loading");
+  assert.equal(await report(valve, "Heizen"), false, "Heizen means the heat pump is busy elsewhere");
+  assert.equal(await report(valve, "on"), true, "a binary sensor: on is hot water");
+  assert.equal(await report(valve, "off"), false, "a binary sensor: off is heating");
+  assert.equal(await report({ entity: valve, invert: true }, "on"), false, "inverted: on is heating");
+  assert.equal(await report({ entity: valve, invert: true }, "off"), true, "inverted: off is hot water");
+  assert.equal(await report(valve, "unavailable"), true, "a dead entity says nothing");
+  assert.equal(await report(valve, "pending"), true, "an unknown wording says nothing");
+});
