@@ -282,14 +282,16 @@ const stressConfig = (name) => {
       circuits: [copy(c.circuits.circuits[0])],
     };
   }
-  if (name === "dhw-layers") {
+  if (name === "dhw-layers" || name === "dhw-layers-narrow") {
     // three stratification pills, an element beside them and the circulation
-    // pump, in a panel wide enough to draw pills at all
+    // pump: in a wide panel, and in the one-column scene, which a buffer
+    // widens past the width that draws pills at all
+    const narrow = name === "dhw-layers-narrow";
     return {
       type: "custom:heatpump-flow-card",
-      layout: "single",
+      layout: narrow ? "narrow" : "single",
       heatpump: { power: "sensor.hp_power" },
-      buffer: false,
+      buffer: narrow ? {} : false,
       dhw: {
         ...copy(c.full.dhw),
         top: "sensor.dhw_top_temperature",
@@ -315,7 +317,16 @@ const stressConfig = (name) => {
   };
   return config;
 };
-const STRESS = ["long-names", "every-readout", "seven-circuits", "bare-circuits", "dhw-everything", "dhw-layers", "full-bus"];
+const STRESS = [
+  "long-names",
+  "every-readout",
+  "seven-circuits",
+  "bare-circuits",
+  "dhw-everything",
+  "dhw-layers",
+  "dhw-layers-narrow",
+  "full-bus",
+];
 
 /* Readings the stress configurations name that the demo does not have. */
 const STRESS_STATES = {

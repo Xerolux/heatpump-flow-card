@@ -44,7 +44,7 @@ and hot water stops looking like heating.
 
 ### 💼 Maintenance
 
-- **The overlap check sees three layers.** A seventh stress configuration draws three pills, an element and the circulation pump in a wide panel. The hot-water one ran in the narrow layout, where layers are readout columns and no pill is drawn.
+- **The overlap check sees three layers.** Two more stress configurations draw three pills, an element and the circulation pump: in a wide panel, and in the one-column scene with a buffer, which is wide enough for pills too.
 
 ### ❤️ Thanks
 

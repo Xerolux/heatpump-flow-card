@@ -5559,3 +5559,126 @@ test("a changeover valve only speaks while the heat pump runs (#58)", async () =
   assert.deepEqual(running.circuits, [false, false], "running on hot water, the valve parks the circuits");
 });
 
+test("an element in the buffer tank keeps its place", async () => {
+  const read = (layout, layers, solar) =>
+    page.evaluate(
+      ({ layout, layers, solar }) => {
+        const card = document.createElement("heatpump-flow-card");
+        card.setConfig({
+          type: "custom:heatpump-flow-card",
+          layout,
+          buffer: {
+            heater: "switch.buffer_heater",
+            ...(layers
+              ? { top: "sensor.buffer_top", middle: "sensor.buffer_middle", bottom: "sensor.buffer_bottom" }
+              : {}),
+          },
+          ...(solar ? { solar: { pump: "binary_sensor.solar_pump" } } : {}),
+          dhw: { temp: "sensor.dhw_temperature" },
+        });
+        const hass = window.makeHass("en");
+        hass.states = {
+          ...hass.states,
+          "sensor.buffer_top": { state: "60", attributes: { unit_of_measurement: "°C" } },
+          "sensor.buffer_middle": { state: "50", attributes: { unit_of_measurement: "°C" } },
+          "sensor.buffer_bottom": { state: "40", attributes: { unit_of_measurement: "°C" } },
+          "switch.buffer_heater": { state: "on", attributes: {} },
+        };
+        card.hass = hass;
+        document.body.appendChild(card);
+        // The buffer is the first tank drawn.
+        const tank = card.shadowRoot.querySelector(".hpfc-tank");
+        const outline = tank.querySelector(".hpfc-tank-outline");
+        const top = Number(outline.getAttribute("y"));
+        const bottom = top + Number(outline.getAttribute("height"));
+        const rod = tank.querySelector(".hpfc-heater-rod");
+        const value = tank.querySelector(".hpfc-heater-value");
+        const result = {
+          rodY: rod ? Number(rod.getAttribute("y1")) : null,
+          valueY: value ? Number(value.getAttribute("y")) : null,
+          top,
+          bottom,
+          solarCoil: Boolean(tank.querySelector(".hpfc-coil")),
+        };
+        card.remove();
+        return result;
+      },
+      { layout, layers, solar }
+    );
+  for (const layout of ["single", "dual", "narrow"]) {
+    for (const layers of [false, true]) {
+      for (const solar of layout === "narrow" ? [false] : [false, true]) {
+        const where = `${layout}, ${layers ? "three" : "no"} layers${solar ? ", solar" : ""}`;
+        const result = await read(layout, layers, solar);
+        assert.ok(result.rodY !== null, `${where}: the element is drawn`);
+        assert.equal(result.solarCoil, solar, `${where}: a solar circuit draws its coil`);
+        // The place the element always had: the middle of the tank, below the
+        // middle pill, clear of the solar coil, its value inside the tank.
+        const middle = result.top + (result.bottom - result.top) * 0.55;
+        assert.ok(Math.abs(result.rodY - middle) < 1, `${where}: the rod sits at ${result.rodY}, not at ${middle}`);
+        if (solar) {
+          // The coil occupies the bottom 52 pixels of the tank.
+          assert.ok(result.rodY + 8 < result.bottom - 52, `${where}: the rod crosses the solar coil`);
+        }
+        assert.ok(result.valueY <= result.bottom, `${where}: the value leaves the tank`);
+      }
+    }
+  }
+});
+
+test("a narrow card with a buffer gives three hot-water pills room", async () => {
+  const read = (withHeater) =>
+    page.evaluate((withHeater) => {
+      const card = document.createElement("heatpump-flow-card");
+      card.setConfig({
+        type: "custom:heatpump-flow-card",
+        layout: "narrow",
+        buffer: {},
+        dhw: {
+          temp: "sensor.dhw_temperature",
+          top: "sensor.dhw_top",
+          middle: "sensor.dhw_middle",
+          bottom: "sensor.dhw_bottom",
+          circulation: "binary_sensor.dhw_circulation_pump",
+          ...(withHeater ? { heater_power: "sensor.tank_heater_power" } : {}),
+        },
+      });
+      card.hass = window.makeHass("en");
+      document.body.appendChild(card);
+      // The hot-water tank is the last tank drawn, after the buffer.
+      const tanks = [...card.shadowRoot.querySelectorAll(".hpfc-tank")];
+      const tank = tanks[tanks.length - 1];
+      const outline = tank.querySelector(".hpfc-tank-outline");
+      const bottom = Number(outline.getAttribute("y")) + Number(outline.getAttribute("height"));
+      const pills = [...tank.querySelectorAll(".hpfc-tank-pill rect")].map((rect) => ({
+        top: Number(rect.getAttribute("y")),
+        bottom: Number(rect.getAttribute("y")) + Number(rect.getAttribute("height")),
+      }));
+      const rod = tank.querySelector(".hpfc-heater-rod");
+      const value = tank.querySelector(".hpfc-heater-value");
+      const result = {
+        pills,
+        bottom,
+        rodY: rod ? Number(rod.getAttribute("y1")) : null,
+        valueY: value ? Number(value.getAttribute("y")) : null,
+        below: Boolean(tank.querySelector(".hpfc-heater.hpfc-below")),
+      };
+      card.remove();
+      return result;
+    }, withHeater);
+  // A buffer widens the one column past the width from which the layers are
+  // drawn as pills.
+  const plain = await read(false);
+  assert.equal(plain.pills.length, 3, "with a buffer the narrow card draws the layers as pills");
+  for (let i = 1; i < plain.pills.length; i++) {
+    assert.ok(plain.pills[i].top >= plain.pills[i - 1].bottom, `pill ${i + 1} sits on pill ${i}`);
+  }
+  const heated = await read(true);
+  assert.ok(heated.rodY !== null, "the element is drawn");
+  for (const pill of heated.pills) {
+    const clear = heated.rodY + 8 <= pill.top || heated.rodY - 8 >= pill.bottom;
+    assert.ok(clear, `the element crosses a pill (rod ${heated.rodY}, pill ${pill.top}–${pill.bottom})`);
+  }
+  // The value is white on the dark tank, so below the tank it needs the panel's colour.
+  assert.ok(heated.valueY <= heated.bottom || heated.below, "a value below the tank takes the panel's colour");
+});

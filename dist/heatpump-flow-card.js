@@ -3606,7 +3606,10 @@ function drawTank(scene, box, cfg, options) {
     // (still clear of a solar coil, which occupies the bottom of the tank).
     const pilled = (opts.layers || []).filter((layer) => layer && layer.pill !== false).length;
     let heaterY = tank.y + tank.h * (pilled === 1 ? (opts.coil ? 0.62 : 0.72) : 0.55);
-    if (pilled >= 3) {
+    // Only a tank grown for its three pills has room to move in: the
+    // hot-water panel's. The buffer keeps the element where it always ran,
+    // clear of a solar coil at its bottom.
+    if (opts.spreadPills && pilled >= 3) {
       // Three pills leave no room between them: the rod takes the tallest
       // gap they leave open, above the first or below the last.
       const centres = LAYER_SHARES(pilled).map((share) => tank.h * share);
@@ -3619,10 +3622,12 @@ function drawTank(scene, box, cfg, options) {
       }
       if (tallest) heaterY = tank.y + (tallest[0] + tallest[1]) / 2;
     }
+    // A caption only fits under the element in a full height tank.
+    const roomy = tank.h >= 150;
     const heater = svgEl("g", { class: "hpfc-heater" });
     // Pushed below the last pill, the value lands under the tank on the
     // panel's light ground, and takes the panel's own colour there.
-    heater.classList.toggle("hpfc-below", heaterY + 17 > tank.y + tank.h);
+    heater.classList.toggle("hpfc-below", heaterY + (roomy ? 31 : 17) > tank.y + tank.h);
     const coilStart = tank.x + tank.w * 0.42;
     const step = (tank.w * 0.58 - 12) / 5;
     let coil = `M ${coilStart} ${heaterY}`;
@@ -3633,8 +3638,6 @@ function drawTank(scene, box, cfg, options) {
       svgEl("line", { x1: tank.x + 8, y1: heaterY, x2: coilStart, y2: heaterY, class: "hpfc-heater-rod" })
     );
     heater.appendChild(svgEl("path", { d: coil, fill: "none", class: "hpfc-heater-rod" }));
-    // A caption only fits under the element in a full height tank.
-    const roomy = tank.h >= 150;
     const heaterName = roomy
       ? svgText(tank.x + tank.w / 2, heaterY + 17, "", {
           class: "hpfc-heater-name",
@@ -5145,6 +5148,8 @@ function drawDhw(scene, box, cfg, options) {
     {
       radius: 16,
       layers,
+      // A tank grown for three pills lets the element take the gap they leave.
+      spreadPills: stratified && roomy,
       heater: cfg.heater,
       heaterPower: cfg.heater_power,
       heaterTemp: cfg.heater_temp,
@@ -5843,8 +5848,6 @@ function buildNarrowScene(card, config) {
   // The same height in every layout: a dense one keeps its narrower width,
   // but a pump never sits on the values. A hot-water circulation pump takes
   // a row of its own below the tank (#49).
-  // The one-column scene is never wide enough for stratification pills.
-  const dhwHeight = dhwPanelHeight(config.dhw, false);
   const hpHeight =
     G.hp.h +
     (config.heatpump.aux_heat || config.heatpump.aux_heat_power ? 42 : 0) +
@@ -5862,6 +5865,9 @@ function buildNarrowScene(card, config) {
   const returnRailX = flowRailX + 30;
   const width = returnRailX + G.pad + 4;
   const consumerW = flowRailX - 12 - G.pad;
+  // Without a buffer the one column is too narrow for stratification pills; a
+  // buffer widens it past that mark, and three pills need the taller tank.
+  const dhwHeight = dhwPanelHeight(config.dhw, consumerW >= DHW_PILL_WIDTH);
 
   const consumers = [];
   if (config.dhw) consumers.push({ kind: "dhw", cfg: config.dhw, h: dhwHeight });
