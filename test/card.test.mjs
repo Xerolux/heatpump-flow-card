@@ -5335,3 +5335,48 @@ test("the editor offers the changeover valve and keeps its round-trip (#58)", as
   assert.deepEqual(result.roundTrip.changeover_valve, { entity: "binary_sensor.valve", invert: true });
   assert.ok(result.label, "the editor label is missing");
 });
+
+test("the deviation bar compares room and target in one unit", async () => {
+  const read = (room, roomUnit, target, targetUnit) =>
+    page.evaluate(
+      ({ room, roomUnit, target, targetUnit }) => {
+        const card = document.createElement("heatpump-flow-card");
+        card.setConfig({
+          type: "custom:heatpump-flow-card",
+          layout: "dual",
+          buffer: false,
+          circuits: [
+            {
+              type: "underfloor",
+              room_temp: { entity: "sensor.room", unit: roomUnit },
+              target_temp: { entity: "number.room_setpoint", unit: targetUnit },
+              target_bar: true,
+            },
+          ],
+        });
+        const hass = window.makeHass("en");
+        hass.states = {
+          ...hass.states,
+          "sensor.room": { state: String(room), attributes: { unit_of_measurement: roomUnit } },
+          "number.room_setpoint": { state: String(target), attributes: { unit_of_measurement: targetUnit } },
+        };
+        card.hass = hass;
+        document.body.appendChild(card);
+        const fill = card.shadowRoot.querySelector(".hpfc-target-fill");
+        const result = {
+          hidden: fill.style.display === "none",
+          height: Number(fill.getAttribute("height")),
+        };
+        card.remove();
+        return result;
+      },
+      { room, roomUnit, target, targetUnit }
+    );
+  // 68 °F are 20 °C: a Fahrenheit room sensor against a Celsius setpoint is no deviation at all.
+  assert.deepEqual(await read(68, "°F", 20, "°C"), { hidden: true, height: 0 }, "68 °F against 20 °C");
+  // One kelvin of deviation fills a quarter of the ±2 °C bar, in either unit the plant reports.
+  const celsius = await read(19, "°C", 20, "°C");
+  const fahrenheit = await read(66.2, "°F", 68, "°F");
+  assert.ok(celsius.height > 0 && fahrenheit.height > 0, "both draw a bar");
+  assert.ok(Math.abs(celsius.height - fahrenheit.height) < 1.5, `${celsius.height} vs ${fahrenheit.height} px`);
+});

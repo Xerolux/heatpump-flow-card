@@ -4851,8 +4851,10 @@ function drawTargetBar(scene, group, box, cfg) {
   const currentField = targetBarCurrentField(cfg);
   scene.add(() => {
     const hass = scene.hass();
-    const current = numberValue(hass, currentField);
-    const target = numberValue(hass, cfg.target_temp);
+    // Both sides in Celsius first: a Fahrenheit room sensor against a
+    // Celsius setpoint is one reading, not two scales subtracted.
+    const current = tempCelsius(hass, currentField);
+    const target = tempCelsius(hass, cfg.target_temp);
     const unset = current === null || target === null;
     gauge.classList.toggle("hpfc-unset", unset);
     if (unset) return;
