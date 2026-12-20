@@ -397,11 +397,18 @@ circuits.
 ### `dhw`
 
 `name`, `entity`, `temp`, `top`, `middle`, `bottom`, `target_temp`, `charge`,
-`pump`, `circulation`, `flow_rate`, `mode`, `boost`, `heater`, `heater_power`
+`pump`, `circulation`, `flow_rate`, `mode`, `status`, `changeover_valve`,
+`boost`, `heater`, `heater_power`
 
 `flow_rate` is the fresh-water station's litres per minute — a badge under the
 tank's inlet that pulses while someone draws water, and above 0.5 l/min (or
 `threshold`) the tank counts as running.
+
+`changeover_valve` names the valve that routes the heat pump either to the
+heating circuits or to the tank — with the iDM integration its *Heating/hot
+water valve (Web)*. While it reports hot water the tank counts as loading and
+every heating circuit without a pump of its own stands still; a circuit that
+names its pump keeps showing what the pump reports.
 
 The panel shows the current temperature, the setpoint, the charge level and the
 pump beside the tank: three readouts, a fourth where the panel is wide enough.

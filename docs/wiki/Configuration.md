@@ -158,6 +158,7 @@ the circuits.
 | `target_temp` | Setpoint — tap it for a stepper |
 | `mode` | Operating mode chip (`select` or `water_heater`) |
 | `status` | What the plant is actually doing — the iPump's only tell, an active-mode sensor that reads `hotwater` while the tank loads. A value with a “water” word (“hotwater”, “ww”, “dhw”…) counts as loading, one that reports heating, cooling, defrosting or standby counts as not (#51) |
+| `changeover_valve` | The valve that routes the heat pump either to the heating circuits or to the tank (#58). A wording with a “water” word (`hotwater`, `dhw`, `ww` …) or a binary `on` means hot water: the tank counts as loading and every heating circuit **without a pump of its own** is drawn standing still — a circuit that names its pump keeps showing what the pump reports. Any other position means the tank is not being charged; an unavailable entity or an unknown wording says nothing. `{ entity: …, invert: true }` flips a binary sensor whose `on` means heating. With the iDM integration: `web_valve_heating_hotwater` (the controller's wording) or the binary sensor `valve_heat_dhw` |
 | `boost` | Extra chip for a one-time charge (`button` or `switch`) |
 | `pump` | Charging pump |
 | `circulation` | Hot-water circulation pump, drawn spinning below the tank while it runs |

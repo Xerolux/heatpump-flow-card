@@ -161,6 +161,15 @@ das Stellfeld), `mode` (Betriebsart-Chip), `status` (was die Anlage gerade
 tatsächlich tut – beim iPump der einzige Hinweis, ein Aktivmodus-Sensor, der
 `hotwater` meldet, solange der Tank lädt; ein Wert mit „Wasser“/“ww“/“dhw“
 zählt als Laden, Heizen/Kühlen/Abtauen/Bereitschaft als nicht (#51)),
+`changeover_valve` (das Umschaltventil, das die Wärmepumpe entweder auf die
+Heizkreise oder auf den Tank schaltet, #58: ein Wert mit „Wasser“/“ww“/“dhw“
+oder ein binäres `on` heißt Warmwasser – der Tank lädt, und jeder Heizkreis
+**ohne eigene Pumpe** steht still; ein Kreis mit benannter Pumpe zeigt weiter,
+was sie meldet; jede andere Stellung heißt, dass der Tank nicht geladen wird,
+eine nicht verfügbare Entität oder unbekannte Wortwahl sagt nichts;
+`{ entity: …, invert: true }` dreht einen Binärsensor um, dessen `on` Heizen
+heißt; in der iDM-Integration `web_valve_heating_hotwater` (die Wortwahl des
+Reglers) oder der Binärsensor `valve_heat_dhw`),
 `boost` (Chip für die Einmalladung),
 `pump`, `circulation` (Warmwasser-Zirkulationspumpe, unter dem Tank als
 drehende Pumpe, solange sie läuft), `flow_rate` (Liter pro Minute durch die
