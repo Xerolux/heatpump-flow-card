@@ -5473,3 +5473,32 @@ test("three stratification pills in the hot-water tank keep clear of each other 
     }
   }
 });
+
+test("an element pushed below the pills keeps its value readable", async () => {
+  const read = (threeLayers) =>
+    page.evaluate((threeLayers) => {
+      const card = document.createElement("heatpump-flow-card");
+      card.setConfig({
+        type: "custom:heatpump-flow-card",
+        layout: "single",
+        buffer: false,
+        dhw: {
+          temp: "sensor.dhw_temperature",
+          ...(threeLayers
+            ? { top: "sensor.dhw_top", middle: "sensor.dhw_middle", bottom: "sensor.dhw_bottom" }
+            : {}),
+          circulation: "binary_sensor.dhw_circulation_pump",
+          heater_power: "sensor.tank_heater_power",
+        },
+      });
+      card.hass = window.makeHass("en");
+      document.body.appendChild(card);
+      const heater = card.shadowRoot.querySelector(".hpfc-heater");
+      const result = { below: heater.classList.contains("hpfc-below") };
+      card.remove();
+      return result;
+    }, threeLayers);
+  // The value is white for the dark tank; under three pills it lands below the tank and needs the panel's own colour.
+  assert.deepEqual(await read(true), { below: true }, "under three pills the value sits below the tank");
+  assert.deepEqual(await read(false), { below: false }, "inside the tank the value stays white");
+});

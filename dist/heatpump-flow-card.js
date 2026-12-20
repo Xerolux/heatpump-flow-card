@@ -3604,6 +3604,9 @@ function drawTank(scene, box, cfg, options) {
       if (tallest) heaterY = tank.y + (tallest[0] + tallest[1]) / 2;
     }
     const heater = svgEl("g", { class: "hpfc-heater" });
+    // Pushed below the last pill, the value lands under the tank on the
+    // panel's light ground, and takes the panel's own colour there.
+    heater.classList.toggle("hpfc-below", heaterY + 17 > tank.y + tank.h);
     const coilStart = tank.x + tank.w * 0.42;
     const step = (tank.w * 0.58 - 12) / 5;
     let coil = `M ${coilStart} ${heaterY}`;
@@ -6894,6 +6897,7 @@ ha-card.hpfc-has-title { padding-top: 4px; }
 }
 .hpfc-heater-name { font-size: 10px; font-weight: 600; fill: #ffffff; opacity: 0.8; }
 .hpfc-heater-value { font-size: 11px; font-weight: 700; fill: #ffffff; opacity: 0.9; }
+.hpfc-heater.hpfc-below .hpfc-heater-value { fill: var(--primary-text-color); }
 .hpfc-heater.hpfc-on .hpfc-heater-rod { stroke: #fff3c4; animation: hpfc-glow 1.4s ease-in-out infinite; }
 
 .hpfc-status { fill: var(--hpfc-muted); opacity: 0.4; }
