@@ -5313,3 +5313,25 @@ test("a hot-water status sensor alone parks no circuit", async () => {
   assert.equal(result.dhw, true, "the status loads the tank");
   assert.equal(result.circuit, true, "and leaves the circuits to their own signals");
 });
+
+test("the editor offers the changeover valve and keeps its round-trip (#58)", async () => {
+  const result = await page.evaluate(() => {
+    const editor = document.createElement("heatpump-flow-card-editor");
+    const config = {
+      type: "custom:heatpump-flow-card",
+      layout: "full",
+      dhw: { changeover_valve: { entity: "binary_sensor.valve", invert: true } },
+    };
+    editor.setConfig(config);
+    const data = editor._toData(config);
+    const schema = editor._schema(data, editor._texts);
+    const section = schema.find((row) => row.name === "dhw");
+    const names = section.schema.flatMap((row) =>
+      row.type === "grid" ? row.schema.map((field) => field.name) : [row.name]
+    );
+    return { names, roundTrip: editor._toConfig(data).dhw, label: editor._texts.changeover_valve };
+  });
+  assert.ok(result.names.includes("changeover_valve"), "dhw editor is missing changeover_valve");
+  assert.deepEqual(result.roundTrip.changeover_valve, { entity: "binary_sensor.valve", invert: true });
+  assert.ok(result.label, "the editor label is missing");
+});
