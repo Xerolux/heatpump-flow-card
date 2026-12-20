@@ -5413,3 +5413,63 @@ test("the editor shows a long-form deviation bar as on and keeps its source and 
   assert.equal(result.off, false, "off removes the bar, the way the editor writes any switched-off toggle");
   assert.deepEqual(result.onAgain, { source: "flow", range: 4 }, "switched on again, the long form returns");
 });
+
+test("three stratification pills in the hot-water tank keep clear of each other and of the element", async () => {
+  const read = (layout, withHeater) =>
+    page.evaluate(
+      ({ layout, withHeater }) => {
+        const card = document.createElement("heatpump-flow-card");
+        card.setConfig({
+          type: "custom:heatpump-flow-card",
+          layout,
+          buffer: false,
+          dhw: {
+            temp: "sensor.dhw_temperature",
+            top: "sensor.dhw_top",
+            middle: "sensor.dhw_middle",
+            bottom: "sensor.dhw_bottom",
+            circulation: "binary_sensor.dhw_circulation_pump",
+            ...(withHeater ? { heater: "switch.tank_heater", heater_power: "sensor.tank_heater_power" } : {}),
+          },
+        });
+        const hass = window.makeHass("en");
+        hass.states = {
+          ...hass.states,
+          "sensor.dhw_top": { state: "58", attributes: { unit_of_measurement: "°C" } },
+          "sensor.dhw_middle": { state: "45", attributes: { unit_of_measurement: "°C" } },
+          "sensor.dhw_bottom": { state: "38", attributes: { unit_of_measurement: "°C" } },
+          "switch.tank_heater": { state: "on", attributes: {} },
+          "sensor.tank_heater_power": { state: "1500", attributes: { unit_of_measurement: "W" } },
+        };
+        card.hass = hass;
+        document.body.appendChild(card);
+        // The tank is drawn in the node layer beside its panel; without a
+        // buffer tank every pill on the card belongs to the hot-water tank.
+        const root = card.shadowRoot;
+        const pills = [...root.querySelectorAll(".hpfc-tank-pill rect")].map((rect) => ({
+          top: Number(rect.getAttribute("y")),
+          bottom: Number(rect.getAttribute("y")) + Number(rect.getAttribute("height")),
+        }));
+        const rod = root.querySelector(".hpfc-heater-rod");
+        const rodY = rod ? Number(rod.getAttribute("y1")) : null;
+        card.remove();
+        return { pills, rodY };
+      },
+      { layout, withHeater }
+    );
+  // Panels from 290 px wide draw the layers as pills; narrower ones as readout columns.
+  for (const layout of ["single", "dual"]) {
+    const plain = await read(layout, false);
+    assert.equal(plain.pills.length, 3, `${layout}: the three layers are drawn as pills`);
+    for (let i = 1; i < plain.pills.length; i++) {
+      assert.ok(plain.pills[i].top >= plain.pills[i - 1].bottom, `${layout}: pill ${i + 1} sits on pill ${i}`);
+    }
+    const heated = await read(layout, true);
+    assert.ok(heated.rodY !== null, `${layout}: the element is drawn`);
+    for (const pill of heated.pills) {
+      // The element's coil zigzags eight pixels around its rod.
+      const clear = heated.rodY + 8 <= pill.top || heated.rodY - 8 >= pill.bottom;
+      assert.ok(clear, `${layout}: the element crosses a pill (rod ${heated.rodY}, pill ${pill.top}–${pill.bottom})`);
+    }
+  }
+});

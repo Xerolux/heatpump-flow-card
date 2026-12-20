@@ -3479,6 +3479,10 @@ function drawWoodStove(scene, box, cfg) {
   return { group, running: (hass) => woodStoveRunning(hass, cfg) };
 }
 
+/** Where a tank's layer pills sit, as a share of its height. */
+const LAYER_SHARES = (count) =>
+  count === 1 ? [0.5] : count === 2 ? [0.26, 0.7] : [0.18, 0.47, 0.75];
+
 /** Vertical tank with a temperature gradient - used for buffer and DHW. */
 function drawTank(scene, box, cfg, options) {
   const opts = options || {};
@@ -3585,7 +3589,20 @@ function drawTank(scene, box, cfg, options) {
     // the rod would run, crossing the reading. Drop the element below it
     // (still clear of a solar coil, which occupies the bottom of the tank).
     const pilled = (opts.layers || []).filter((layer) => layer && layer.pill !== false).length;
-    const heaterY = tank.y + tank.h * (pilled === 1 ? (opts.coil ? 0.62 : 0.72) : 0.55);
+    let heaterY = tank.y + tank.h * (pilled === 1 ? (opts.coil ? 0.62 : 0.72) : 0.55);
+    if (pilled >= 3) {
+      // Three pills leave no room between them: the rod takes the tallest
+      // gap they leave open, above the first or below the last.
+      const centres = LAYER_SHARES(pilled).map((share) => tank.h * share);
+      const edges = [0, ...centres.flatMap((centre) => [centre - 12, centre + 12]), tank.h];
+      let tallest = null;
+      for (let i = 0; i < edges.length; i += 2) {
+        if (edges[i + 1] - edges[i] >= 16 && (!tallest || edges[i + 1] - edges[i] > tallest[1] - tallest[0])) {
+          tallest = [edges[i], edges[i + 1]];
+        }
+      }
+      if (tallest) heaterY = tank.y + (tallest[0] + tallest[1]) / 2;
+    }
     const heater = svgEl("g", { class: "hpfc-heater" });
     const coilStart = tank.x + tank.w * 0.42;
     const step = (tank.w * 0.58 - 12) / 5;
@@ -3668,8 +3685,7 @@ function drawTank(scene, box, cfg, options) {
   }
 
   const layers = opts.layers || [];
-  const positions =
-    layers.length === 1 ? [0.5] : layers.length === 2 ? [0.26, 0.7] : [0.18, 0.47, 0.75];
+  const positions = LAYER_SHARES(layers.length);
   layers.forEach((layer, index) => {
     if (layer.pill === false) return;
     const y = tank.y + tank.h * positions[index];
@@ -4828,6 +4844,23 @@ function circuitHeight(cfg) {
   return 134 + (targetBarShown(cfg) ? 48 : 0);
 }
 
+/** Panels this wide draw the hot-water tank's stratification as pills. */
+const DHW_PILL_WIDTH = 290;
+
+/**
+ * The height of the hot-water panel. A circulation pump takes a row of its
+ * own below the tank (#49). Three stratification pills - 24 pixels each, and
+ * an element that needs a gap of its own between or beside them - ask for a
+ * taller tank; a narrower panel shows the layers as readout columns instead.
+ */
+function dhwPanelHeight(cfg, roomy) {
+  if (!cfg) return 118;
+  const layers = ["top", "middle", "bottom"].filter((key) => cfg[key]).length;
+  const heater = Boolean(cfg.heater || cfg.heater_power || cfg.heater_temp || cfg.heater_mode);
+  const grow = roomy && layers === 3 ? (heater ? 44 : 28) : 0;
+  return (cfg.circulation ? 162 : 118) + grow;
+}
+
 /**
  * A compact vertical gauge for how far the room sits from its target: the
  * target is the middle, the reading fills downward (below, blue) or upward
@@ -5073,7 +5106,7 @@ function drawDhw(scene, box, cfg, options) {
   // look.
   const layerKeys = ["top", "middle", "bottom"].filter((key) => cfg[key]);
   const stratified = layerKeys.length > 0;
-  const roomy = box.w >= 290;
+  const roomy = box.w >= DHW_PILL_WIDTH;
   const tankW = stratified && roomy ? 92 : 46;
   const layers = stratified
     ? layerKeys.map((key) => ({ label: texts[key], field: cfg[key], pill: roomy }))
@@ -5787,7 +5820,8 @@ function buildNarrowScene(card, config) {
   // The same height in every layout: a dense one keeps its narrower width,
   // but a pump never sits on the values. A hot-water circulation pump takes
   // a row of its own below the tank (#49).
-  const dhwHeight = config.dhw && config.dhw.circulation ? 162 : 118;
+  // The one-column scene is never wide enough for stratification pills.
+  const dhwHeight = dhwPanelHeight(config.dhw, false);
   const hpHeight =
     G.hp.h +
     (config.heatpump.aux_heat || config.heatpump.aux_heat_power ? 42 : 0) +
@@ -6096,7 +6130,7 @@ function buildScene(card) {
   // The same height in every layout: a dense one keeps its narrower width,
   // but a pump never sits on the values. A hot-water circulation pump takes
   // a row of its own below the tank (#49).
-  const dhwHeight = config.dhw && config.dhw.circulation ? 162 : 118;
+  const dhwHeight = dhwPanelHeight(config.dhw, consumerWidth >= DHW_PILL_WIDTH);
   const showSources = Boolean(config.pv || config.solar);
   const hpHeight =
     G.hp.h +
