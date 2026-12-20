@@ -8685,6 +8685,12 @@ class HeatpumpFlowCardEditor extends HTMLElement {
     circuits.slice(0, MAX_CIRCUITS).forEach((circuit, index) => {
       data[`circuit_${index + 1}`] = simplify(circuit, `circuit_${index + 1}`);
       if (!data[`circuit_${index + 1}`].type) data[`circuit_${index + 1}`].type = "radiator";
+      // A deviation bar in long form (`{ source: flow, range: 4 }`) is parked
+      // with the other objects; its switch still has to say that it is on.
+      const form = data[`circuit_${index + 1}`];
+      if (form.target_bar === undefined && this._preserved[`circuit_${index + 1}.target_bar`]) {
+        form.target_bar = true;
+      }
     });
     return data;
   }
@@ -8738,7 +8744,11 @@ class HeatpumpFlowCardEditor extends HTMLElement {
       for (const preservedPath of Object.keys(this._preserved)) {
         if (!preservedPath.startsWith(`${path}.`)) continue;
         const key = preservedPath.slice(path.length + 1);
-        if (result[key] === undefined) result[key] = this._preserved[preservedPath];
+        // A switch that is on while its long form is parked keeps that long
+        // form: switching the bar on again means the bar as it was configured.
+        if (result[key] === undefined || (key === "target_bar" && result[key] === true)) {
+          result[key] = this._preserved[preservedPath];
+        }
       }
       return result;
     };

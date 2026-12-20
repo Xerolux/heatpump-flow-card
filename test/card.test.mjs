@@ -5380,3 +5380,36 @@ test("the deviation bar compares room and target in one unit", async () => {
   assert.ok(celsius.height > 0 && fahrenheit.height > 0, "both draw a bar");
   assert.ok(Math.abs(celsius.height - fahrenheit.height) < 1.5, `${celsius.height} vs ${fahrenheit.height} px`);
 });
+
+test("the editor shows a long-form deviation bar as on and keeps its source and range", async () => {
+  const result = await page.evaluate(() => {
+    const editor = document.createElement("heatpump-flow-card-editor");
+    const config = {
+      type: "custom:heatpump-flow-card",
+      layout: "full",
+      circuits: [
+        {
+          type: "underfloor",
+          flow_temp: "sensor.circuit_a_flow",
+          room_temp: "sensor.bathroom_temperature",
+          target_temp: "number.room_setpoint",
+          target_bar: { source: "flow", range: 4 },
+        },
+      ],
+    };
+    editor.setConfig(config);
+    const data = editor._toData(config);
+    const shown = data.circuit_1.target_bar;
+    const untouched = editor._toConfig(data).circuits[0].target_bar;
+    // The user switches the bar off, then on again: on means the bar as it was configured.
+    data.circuit_1.target_bar = false;
+    const off = editor._toConfig(data).circuits[0].target_bar;
+    data.circuit_1.target_bar = true;
+    const onAgain = editor._toConfig(data).circuits[0].target_bar;
+    return { shown, untouched, off, onAgain };
+  });
+  assert.equal(result.shown, true, "the toggle shows the bar as on");
+  assert.deepEqual(result.untouched, { source: "flow", range: 4 }, "untouched, the long form survives");
+  assert.equal(result.off, false, "off removes the bar, the way the editor writes any switched-off toggle");
+  assert.deepEqual(result.onAgain, { source: "flow", range: 4 }, "switched on again, the long form returns");
+});
