@@ -4758,6 +4758,13 @@ function circuitRunning(scene, cfg) {
       }
     }
 
+    // A changeover valve on hot water serves no heating circuit (#58): a
+    // circuit without a pump of its own is standing still, whatever its
+    // mixer, its climate entity or the running heat pump suggest. A circuit
+    // that names its pump keeps answering to it - a buffer can keep it
+    // circulating while the heat pump charges the tank.
+    if (scene.flags.heatingPaused && scene.flags.heatingPaused(hass)) return false;
+
     if (cfg.valve && cfg.valve.entity) {
       const value = numberValue(hass, cfg.valve);
       if (value !== null) return value > 0;
@@ -5858,6 +5865,8 @@ function buildNarrowScene(card, config) {
   const heatpump = drawHeatPump(scene, { x: hpX, y: hpY, w: G.hp.w, h: hpHeight }, config.heatpump);
   scene.flags.heatpumpRunning = heatpump.running;
   scene.flags.heatpumpCooling = heatpump.cooling;
+  scene.flags.heatingPaused = (hass) =>
+    valveOnHotWater(hass, config.dhw && config.dhw.changeover_valve) === true;
 
   if (config.buffer) {
     const texts = textsFor(scene.hass());
@@ -6207,6 +6216,8 @@ function buildScene(card) {
   const heatpump = drawHeatPump(scene, { x: hpX, y: hpY, w: G.hp.w, h: hpHeight }, config.heatpump);
   scene.flags.heatpumpRunning = heatpump.running;
   scene.flags.heatpumpCooling = heatpump.cooling;
+  scene.flags.heatingPaused = (hass) =>
+    valveOnHotWater(hass, config.dhw && config.dhw.changeover_valve) === true;
 
   let woodStove = null;
   if (config.wood_stove) {

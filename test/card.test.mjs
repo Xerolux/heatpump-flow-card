@@ -5223,3 +5223,93 @@ test("a changeover valve decides whether the tank is loading (#58)", async () =>
   assert.equal(await report(valve, "unavailable"), true, "a dead entity says nothing");
   assert.equal(await report(valve, "pending"), true, "an unknown wording says nothing");
 });
+
+test("a changeover valve on hot water parks every circuit without a pump of its own (#58)", async () => {
+  const read = (layout, valveState) =>
+    page.evaluate(
+      ({ layout, valveState }) => {
+        const card = document.createElement("heatpump-flow-card");
+        card.setConfig({
+          type: "custom:heatpump-flow-card",
+          layout,
+          buffer: false,
+          heatpump: { state_entity: "binary_sensor.compressor" },
+          dhw: { temp: "sensor.dhw_temperature", changeover_valve: "sensor.changeover_valve" },
+          circuits: [
+            { name: "climate", entity: "climate.living_room" },
+            { name: "mixer", valve: "sensor.circuit_a_mixer" },
+            { name: "pump", pump: "binary_sensor.circuit_a_pump" },
+            { name: "nothing" },
+          ],
+        });
+        const hass = window.makeHass("en");
+        hass.states = {
+          ...hass.states,
+          "binary_sensor.compressor": { state: "on", attributes: {} },
+          "sensor.dhw_temperature": { state: "60", attributes: { unit_of_measurement: "°C" } },
+          "sensor.changeover_valve": { state: valveState, attributes: {} },
+          "climate.living_room": { state: "heat", attributes: {} },
+          "sensor.circuit_a_mixer": { state: "64", attributes: { unit_of_measurement: "%" } },
+          "binary_sensor.circuit_a_pump": { state: "on", attributes: {} },
+        };
+        card.hass = hass;
+        document.body.appendChild(card);
+        const root = card.shadowRoot;
+        const result = {
+          dhw: root.querySelector(".hpfc-dhw").classList.contains("hpfc-running"),
+          circuits: [...root.querySelectorAll(".hpfc-circuit")].map((circuit) =>
+            circuit.classList.contains("hpfc-running")
+          ),
+        };
+        card.remove();
+        return result;
+      },
+      { layout, valveState }
+    );
+  for (const layout of ["dual", "narrow"]) {
+    const hotWater = await read(layout, "Warmwasser");
+    assert.equal(hotWater.dhw, true, `${layout}: the tank loads`);
+    assert.deepEqual(
+      hotWater.circuits,
+      [false, false, true, false],
+      `${layout}: only the circuit with its own pump keeps running`
+    );
+    const heating = await read(layout, "Heizen");
+    assert.equal(heating.dhw, false, `${layout}: the tank is not loading`);
+    assert.deepEqual(heating.circuits, [true, true, true, true], `${layout}: every circuit answers to its signal`);
+    const dead = await read(layout, "unavailable");
+    assert.deepEqual(dead.circuits, heating.circuits, `${layout}: a dead valve entity parks nothing`);
+  }
+});
+
+test("a hot-water status sensor alone parks no circuit", async () => {
+  const result = await page.evaluate(() => {
+    const card = document.createElement("heatpump-flow-card");
+    card.setConfig({
+      type: "custom:heatpump-flow-card",
+      layout: "dual",
+      buffer: false,
+      heatpump: { state_entity: "binary_sensor.compressor" },
+      dhw: { temp: "sensor.dhw_temperature", status: "sensor.hp_active_mode" },
+      circuits: [{ name: "nothing" }],
+    });
+    const hass = window.makeHass("en");
+    hass.states = {
+      ...hass.states,
+      "binary_sensor.compressor": { state: "on", attributes: {} },
+      "sensor.dhw_temperature": { state: "60", attributes: { unit_of_measurement: "°C" } },
+      "sensor.hp_active_mode": { state: "hotwater", attributes: {} },
+    };
+    card.hass = hass;
+    document.body.appendChild(card);
+    const root = card.shadowRoot;
+    const read = {
+      dhw: root.querySelector(".hpfc-dhw").classList.contains("hpfc-running"),
+      circuit: root.querySelector(".hpfc-circuit").classList.contains("hpfc-running"),
+    };
+    card.remove();
+    return read;
+  });
+  assert.equal(result.dhw, true, "the status loads the tank");
+  assert.equal(result.circuit, true, "and leaves the circuits to their own signals");
+});
