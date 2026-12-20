@@ -21,6 +21,35 @@ changes shipped with the next tagged release.
 
 ## [Unreleased]
 
+## [1.22.0] - 2026-12-20
+
+Plants whose changeover valve routes the heat pump either to the heating
+circuits or to the tank are drawn that way: one optional field names the valve,
+and hot water stops looking like heating.
+
+### ⚠️ Upgrade notes
+
+- **No configuration changes.** Every existing option works as before, and rolling back to 1.21.0 keeps every configuration working.
+- **One new optional field.** `dhw.changeover_valve` — nothing is required, so an existing card is unchanged until you name the valve.
+
+### ✨ New
+
+- **The changeover valve between heating and hot water (#58).** `dhw.changeover_valve` takes the controller's wording or a binary sensor. While the heat pump runs, hot water there loads the tank and stops every heating circuit without a pump of its own; one with a named pump follows it. With the heat pump standing still the valve changes nothing.
+
+### 🐛 Bugfixes
+
+- **The deviation bar speaks one unit.** A Fahrenheit room sensor against a Celsius setpoint drew a full bar for no deviation at all, and a plant reporting in °F read its bar almost twice too sensitive. Room and target are converted to Celsius before they are compared.
+- **The editor keeps a long-form deviation bar.** `target_bar: { source: flow, range: 4 }` showed as switched off, and switching it on saved a bare `true` in place of the long form. The switch now shows it as on, and the long form stays.
+- **Three stratification pills no longer sit on each other.** In the hot-water tank the layer pills overlapped by a few pixels, and an electric element crossed the middle one. The tank grows for three layers, and the element takes the gap the pills leave open.
+
+### 💼 Maintenance
+
+- **The overlap check sees three layers.** Two more stress configurations draw three pills, an element and the circulation pump: in a wide panel, and in the one-column scene with a buffer, which is wide enough for pills too.
+
+### ❤️ Thanks
+
+- Thanks to @steffenj87 for the report from a plant whose changeover valve does the switching between heating and hot water.
+
 ## [1.21.0] - 2026-12-15
 
 Fan speed readout for the heat pump, flow-based deviation bars on heating circuits, and an independent hot-water circulation pump.

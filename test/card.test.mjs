@@ -5185,3 +5185,500 @@ test("heat pump shows fan_speed readout and editor preserves it (#54)", async ()
   assert.match(res.text, /650/);
   assert.equal(res.fanSpeed, "sensor.hp_fan_speed");
 });
+
+test("a changeover valve decides whether the tank is loading (#58)", async () => {
+  const report = (valve, state) =>
+    page.evaluate(
+      ({ valve, state }) => {
+        const card = document.createElement("heatpump-flow-card");
+        card.setConfig({
+          type: "custom:heatpump-flow-card",
+          layout: "single",
+          buffer: false,
+          dhw: { temp: "sensor.dhw_temperature", pump: "binary_sensor.dhw_pump", changeover_valve: valve },
+        });
+        const hass = window.makeHass("en");
+        hass.states = {
+          ...hass.states,
+          "sensor.dhw_temperature": { state: "60", attributes: { unit_of_measurement: "°C" } },
+          "binary_sensor.dhw_pump": { state: "on", attributes: {} },
+          "sensor.changeover_valve": { state, attributes: {} },
+        };
+        card.hass = hass;
+        document.body.appendChild(card);
+        const running = card.shadowRoot.querySelector(".hpfc-dhw").classList.contains("hpfc-running");
+        card.remove();
+        return running;
+      },
+      { valve, state }
+    );
+  const valve = "sensor.changeover_valve";
+  // Without the valve the charging pump says "loading"; only the valve can say otherwise.
+  assert.equal(await report(valve, "Warmwasser"), true, "Warmwasser means loading");
+  assert.equal(await report(valve, "Heizen"), false, "Heizen means the heat pump is busy elsewhere");
+  assert.equal(await report(valve, "on"), true, "a binary sensor: on is hot water");
+  assert.equal(await report(valve, "off"), false, "a binary sensor: off is heating");
+  assert.equal(await report({ entity: valve, invert: true }, "on"), false, "inverted: on is heating");
+  assert.equal(await report({ entity: valve, invert: true }, "off"), true, "inverted: off is hot water");
+  assert.equal(await report(valve, "unavailable"), true, "a dead entity says nothing");
+  assert.equal(await report(valve, "pending"), true, "an unknown wording says nothing");
+});
+
+test("a changeover valve on hot water parks every circuit without a pump of its own (#58)", async () => {
+  const read = (layout, valveState) =>
+    page.evaluate(
+      ({ layout, valveState }) => {
+        const card = document.createElement("heatpump-flow-card");
+        card.setConfig({
+          type: "custom:heatpump-flow-card",
+          layout,
+          buffer: false,
+          heatpump: { state_entity: "binary_sensor.compressor" },
+          dhw: { temp: "sensor.dhw_temperature", changeover_valve: "sensor.changeover_valve" },
+          circuits: [
+            { name: "climate", entity: "climate.living_room" },
+            { name: "mixer", valve: "sensor.circuit_a_mixer" },
+            { name: "pump", pump: "binary_sensor.circuit_a_pump" },
+            { name: "nothing" },
+          ],
+        });
+        const hass = window.makeHass("en");
+        hass.states = {
+          ...hass.states,
+          "binary_sensor.compressor": { state: "on", attributes: {} },
+          "sensor.dhw_temperature": { state: "60", attributes: { unit_of_measurement: "°C" } },
+          "sensor.changeover_valve": { state: valveState, attributes: {} },
+          "climate.living_room": { state: "heat", attributes: {} },
+          "sensor.circuit_a_mixer": { state: "64", attributes: { unit_of_measurement: "%" } },
+          "binary_sensor.circuit_a_pump": { state: "on", attributes: {} },
+        };
+        card.hass = hass;
+        document.body.appendChild(card);
+        const root = card.shadowRoot;
+        const result = {
+          dhw: root.querySelector(".hpfc-dhw").classList.contains("hpfc-running"),
+          circuits: [...root.querySelectorAll(".hpfc-circuit")].map((circuit) =>
+            circuit.classList.contains("hpfc-running")
+          ),
+        };
+        card.remove();
+        return result;
+      },
+      { layout, valveState }
+    );
+  for (const layout of ["dual", "narrow"]) {
+    const hotWater = await read(layout, "Warmwasser");
+    assert.equal(hotWater.dhw, true, `${layout}: the tank loads`);
+    assert.deepEqual(
+      hotWater.circuits,
+      [false, false, true, false],
+      `${layout}: only the circuit with its own pump keeps running`
+    );
+    const heating = await read(layout, "Heizen");
+    assert.equal(heating.dhw, false, `${layout}: the tank is not loading`);
+    assert.deepEqual(heating.circuits, [true, true, true, true], `${layout}: every circuit answers to its signal`);
+    const dead = await read(layout, "unavailable");
+    assert.deepEqual(dead.circuits, heating.circuits, `${layout}: a dead valve entity parks nothing`);
+  }
+});
+
+test("a hot-water status sensor alone parks no circuit", async () => {
+  const result = await page.evaluate(() => {
+    const card = document.createElement("heatpump-flow-card");
+    card.setConfig({
+      type: "custom:heatpump-flow-card",
+      layout: "dual",
+      buffer: false,
+      heatpump: { state_entity: "binary_sensor.compressor" },
+      dhw: { temp: "sensor.dhw_temperature", status: "sensor.hp_active_mode" },
+      circuits: [{ name: "nothing" }],
+    });
+    const hass = window.makeHass("en");
+    hass.states = {
+      ...hass.states,
+      "binary_sensor.compressor": { state: "on", attributes: {} },
+      "sensor.dhw_temperature": { state: "60", attributes: { unit_of_measurement: "°C" } },
+      "sensor.hp_active_mode": { state: "hotwater", attributes: {} },
+    };
+    card.hass = hass;
+    document.body.appendChild(card);
+    const root = card.shadowRoot;
+    const read = {
+      dhw: root.querySelector(".hpfc-dhw").classList.contains("hpfc-running"),
+      circuit: root.querySelector(".hpfc-circuit").classList.contains("hpfc-running"),
+    };
+    card.remove();
+    return read;
+  });
+  assert.equal(result.dhw, true, "the status loads the tank");
+  assert.equal(result.circuit, true, "and leaves the circuits to their own signals");
+});
+
+test("the editor offers the changeover valve and keeps its round-trip (#58)", async () => {
+  const result = await page.evaluate(() => {
+    const editor = document.createElement("heatpump-flow-card-editor");
+    const config = {
+      type: "custom:heatpump-flow-card",
+      layout: "full",
+      dhw: { changeover_valve: { entity: "binary_sensor.valve", invert: true } },
+    };
+    editor.setConfig(config);
+    const data = editor._toData(config);
+    const schema = editor._schema(data, editor._texts);
+    const section = schema.find((row) => row.name === "dhw");
+    const names = section.schema.flatMap((row) =>
+      row.type === "grid" ? row.schema.map((field) => field.name) : [row.name]
+    );
+    return { names, roundTrip: editor._toConfig(data).dhw, label: editor._texts.changeover_valve };
+  });
+  assert.ok(result.names.includes("changeover_valve"), "dhw editor is missing changeover_valve");
+  assert.deepEqual(result.roundTrip.changeover_valve, { entity: "binary_sensor.valve", invert: true });
+  assert.ok(result.label, "the editor label is missing");
+});
+
+test("the deviation bar compares room and target in one unit", async () => {
+  const read = (room, roomUnit, target, targetUnit) =>
+    page.evaluate(
+      ({ room, roomUnit, target, targetUnit }) => {
+        const card = document.createElement("heatpump-flow-card");
+        card.setConfig({
+          type: "custom:heatpump-flow-card",
+          layout: "dual",
+          buffer: false,
+          circuits: [
+            {
+              type: "underfloor",
+              room_temp: { entity: "sensor.room", unit: roomUnit },
+              target_temp: { entity: "number.room_setpoint", unit: targetUnit },
+              target_bar: true,
+            },
+          ],
+        });
+        const hass = window.makeHass("en");
+        hass.states = {
+          ...hass.states,
+          "sensor.room": { state: String(room), attributes: { unit_of_measurement: roomUnit } },
+          "number.room_setpoint": { state: String(target), attributes: { unit_of_measurement: targetUnit } },
+        };
+        card.hass = hass;
+        document.body.appendChild(card);
+        const fill = card.shadowRoot.querySelector(".hpfc-target-fill");
+        const result = {
+          hidden: fill.style.display === "none",
+          height: Number(fill.getAttribute("height")),
+        };
+        card.remove();
+        return result;
+      },
+      { room, roomUnit, target, targetUnit }
+    );
+  // 68 °F are 20 °C: a Fahrenheit room sensor against a Celsius setpoint is no deviation at all.
+  assert.deepEqual(await read(68, "°F", 20, "°C"), { hidden: true, height: 0 }, "68 °F against 20 °C");
+  // One kelvin of deviation fills a quarter of the ±2 °C bar, in either unit the plant reports.
+  const celsius = await read(19, "°C", 20, "°C");
+  const fahrenheit = await read(66.2, "°F", 68, "°F");
+  assert.ok(celsius.height > 0 && fahrenheit.height > 0, "both draw a bar");
+  assert.ok(Math.abs(celsius.height - fahrenheit.height) < 1.5, `${celsius.height} vs ${fahrenheit.height} px`);
+});
+
+test("the editor shows a long-form deviation bar as on and keeps its source and range", async () => {
+  const result = await page.evaluate(() => {
+    const editor = document.createElement("heatpump-flow-card-editor");
+    const config = {
+      type: "custom:heatpump-flow-card",
+      layout: "full",
+      circuits: [
+        {
+          type: "underfloor",
+          flow_temp: "sensor.circuit_a_flow",
+          room_temp: "sensor.bathroom_temperature",
+          target_temp: "number.room_setpoint",
+          target_bar: { source: "flow", range: 4 },
+        },
+      ],
+    };
+    editor.setConfig(config);
+    const data = editor._toData(config);
+    const shown = data.circuit_1.target_bar;
+    const untouched = editor._toConfig(data).circuits[0].target_bar;
+    // The user switches the bar off, then on again: on means the bar as it was configured.
+    data.circuit_1.target_bar = false;
+    const off = editor._toConfig(data).circuits[0].target_bar;
+    data.circuit_1.target_bar = true;
+    const onAgain = editor._toConfig(data).circuits[0].target_bar;
+    return { shown, untouched, off, onAgain };
+  });
+  assert.equal(result.shown, true, "the toggle shows the bar as on");
+  assert.deepEqual(result.untouched, { source: "flow", range: 4 }, "untouched, the long form survives");
+  assert.equal(result.off, false, "off removes the bar, the way the editor writes any switched-off toggle");
+  assert.deepEqual(result.onAgain, { source: "flow", range: 4 }, "switched on again, the long form returns");
+});
+
+test("three stratification pills in the hot-water tank keep clear of each other and of the element", async () => {
+  const read = (layout, withHeater) =>
+    page.evaluate(
+      ({ layout, withHeater }) => {
+        const card = document.createElement("heatpump-flow-card");
+        card.setConfig({
+          type: "custom:heatpump-flow-card",
+          layout,
+          buffer: false,
+          dhw: {
+            temp: "sensor.dhw_temperature",
+            top: "sensor.dhw_top",
+            middle: "sensor.dhw_middle",
+            bottom: "sensor.dhw_bottom",
+            circulation: "binary_sensor.dhw_circulation_pump",
+            ...(withHeater ? { heater: "switch.tank_heater", heater_power: "sensor.tank_heater_power" } : {}),
+          },
+        });
+        const hass = window.makeHass("en");
+        hass.states = {
+          ...hass.states,
+          "sensor.dhw_top": { state: "58", attributes: { unit_of_measurement: "°C" } },
+          "sensor.dhw_middle": { state: "45", attributes: { unit_of_measurement: "°C" } },
+          "sensor.dhw_bottom": { state: "38", attributes: { unit_of_measurement: "°C" } },
+          "switch.tank_heater": { state: "on", attributes: {} },
+          "sensor.tank_heater_power": { state: "1500", attributes: { unit_of_measurement: "W" } },
+        };
+        card.hass = hass;
+        document.body.appendChild(card);
+        // The tank is drawn in the node layer beside its panel; without a
+        // buffer tank every pill on the card belongs to the hot-water tank.
+        const root = card.shadowRoot;
+        const pills = [...root.querySelectorAll(".hpfc-tank-pill rect")].map((rect) => ({
+          top: Number(rect.getAttribute("y")),
+          bottom: Number(rect.getAttribute("y")) + Number(rect.getAttribute("height")),
+        }));
+        const rod = root.querySelector(".hpfc-heater-rod");
+        const rodY = rod ? Number(rod.getAttribute("y1")) : null;
+        card.remove();
+        return { pills, rodY };
+      },
+      { layout, withHeater }
+    );
+  // Panels from 290 px wide draw the layers as pills; narrower ones as readout columns.
+  for (const layout of ["single", "dual"]) {
+    const plain = await read(layout, false);
+    assert.equal(plain.pills.length, 3, `${layout}: the three layers are drawn as pills`);
+    for (let i = 1; i < plain.pills.length; i++) {
+      assert.ok(plain.pills[i].top >= plain.pills[i - 1].bottom, `${layout}: pill ${i + 1} sits on pill ${i}`);
+    }
+    const heated = await read(layout, true);
+    assert.ok(heated.rodY !== null, `${layout}: the element is drawn`);
+    for (const pill of heated.pills) {
+      // The element's coil zigzags eight pixels around its rod.
+      const clear = heated.rodY + 8 <= pill.top || heated.rodY - 8 >= pill.bottom;
+      assert.ok(clear, `${layout}: the element crosses a pill (rod ${heated.rodY}, pill ${pill.top}–${pill.bottom})`);
+    }
+  }
+});
+
+test("an element pushed below the pills keeps its value readable", async () => {
+  const read = (threeLayers) =>
+    page.evaluate((threeLayers) => {
+      const card = document.createElement("heatpump-flow-card");
+      card.setConfig({
+        type: "custom:heatpump-flow-card",
+        layout: "single",
+        buffer: false,
+        dhw: {
+          temp: "sensor.dhw_temperature",
+          ...(threeLayers
+            ? { top: "sensor.dhw_top", middle: "sensor.dhw_middle", bottom: "sensor.dhw_bottom" }
+            : {}),
+          circulation: "binary_sensor.dhw_circulation_pump",
+          heater_power: "sensor.tank_heater_power",
+        },
+      });
+      card.hass = window.makeHass("en");
+      document.body.appendChild(card);
+      const heater = card.shadowRoot.querySelector(".hpfc-heater");
+      const result = { below: heater.classList.contains("hpfc-below") };
+      card.remove();
+      return result;
+    }, threeLayers);
+  // The value is white for the dark tank; under three pills it lands below the tank and needs the panel's own colour.
+  assert.deepEqual(await read(true), { below: true }, "under three pills the value sits below the tank");
+  assert.deepEqual(await read(false), { below: false }, "inside the tank the value stays white");
+});
+
+test("a changeover valve only speaks while the heat pump runs (#58)", async () => {
+  const read = (power, mode, valveState) =>
+    page.evaluate(
+      ({ power, mode, valveState }) => {
+        const card = document.createElement("heatpump-flow-card");
+        card.setConfig({
+          type: "custom:heatpump-flow-card",
+          layout: "single",
+          buffer: false,
+          heatpump: { power: "sensor.hp_power", mode: "sensor.hp_mode" },
+          dhw: {
+            temp: "sensor.dhw_temperature",
+            target_temp: "sensor.dhw_target",
+            changeover_valve: "sensor.changeover_valve",
+          },
+          circuits: [{ name: "mixer", valve: "sensor.circuit_a_mixer" }, { name: "nothing" }],
+        });
+        const hass = window.makeHass("en");
+        hass.states = {
+          ...hass.states,
+          "sensor.hp_power": { state: power, attributes: { unit_of_measurement: "W" } },
+          "sensor.hp_mode": { state: mode, attributes: {} },
+          "sensor.dhw_temperature": { state: "60", attributes: { unit_of_measurement: "°C" } },
+          "sensor.dhw_target": { state: "50", attributes: { unit_of_measurement: "°C" } },
+          "sensor.changeover_valve": { state: valveState, attributes: {} },
+          "sensor.circuit_a_mixer": { state: "64", attributes: { unit_of_measurement: "%" } },
+        };
+        card.hass = hass;
+        document.body.appendChild(card);
+        const root = card.shadowRoot;
+        const result = {
+          dhw: root.querySelector(".hpfc-dhw").classList.contains("hpfc-running"),
+          circuits: [...root.querySelectorAll(".hpfc-circuit")].map((circuit) =>
+            circuit.classList.contains("hpfc-running")
+          ),
+        };
+        card.remove();
+        return result;
+      },
+      { power, mode, valveState }
+    );
+  // Standing still, a valve rests where its last cycle left it: the tank is at
+  // its target and nothing but the valve would call it loading.
+  const idle = await read("0", "Hot Water", "Warmwasser");
+  assert.equal(idle.dhw, false, "a valve resting on hot water loads nothing while the heat pump stands still");
+  assert.deepEqual(idle.circuits, [true, false], "standing still, the circuits answer to their own signals");
+  // Defrosting takes its heat from the tank side, so the tank is not loading -
+  // but no heating circuit is served either.
+  const defrost = await read("900", "Defrost", "Warmwasser");
+  assert.equal(defrost.dhw, false, "defrosting, the valve's position does not load the tank");
+  assert.deepEqual(defrost.circuits, [false, false], "defrosting on hot water still serves no circuit");
+  const running = await read("900", "Hot Water", "Warmwasser");
+  assert.equal(running.dhw, true, "running, the valve loads the tank");
+  assert.deepEqual(running.circuits, [false, false], "running on hot water, the valve parks the circuits");
+});
+
+test("an element in the buffer tank keeps its place", async () => {
+  const read = (layout, layers, solar) =>
+    page.evaluate(
+      ({ layout, layers, solar }) => {
+        const card = document.createElement("heatpump-flow-card");
+        card.setConfig({
+          type: "custom:heatpump-flow-card",
+          layout,
+          buffer: {
+            heater: "switch.buffer_heater",
+            ...(layers
+              ? { top: "sensor.buffer_top", middle: "sensor.buffer_middle", bottom: "sensor.buffer_bottom" }
+              : {}),
+          },
+          ...(solar ? { solar: { pump: "binary_sensor.solar_pump" } } : {}),
+          dhw: { temp: "sensor.dhw_temperature" },
+        });
+        const hass = window.makeHass("en");
+        hass.states = {
+          ...hass.states,
+          "sensor.buffer_top": { state: "60", attributes: { unit_of_measurement: "°C" } },
+          "sensor.buffer_middle": { state: "50", attributes: { unit_of_measurement: "°C" } },
+          "sensor.buffer_bottom": { state: "40", attributes: { unit_of_measurement: "°C" } },
+          "switch.buffer_heater": { state: "on", attributes: {} },
+        };
+        card.hass = hass;
+        document.body.appendChild(card);
+        // The buffer is the first tank drawn.
+        const tank = card.shadowRoot.querySelector(".hpfc-tank");
+        const outline = tank.querySelector(".hpfc-tank-outline");
+        const top = Number(outline.getAttribute("y"));
+        const bottom = top + Number(outline.getAttribute("height"));
+        const rod = tank.querySelector(".hpfc-heater-rod");
+        const value = tank.querySelector(".hpfc-heater-value");
+        const result = {
+          rodY: rod ? Number(rod.getAttribute("y1")) : null,
+          valueY: value ? Number(value.getAttribute("y")) : null,
+          top,
+          bottom,
+          solarCoil: Boolean(tank.querySelector(".hpfc-coil")),
+        };
+        card.remove();
+        return result;
+      },
+      { layout, layers, solar }
+    );
+  for (const layout of ["single", "dual", "narrow"]) {
+    for (const layers of [false, true]) {
+      for (const solar of layout === "narrow" ? [false] : [false, true]) {
+        const where = `${layout}, ${layers ? "three" : "no"} layers${solar ? ", solar" : ""}`;
+        const result = await read(layout, layers, solar);
+        assert.ok(result.rodY !== null, `${where}: the element is drawn`);
+        assert.equal(result.solarCoil, solar, `${where}: a solar circuit draws its coil`);
+        // The place the element always had: the middle of the tank, below the
+        // middle pill, clear of the solar coil, its value inside the tank.
+        const middle = result.top + (result.bottom - result.top) * 0.55;
+        assert.ok(Math.abs(result.rodY - middle) < 1, `${where}: the rod sits at ${result.rodY}, not at ${middle}`);
+        if (solar) {
+          // The coil occupies the bottom 52 pixels of the tank.
+          assert.ok(result.rodY + 8 < result.bottom - 52, `${where}: the rod crosses the solar coil`);
+        }
+        assert.ok(result.valueY <= result.bottom, `${where}: the value leaves the tank`);
+      }
+    }
+  }
+});
+
+test("a narrow card with a buffer gives three hot-water pills room", async () => {
+  const read = (withHeater) =>
+    page.evaluate((withHeater) => {
+      const card = document.createElement("heatpump-flow-card");
+      card.setConfig({
+        type: "custom:heatpump-flow-card",
+        layout: "narrow",
+        buffer: {},
+        dhw: {
+          temp: "sensor.dhw_temperature",
+          top: "sensor.dhw_top",
+          middle: "sensor.dhw_middle",
+          bottom: "sensor.dhw_bottom",
+          circulation: "binary_sensor.dhw_circulation_pump",
+          ...(withHeater ? { heater_power: "sensor.tank_heater_power" } : {}),
+        },
+      });
+      card.hass = window.makeHass("en");
+      document.body.appendChild(card);
+      // The hot-water tank is the last tank drawn, after the buffer.
+      const tanks = [...card.shadowRoot.querySelectorAll(".hpfc-tank")];
+      const tank = tanks[tanks.length - 1];
+      const outline = tank.querySelector(".hpfc-tank-outline");
+      const bottom = Number(outline.getAttribute("y")) + Number(outline.getAttribute("height"));
+      const pills = [...tank.querySelectorAll(".hpfc-tank-pill rect")].map((rect) => ({
+        top: Number(rect.getAttribute("y")),
+        bottom: Number(rect.getAttribute("y")) + Number(rect.getAttribute("height")),
+      }));
+      const rod = tank.querySelector(".hpfc-heater-rod");
+      const value = tank.querySelector(".hpfc-heater-value");
+      const result = {
+        pills,
+        bottom,
+        rodY: rod ? Number(rod.getAttribute("y1")) : null,
+        valueY: value ? Number(value.getAttribute("y")) : null,
+        below: Boolean(tank.querySelector(".hpfc-heater.hpfc-below")),
+      };
+      card.remove();
+      return result;
+    }, withHeater);
+  // A buffer widens the one column past the width from which the layers are
+  // drawn as pills.
+  const plain = await read(false);
+  assert.equal(plain.pills.length, 3, "with a buffer the narrow card draws the layers as pills");
+  for (let i = 1; i < plain.pills.length; i++) {
+    assert.ok(plain.pills[i].top >= plain.pills[i - 1].bottom, `pill ${i + 1} sits on pill ${i}`);
+  }
+  const heated = await read(true);
+  assert.ok(heated.rodY !== null, "the element is drawn");
+  for (const pill of heated.pills) {
+    const clear = heated.rodY + 8 <= pill.top || heated.rodY - 8 >= pill.bottom;
+    assert.ok(clear, `the element crosses a pill (rod ${heated.rodY}, pill ${pill.top}–${pill.bottom})`);
+  }
+  // The value is white on the dark tank, so below the tank it needs the panel's colour.
+  assert.ok(heated.valueY <= heated.bottom || heated.below, "a value below the tank takes the panel's colour");
+});

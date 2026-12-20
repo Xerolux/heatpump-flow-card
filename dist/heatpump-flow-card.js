@@ -10,7 +10,7 @@
 (() => {
 "use strict";
 
-const CARD_VERSION = "1.21.0";
+const CARD_VERSION = "1.22.0";
 
 console.info(
   `%c HEATPUMP-FLOW-CARD %c v${CARD_VERSION} `,
@@ -2796,6 +2796,51 @@ function modeCategory(hass, field) {
   return null;
 }
 
+/** The binary readings a changeover valve can give, each naming its side. */
+const VALVE_HOT_WATER_WORDS = new Set(["on", "open", "true", "1"]);
+const VALVE_HEATING_WORDS = new Set(["off", "closed", "false", "0"]);
+
+/**
+ * Whether the changeover valve between heating and hot water routes the heat
+ * pump to the tank (#58). `true` on hot water, `false` on heating or any other
+ * position the card knows, `null` when the valve says nothing - no field, a
+ * dead entity, or a wording the card does not know. `invert: true` flips the
+ * binary readings of a valve whose "on" means heating.
+ */
+function valveOnHotWater(hass, field) {
+  if (!field || !field.entity) return null;
+  const st = stateOf(hass, field);
+  if (!st || isMissing(st)) return null;
+  const raw = field.attribute ? rawValue(hass, field) : st.state;
+  if (raw === undefined || raw === null || raw === "") return null;
+  const text = String(raw).trim().toLowerCase();
+  const flip = (onHotWater) => (field.invert ? !onHotWater : onHotWater);
+  if (VALVE_HOT_WATER_WORDS.has(text)) return flip(true);
+  if (VALVE_HEATING_WORDS.has(text)) return flip(false);
+  const num = Number(text.replace(",", "."));
+  if (Number.isFinite(num)) return flip(num > 0);
+  const category = modeCategory(hass, field);
+  if (category === "water") return true;
+  if (category && category !== "auto") return false;
+  return null;
+}
+
+/**
+ * The changeover valve's verdict while it means anything (#58). A valve shows
+ * where the heat pump sends its water, so it keeps quiet whenever a signal of
+ * the heat pump says it stands still: then the valve rests wherever its last
+ * cycle left it. A heat pump without any signal of its own leaves the valve
+ * to speak - it is the only thing on the card that moves.
+ */
+function routedValveOnHotWater(scene, hass, field) {
+  const heatpump = (scene.config && scene.config.heatpump) || {};
+  const signalled = ["state_entity", "power", "compressor", "entity", "mode"].some(
+    (key) => heatpump[key] && heatpump[key].entity
+  );
+  if (signalled && scene.flags.heatpumpRunning && !scene.flags.heatpumpRunning(hass)) return null;
+  return valveOnHotWater(hass, field);
+}
+
 /**
  * Whether the plant cools right now. An explicit `cooling` signal beats
  * everything (the way `defrost` does); otherwise the mode says it - a status
@@ -3450,6 +3495,10 @@ function drawWoodStove(scene, box, cfg) {
   return { group, running: (hass) => woodStoveRunning(hass, cfg) };
 }
 
+/** Where a tank's layer pills sit, as a share of its height. */
+const LAYER_SHARES = (count) =>
+  count === 1 ? [0.5] : count === 2 ? [0.26, 0.7] : [0.18, 0.47, 0.75];
+
 /** Vertical tank with a temperature gradient - used for buffer and DHW. */
 function drawTank(scene, box, cfg, options) {
   const opts = options || {};
@@ -3556,8 +3605,29 @@ function drawTank(scene, box, cfg, options) {
     // the rod would run, crossing the reading. Drop the element below it
     // (still clear of a solar coil, which occupies the bottom of the tank).
     const pilled = (opts.layers || []).filter((layer) => layer && layer.pill !== false).length;
-    const heaterY = tank.y + tank.h * (pilled === 1 ? (opts.coil ? 0.62 : 0.72) : 0.55);
+    let heaterY = tank.y + tank.h * (pilled === 1 ? (opts.coil ? 0.62 : 0.72) : 0.55);
+    // Only a tank grown for its three pills has room to move in: the
+    // hot-water panel's. The buffer keeps the element where it always ran,
+    // clear of a solar coil at its bottom.
+    if (opts.spreadPills && pilled >= 3) {
+      // Three pills leave no room between them: the rod takes the tallest
+      // gap they leave open, above the first or below the last.
+      const centres = LAYER_SHARES(pilled).map((share) => tank.h * share);
+      const edges = [0, ...centres.flatMap((centre) => [centre - 12, centre + 12]), tank.h];
+      let tallest = null;
+      for (let i = 0; i < edges.length; i += 2) {
+        if (edges[i + 1] - edges[i] >= 16 && (!tallest || edges[i + 1] - edges[i] > tallest[1] - tallest[0])) {
+          tallest = [edges[i], edges[i + 1]];
+        }
+      }
+      if (tallest) heaterY = tank.y + (tallest[0] + tallest[1]) / 2;
+    }
+    // A caption only fits under the element in a full height tank.
+    const roomy = tank.h >= 150;
     const heater = svgEl("g", { class: "hpfc-heater" });
+    // Pushed below the last pill, the value lands under the tank on the
+    // panel's light ground, and takes the panel's own colour there.
+    heater.classList.toggle("hpfc-below", heaterY + (roomy ? 31 : 17) > tank.y + tank.h);
     const coilStart = tank.x + tank.w * 0.42;
     const step = (tank.w * 0.58 - 12) / 5;
     let coil = `M ${coilStart} ${heaterY}`;
@@ -3568,8 +3638,6 @@ function drawTank(scene, box, cfg, options) {
       svgEl("line", { x1: tank.x + 8, y1: heaterY, x2: coilStart, y2: heaterY, class: "hpfc-heater-rod" })
     );
     heater.appendChild(svgEl("path", { d: coil, fill: "none", class: "hpfc-heater-rod" }));
-    // A caption only fits under the element in a full height tank.
-    const roomy = tank.h >= 150;
     const heaterName = roomy
       ? svgText(tank.x + tank.w / 2, heaterY + 17, "", {
           class: "hpfc-heater-name",
@@ -3639,8 +3707,7 @@ function drawTank(scene, box, cfg, options) {
   }
 
   const layers = opts.layers || [];
-  const positions =
-    layers.length === 1 ? [0.5] : layers.length === 2 ? [0.26, 0.7] : [0.18, 0.47, 0.75];
+  const positions = LAYER_SHARES(layers.length);
   layers.forEach((layer, index) => {
     if (layer.pill === false) return;
     const y = tank.y + tank.h * positions[index];
@@ -4729,6 +4796,13 @@ function circuitRunning(scene, cfg) {
       }
     }
 
+    // A changeover valve on hot water serves no heating circuit (#58): a
+    // circuit without a pump of its own is standing still, whatever its
+    // mixer, its climate entity or the running heat pump suggest. A circuit
+    // that names its pump keeps answering to it - a buffer can keep it
+    // circulating while the heat pump charges the tank.
+    if (scene.flags.heatingPaused && scene.flags.heatingPaused(hass)) return false;
+
     if (cfg.valve && cfg.valve.entity) {
       const value = numberValue(hass, cfg.valve);
       if (value !== null) return value > 0;
@@ -4792,6 +4866,23 @@ function circuitHeight(cfg) {
   return 134 + (targetBarShown(cfg) ? 48 : 0);
 }
 
+/** Panels this wide draw the hot-water tank's stratification as pills. */
+const DHW_PILL_WIDTH = 290;
+
+/**
+ * The height of the hot-water panel. A circulation pump takes a row of its
+ * own below the tank (#49). Three stratification pills - 24 pixels each, and
+ * an element that needs a gap of its own between or beside them - ask for a
+ * taller tank; a narrower panel shows the layers as readout columns instead.
+ */
+function dhwPanelHeight(cfg, roomy) {
+  if (!cfg) return 118;
+  const layers = ["top", "middle", "bottom"].filter((key) => cfg[key]).length;
+  const heater = Boolean(cfg.heater || cfg.heater_power || cfg.heater_temp || cfg.heater_mode);
+  const grow = roomy && layers === 3 ? (heater ? 44 : 28) : 0;
+  return (cfg.circulation ? 162 : 118) + grow;
+}
+
 /**
  * A compact vertical gauge for how far the room sits from its target: the
  * target is the middle, the reading fills downward (below, blue) or upward
@@ -4815,8 +4906,10 @@ function drawTargetBar(scene, group, box, cfg) {
   const currentField = targetBarCurrentField(cfg);
   scene.add(() => {
     const hass = scene.hass();
-    const current = numberValue(hass, currentField);
-    const target = numberValue(hass, cfg.target_temp);
+    // Both sides in Celsius first: a Fahrenheit room sensor against a
+    // Celsius setpoint is one reading, not two scales subtracted.
+    const current = tempCelsius(hass, currentField);
+    const target = tempCelsius(hass, cfg.target_temp);
     const unset = current === null || target === null;
     gauge.classList.toggle("hpfc-unset", unset);
     if (unset) return;
@@ -4967,6 +5060,16 @@ function drawDhw(scene, box, cfg, options) {
       if (category === "water") return true;
       if (category && category !== "auto") return false;
     }
+    // A changeover valve says where the heat pump's water goes: on hot water
+    // the tank is loading, routed to the heating circuits it is not (#58).
+    // It only speaks while the heat pump runs, and a defrosting heat pump
+    // draws its heat from the tank rather than adding any.
+    if (cfg.changeover_valve && cfg.changeover_valve.entity) {
+      const onHotWater = routedValveOnHotWater(scene, hass, cfg.changeover_valve);
+      if (onHotWater !== null) {
+        return onHotWater && heatPumpMode(hass, scene.config.heatpump || {}) !== "defrost";
+      }
+    }
     // Litres leaving the fresh-water station: someone is drawing water, so the
     // station is loading - whatever its circulation pump reports at the moment.
     if (cfg.flow_rate && cfg.flow_rate.entity) {
@@ -5029,7 +5132,7 @@ function drawDhw(scene, box, cfg, options) {
   // look.
   const layerKeys = ["top", "middle", "bottom"].filter((key) => cfg[key]);
   const stratified = layerKeys.length > 0;
-  const roomy = box.w >= 290;
+  const roomy = box.w >= DHW_PILL_WIDTH;
   const tankW = stratified && roomy ? 92 : 46;
   const layers = stratified
     ? layerKeys.map((key) => ({ label: texts[key], field: cfg[key], pill: roomy }))
@@ -5045,6 +5148,8 @@ function drawDhw(scene, box, cfg, options) {
     {
       radius: 16,
       layers,
+      // A tank grown for three pills lets the element take the gap they leave.
+      spreadPills: stratified && roomy,
       heater: cfg.heater,
       heaterPower: cfg.heater_power,
       heaterTemp: cfg.heater_temp,
@@ -5242,6 +5347,7 @@ const SECTION_FIELDS = {
     "flow_rate",
     "mode",
     "status",
+    "changeover_valve",
     "boost",
     "heater",
     "heater_power",
@@ -5742,7 +5848,6 @@ function buildNarrowScene(card, config) {
   // The same height in every layout: a dense one keeps its narrower width,
   // but a pump never sits on the values. A hot-water circulation pump takes
   // a row of its own below the tank (#49).
-  const dhwHeight = config.dhw && config.dhw.circulation ? 162 : 118;
   const hpHeight =
     G.hp.h +
     (config.heatpump.aux_heat || config.heatpump.aux_heat_power ? 42 : 0) +
@@ -5760,6 +5865,9 @@ function buildNarrowScene(card, config) {
   const returnRailX = flowRailX + 30;
   const width = returnRailX + G.pad + 4;
   const consumerW = flowRailX - 12 - G.pad;
+  // Without a buffer the one column is too narrow for stratification pills; a
+  // buffer widens it past that mark, and three pills need the taller tank.
+  const dhwHeight = dhwPanelHeight(config.dhw, consumerW >= DHW_PILL_WIDTH);
 
   const consumers = [];
   if (config.dhw) consumers.push({ kind: "dhw", cfg: config.dhw, h: dhwHeight });
@@ -5822,6 +5930,8 @@ function buildNarrowScene(card, config) {
   const heatpump = drawHeatPump(scene, { x: hpX, y: hpY, w: G.hp.w, h: hpHeight }, config.heatpump);
   scene.flags.heatpumpRunning = heatpump.running;
   scene.flags.heatpumpCooling = heatpump.cooling;
+  scene.flags.heatingPaused = (hass) =>
+    routedValveOnHotWater(scene, hass, config.dhw && config.dhw.changeover_valve) === true;
 
   if (config.buffer) {
     const texts = textsFor(scene.hass());
@@ -6049,7 +6159,7 @@ function buildScene(card) {
   // The same height in every layout: a dense one keeps its narrower width,
   // but a pump never sits on the values. A hot-water circulation pump takes
   // a row of its own below the tank (#49).
-  const dhwHeight = config.dhw && config.dhw.circulation ? 162 : 118;
+  const dhwHeight = dhwPanelHeight(config.dhw, consumerWidth >= DHW_PILL_WIDTH);
   const showSources = Boolean(config.pv || config.solar);
   const hpHeight =
     G.hp.h +
@@ -6171,6 +6281,8 @@ function buildScene(card) {
   const heatpump = drawHeatPump(scene, { x: hpX, y: hpY, w: G.hp.w, h: hpHeight }, config.heatpump);
   scene.flags.heatpumpRunning = heatpump.running;
   scene.flags.heatpumpCooling = heatpump.cooling;
+  scene.flags.heatingPaused = (hass) =>
+    routedValveOnHotWater(scene, hass, config.dhw && config.dhw.changeover_valve) === true;
 
   let woodStove = null;
   if (config.wood_stove) {
@@ -6811,6 +6923,7 @@ ha-card.hpfc-has-title { padding-top: 4px; }
 }
 .hpfc-heater-name { font-size: 10px; font-weight: 600; fill: #ffffff; opacity: 0.8; }
 .hpfc-heater-value { font-size: 11px; font-weight: 700; fill: #ffffff; opacity: 0.9; }
+.hpfc-heater.hpfc-below .hpfc-heater-value { fill: var(--primary-text-color); }
 .hpfc-heater.hpfc-on .hpfc-heater-rod { stroke: #fff3c4; animation: hpfc-glow 1.4s ease-in-out infinite; }
 
 .hpfc-status { fill: var(--hpfc-muted); opacity: 0.4; }
@@ -7544,6 +7657,7 @@ const EDITOR_TEXTS = {
     state_entity: "Running (binary sensor)",
     mode: "Operating mode (select / climate)",
     status: "Reported state (defrost, hot water …)",
+    changeover_valve: "Changeover valve heating / hot water",
     boost: "Boost (button / switch)",
     aux_heat: "Second heat generator",
     aux_heat_power: "Second heat generator, power",
@@ -7669,6 +7783,7 @@ const EDITOR_TEXTS = {
     state_entity: "Läuft (Binärsensor)",
     mode: "Betriebsart (select / climate)",
     status: "Gemeldeter Zustand (Abtauen, Warmwasser …)",
+    changeover_valve: "Umschaltventil Heizen / Warmwasser",
     boost: "Boost (button / switch)",
     aux_heat: "Zweiter Wärmeerzeuger",
     aux_heat_power: "Zweiter Wärmeerzeuger, Leistung",
@@ -7794,6 +7909,7 @@ const EDITOR_TEXTS = {
     state_entity: "En marche (capteur binaire)",
     mode: "Mode de fonctionnement (select / climate)",
     status: "État signalé (dégivrage, eau chaude …)",
+    changeover_valve: "Vanne d'inversion chauffage / eau chaude",
     boost: "Boost (bouton / interrupteur)",
     aux_heat: "Second générateur de chaleur",
     aux_heat_power: "Second générateur de chaleur, puissance",
@@ -7919,6 +8035,7 @@ const EDITOR_TEXTS = {
     state_entity: "In funzione (sensore binario)",
     mode: "Modalità di funzionamento (select / climate)",
     status: "Stato riportato (sbrinamento, acqua calda …)",
+    changeover_valve: "Valvola di commutazione riscaldamento / acqua calda",
     boost: "Boost (pulsante / interruttore)",
     aux_heat: "Secondo generatore di calore",
     aux_heat_power: "Secondo generatore di calore, potenza",
@@ -8044,6 +8161,7 @@ const EDITOR_TEXTS = {
     state_entity: "In bedrijf (binaire sensor)",
     mode: "Bedrijfsmodus (select / climate)",
     status: "Gerapporteerde status (ontdooien, warm water …)",
+    changeover_valve: "Omschakelklep verwarming / warm water",
     boost: "Boost (knop / schakelaar)",
     aux_heat: "Tweede warmtebron",
     aux_heat_power: "Tweede warmtebron, vermogen",
@@ -8169,6 +8287,7 @@ const EDITOR_TEXTS = {
     state_entity: "Praca (sensor binarny)",
     mode: "Tryb pracy (select / climate)",
     status: "Zgłaszany stan (odmrażanie, ciepła woda …)",
+    changeover_valve: "Zawór przełączający ogrzewanie / ciepła woda",
     boost: "Boost (przycisk / przełącznik)",
     aux_heat: "Drugie źródło ciepła",
     aux_heat_power: "Drugie źródło ciepła, moc",
@@ -8310,6 +8429,7 @@ const EDITOR_SECTIONS = {
     "target_temp",
     "mode",
     "status",
+    "changeover_valve",
     "boost",
     "pump",
     "circulation",
@@ -8629,6 +8749,12 @@ class HeatpumpFlowCardEditor extends HTMLElement {
     circuits.slice(0, MAX_CIRCUITS).forEach((circuit, index) => {
       data[`circuit_${index + 1}`] = simplify(circuit, `circuit_${index + 1}`);
       if (!data[`circuit_${index + 1}`].type) data[`circuit_${index + 1}`].type = "radiator";
+      // A deviation bar in long form (`{ source: flow, range: 4 }`) is parked
+      // with the other objects; its switch still has to say that it is on.
+      const form = data[`circuit_${index + 1}`];
+      if (form.target_bar === undefined && this._preserved[`circuit_${index + 1}.target_bar`]) {
+        form.target_bar = true;
+      }
     });
     return data;
   }
@@ -8682,7 +8808,11 @@ class HeatpumpFlowCardEditor extends HTMLElement {
       for (const preservedPath of Object.keys(this._preserved)) {
         if (!preservedPath.startsWith(`${path}.`)) continue;
         const key = preservedPath.slice(path.length + 1);
-        if (result[key] === undefined) result[key] = this._preserved[preservedPath];
+        // A switch that is on while its long form is parked keeps that long
+        // form: switching the bar on again means the bar as it was configured.
+        if (result[key] === undefined || (key === "target_bar" && result[key] === true)) {
+          result[key] = this._preserved[preservedPath];
+        }
       }
       return result;
     };

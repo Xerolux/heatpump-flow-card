@@ -282,6 +282,28 @@ const stressConfig = (name) => {
       circuits: [copy(c.circuits.circuits[0])],
     };
   }
+  if (name === "dhw-layers" || name === "dhw-layers-narrow") {
+    // three stratification pills, an element beside them and the circulation
+    // pump: in a wide panel, and in the one-column scene, which a buffer
+    // widens past the width that draws pills at all
+    const narrow = name === "dhw-layers-narrow";
+    return {
+      type: "custom:heatpump-flow-card",
+      layout: narrow ? "narrow" : "single",
+      heatpump: { power: "sensor.hp_power" },
+      buffer: narrow ? {} : false,
+      dhw: {
+        ...copy(c.full.dhw),
+        top: "sensor.dhw_top_temperature",
+        middle: "sensor.dhw_middle_temperature",
+        bottom: "sensor.dhw_bottom_temperature",
+        circulation: "binary_sensor.dhw_circulation_pump",
+        heater: "switch.tank_heater",
+        heater_power: "sensor.aux_heat_power",
+      },
+      circuits: [copy(c.circuits.circuits[0])],
+    };
+  }
   // the fullest bus there can be: six of its own nodes and four custom consumers
   const config = copy(c.electrics);
   config.pv = {
@@ -295,11 +317,22 @@ const stressConfig = (name) => {
   };
   return config;
 };
-const STRESS = ["long-names", "every-readout", "seven-circuits", "bare-circuits", "dhw-everything", "full-bus"];
+const STRESS = [
+  "long-names",
+  "every-readout",
+  "seven-circuits",
+  "bare-circuits",
+  "dhw-everything",
+  "dhw-layers",
+  "dhw-layers-narrow",
+  "full-bus",
+];
 
 /* Readings the stress configurations name that the demo does not have. */
 const STRESS_STATES = {
   "sensor.dhw_charge": { state: "64", attributes: { unit_of_measurement: "%" } },
+  "sensor.dhw_middle_temperature": { state: "46", attributes: { unit_of_measurement: "°C" } },
+  "switch.tank_heater": { state: "on", attributes: {} },
   "sensor.bathroom_humidity": { state: "47", attributes: { unit_of_measurement: "%" } },
   "sensor.hp_status_long": { state: "Heizen mit Übergabe über den Speicher", attributes: {} },
   ...Object.fromEntries(
