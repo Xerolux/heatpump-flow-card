@@ -21,6 +21,25 @@ changes shipped with the next tagged release.
 
 ## [Unreleased]
 
+## [1.22.0] - 2026-12-20
+
+Plants whose changeover valve routes the heat pump either to the heating
+circuits or to the tank are drawn that way: one optional field names the valve,
+and hot water stops looking like heating.
+
+### ⚠️ Upgrade notes
+
+- **No configuration changes.** Every existing option works as before, and rolling back to 1.21.0 keeps every configuration working.
+- **One new optional field.** `dhw.changeover_valve` — nothing is required, so an existing card is unchanged until you name the valve.
+
+### ✨ New
+
+- **The changeover valve between heating and hot water (#58).** `dhw.changeover_valve` takes the controller's wording or a binary sensor. On hot water the tank counts as loading and every heating circuit without a pump of its own stands still; a circuit that names its pump keeps showing what the pump reports.
+
+### ❤️ Thanks
+
+- Thanks to @steffenj87 for the report from a plant whose changeover valve does the switching between heating and hot water.
+
 ## [1.21.0] - 2026-12-15
 
 Fan speed readout for the heat pump, flow-based deviation bars on heating circuits, and an independent hot-water circulation pump.
