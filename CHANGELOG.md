@@ -21,6 +21,8 @@ changes shipped with the next tagged release.
 
 ## [Unreleased]
 
+## [1.23.0] - 2026-12-24
+
 A heating circuit can list every room on it, and answers to them. Where each
 thermostat of a floor can call for heat, the circuit shows them all — each with
 its demand and its temperature — instead of a single room reading, and a circuit
