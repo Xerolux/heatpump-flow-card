@@ -21,6 +21,7 @@ and can be pasted into a manual card editor as they are.
 | `13-viessmann-oil.yaml` | A Viessmann oil boiler instead of a heat pump, without a buffer tank — vendor neutral |
 | `14-history.yaml` | Sparklines behind the readouts, the day's energy chips and the seasonal performance factor |
 | `15-intermediate-circuit.yaml` | A hydraulic separation: the heat pump's intermediate circuit and the heating circuit behind it, four temperatures around the tank |
+| `16-several-rooms.yaml` | Every room on one heating circuit: five thermostats listed with their demand and their temperature |
 
 ## Every circuit keeps its own state
 
@@ -53,6 +54,33 @@ circuits:
     mode: select.hk_d_mode
     pump: binary_sensor.hk_d_pump
 ```
+
+## Several rooms on one circuit
+
+Where every thermostat of a floor can call for heat, `rooms` lists them on
+their heating circuit — a dot that is green while the room calls for heat, the
+room's name, and its temperature, two rooms to a line under the circuit's
+values. A tap operates the room.
+
+```yaml
+circuits:
+  - name: Underfloor heating
+    type: underfloor
+    pump: binary_sensor.circuit_a_pump
+    room_temp: climate.living_room      # the reading in its column, and the deviation bar's
+    target_temp: number.room_setpoint
+    target_bar: true
+    rooms:
+      - climate.living_room
+      - climate.bathroom
+      - entity: climate.kitchen         # a name of your own, where the entity's is too long
+        name: Kitchen
+      - climate.study
+      - sensor.bedroom_temperature      # a plain temperature sensor: no demand, no dot
+```
+
+Up to eight rooms; the panel grows a line for every two, and a narrow
+one-column panel stacks them one to a line. `room_temp` stays what it was.
 
 ## IDM heat pump
 

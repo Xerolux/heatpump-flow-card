@@ -304,6 +304,36 @@ const stressConfig = (name) => {
       circuits: [copy(c.circuits.circuits[0])],
     };
   }
+  if (name === "many-rooms" || name === "rooms-narrow") {
+    // every thermostat of a storey on one circuit (#60): five rooms under four
+    // readouts, the mode chip and the deviation bar on a dense panel - and the
+    // eight the list takes at most, one to a line in the one-column scene
+    const rooms = "abcdefgh".split("").map((letter) => `climate.room_${letter}`);
+    if (name === "rooms-narrow") {
+      return {
+        type: "custom:heatpump-flow-card",
+        layout: "narrow",
+        heatpump: { power: "sensor.hp_power" },
+        buffer: false,
+        circuits: [
+          {
+            type: "underfloor",
+            pump: "binary_sensor.circuit_a_pump",
+            room_temp: "sensor.bathroom_temperature",
+            target_temp: "number.room_setpoint",
+            target_bar: true,
+            rooms,
+          },
+        ],
+      };
+    }
+    const config = copy(c.compact);
+    const first = config.circuits[0];
+    first.target_bar = true;
+    // A plain sensor has no dot: the fifth room makes a line's widths differ.
+    first.rooms = [...rooms.slice(0, 4), "sensor.room_temperature"];
+    return config;
+  }
   // the fullest bus there can be: six of its own nodes and four custom consumers
   const config = copy(c.electrics);
   config.pv = {
@@ -326,6 +356,8 @@ const STRESS = [
   "dhw-layers",
   "dhw-layers-narrow",
   "full-bus",
+  "many-rooms",
+  "rooms-narrow",
 ];
 
 /* Readings the stress configurations name that the demo does not have. */
@@ -335,10 +367,36 @@ const STRESS_STATES = {
   "switch.tank_heater": { state: "on", attributes: {} },
   "sensor.bathroom_humidity": { state: "47", attributes: { unit_of_measurement: "%" } },
   "sensor.hp_status_long": { state: "Heizen mit Übergabe über den Speicher", attributes: {} },
+  "sensor.room_temperature": { state: "21.37", attributes: { unit_of_measurement: "°C" } },
   ...Object.fromEntries(
     "ABCD".split("").map((letter) => [
       `sensor.node_${letter}`,
       { state: "400", attributes: { unit_of_measurement: "W", device_class: "power" } },
+    ])
+  ),
+  // the rooms of a storey: long names, alternating demand, the last one unreadable
+  ...Object.fromEntries(
+    [
+      "Woonkamer",
+      "Badkamer",
+      "Kinderkamer boven",
+      "Slaapkamer",
+      "Logeerkamer",
+      "Werkkamer",
+      "Berdkamer",
+      "Gastenkamer",
+    ].map((friendly_name, index) => [
+      `climate.room_${"abcdefgh"[index]}`,
+      {
+        state: index === 7 ? "unavailable" : index % 2 ? "heat" : "off",
+        attributes: {
+          friendly_name,
+          hvac_modes: ["off", "heat"],
+          hvac_action: index % 2 ? "heating" : "idle",
+          current_temperature: 18.4 + index,
+          temperature: 20,
+        },
+      },
     ])
   ),
 };
