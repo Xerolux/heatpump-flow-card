@@ -6112,6 +6112,269 @@ test("a room without a state yet is watched, and appears with its first reading 
   assert.equal(result.sameRow, true);
 });
 
+test("the editor offers a circuit's rooms and keeps their round-trip (#60)", async () => {
+  const result = await page.evaluate(() => {
+    const editor = document.createElement("heatpump-flow-card-editor");
+    const rooms = ["climate.living_room", { entity: "climate.bathroom", name: "Badkamer" }];
+    const config = {
+      type: "custom:heatpump-flow-card",
+      layout: "full",
+      circuits: [{ type: "underfloor", pump: "binary_sensor.circuit_a_pump", rooms }],
+    };
+    editor.setConfig(config);
+    const data = editor._toData(config);
+    const schema = editor._schema(data, editor._texts);
+    const circuit = schema.find((row) => row.name === "circuit_1");
+    const fields = circuit.schema.flatMap((row) => (row.type === "grid" ? row.schema : [row]));
+    const room = fields.filter((row) => row.name.startsWith("room_2_"));
+    const saved = editor._toConfig(data).circuits[0];
+    // A single entity id in place of the list is one room.
+    const bare = editor._toConfig(editor._toData({ ...config, circuits: [{ type: "underfloor", rooms: "climate.living_room" }] }));
+    return {
+      shown: {
+        rooms_count: data.circuit_1.rooms_count,
+        room_1_entity: data.circuit_1.room_1_entity,
+        room_1_name: data.circuit_1.room_1_name,
+        room_2_entity: data.circuit_1.room_2_entity,
+        room_2_name: data.circuit_1.room_2_name,
+      },
+      names: fields.map((row) => row.name),
+      room: room.map((row) => ({ name: row.name, label: row.label })),
+      rooms: saved.rooms,
+      bare: bare.circuits[0].rooms,
+      vocabulary: Object.keys(saved).some((key) => key === "rooms_count" || key.startsWith("room_") && key !== "room_temp"),
+    };
+  });
+  assert.deepEqual(result.shown, {
+    rooms_count: 2,
+    room_1_entity: "climate.living_room",
+    room_1_name: "",
+    room_2_entity: "climate.bathroom",
+    room_2_name: "Badkamer",
+  });
+  for (const name of ["rooms_count", "room_1_entity", "room_1_name", "room_2_entity", "room_2_name"]) {
+    assert.ok(result.names.includes(name), `the circuit's form is missing ${name}`);
+  }
+  assert.deepEqual(
+    result.room,
+    [
+      { name: "room_2_entity", label: "Room 2 – Entity (tap to switch)" },
+      { name: "room_2_name", label: "Room 2 – Name" },
+    ],
+    "a room is asked for its entity and its name, under its own number"
+  );
+  assert.deepEqual(result.rooms, ["climate.living_room", { entity: "climate.bathroom", name: "Badkamer" }]);
+  assert.deepEqual(result.bare, ["climate.living_room"]);
+  assert.equal(result.vocabulary, false, "the form's own keys never reach the configuration");
+});
+
+test("a room added, removed or renamed in the editor reaches the configuration (#60)", async () => {
+  const result = await page.evaluate(() => {
+    const editor = document.createElement("heatpump-flow-card-editor");
+    const config = {
+      type: "custom:heatpump-flow-card",
+      layout: "full",
+      circuits: [{ type: "underfloor", pump: "binary_sensor.circuit_a_pump", rooms: ["climate.living_room"] }],
+    };
+    editor.setConfig(config);
+    const data = editor._toData(config);
+    const stamps = [editor._schemaStamp(data)];
+    // The user adds a room, and names the first one.
+    data.circuit_1.rooms_count = 2;
+    data.circuit_1.room_2_entity = "climate.bathroom";
+    data.circuit_1.room_2_name = "Bad";
+    data.circuit_1.room_1_name = "Living";
+    stamps.push(editor._schemaStamp(data));
+    const added = editor._toConfig(data).circuits[0].rooms;
+    const names = editor
+      ._schema(data, editor._texts)
+      .find((row) => row.name === "circuit_1")
+      .schema.flatMap((row) => (row.type === "grid" ? row.schema : [row]))
+      .map((row) => row.name);
+    // A room without an entity is no room.
+    data.circuit_1.room_1_entity = "";
+    data.circuit_1.room_1_name = "Nowhere";
+    const blank = editor._toConfig(data).circuits[0].rooms;
+    // The user takes the rooms away again; what the removed rows still say must not matter.
+    data.circuit_1.rooms_count = 0;
+    const none = editor._toConfig(data).circuits[0];
+    // More rooms than the card draws are shown as the eight it draws.
+    const ten = "abcdefghij".split("").map((letter) => `climate.room_${letter}`);
+    const capped = editor._toConfig(editor._toData({ ...config, circuits: [{ type: "underfloor", rooms: ten }] }));
+    return {
+      stamps,
+      names,
+      added,
+      blank,
+      none: Object.keys(none),
+      capped: capped.circuits[0].rooms.length,
+    };
+  });
+  assert.notEqual(result.stamps[0], result.stamps[1], "another room is another shape: the form is rebuilt for it");
+  assert.ok(result.names.includes("room_2_entity"), "the rebuilt form asks for the second room");
+  assert.deepEqual(result.added, [{ entity: "climate.living_room", name: "Living" }, { entity: "climate.bathroom", name: "Bad" }]);
+  assert.deepEqual(result.blank, [{ entity: "climate.bathroom", name: "Bad" }]);
+  assert.equal(result.none.includes("rooms"), false, "no rooms left, no list written");
+  assert.deepEqual(
+    result.none.filter((key) => key.startsWith("room_") && key !== "room_temp"),
+    [],
+    "and nothing of the form's rooms is written either"
+  );
+  assert.equal(result.capped, 8);
+});
+
+test("a room row the editor adds is still there to be filled (#60)", async () => {
+  const result = await page.evaluate(() => {
+    const editor = document.createElement("heatpump-flow-card-editor");
+    editor.setConfig({
+      type: "custom:heatpump-flow-card",
+      layout: "full",
+      circuits: [{ type: "underfloor", rooms: ["climate.living_room"] }],
+    });
+    const form = () => editor._form.data.circuit_1;
+    const rows = () =>
+      editor._form.schema
+        .find((row) => row.name === "circuit_1")
+        .schema.flatMap((row) => (row.type === "grid" ? row.schema : [row]))
+        .map((row) => row.name);
+    // What the form does on every change: the editor writes the configuration
+    // and hands it to the form again.
+    const edit = (patch) => {
+      const event = new Event("value-changed", { bubbles: true, composed: true });
+      event.detail = { value: { ...editor._form.data, circuit_1: { ...form(), ...patch } } };
+      editor._form.dispatchEvent(event);
+    };
+    const atStart = [form().rooms_count, rows().includes("room_2_entity")];
+    // The user asks for a second room, and has not named it yet.
+    edit({ rooms_count: 2 });
+    const raised = {
+      count: form().rooms_count,
+      row: [form().room_2_entity, form().room_2_name],
+      asks: rows().includes("room_2_entity"),
+      saved: editor._config.circuits[0].rooms,
+    };
+    // Home Assistant hands the saved configuration back, as it does after every change.
+    editor.setConfig(editor._config);
+    const handedBack = [form().rooms_count, form().room_2_entity];
+    // Now the room gets its thermostat.
+    edit({ room_2_entity: "climate.bathroom", room_2_name: "Bad" });
+    const filled = { saved: editor._config.circuits[0].rooms, asks: rows().includes("room_3_entity") };
+    // A fresh editor, as after saving and opening the card again, shows what was saved.
+    const fresh = document.createElement("heatpump-flow-card-editor");
+    fresh.setConfig({ ...editor._config, circuits: [{ type: "underfloor", rooms: ["climate.living_room"] }] });
+    fresh._form.dispatchEvent(
+      Object.assign(new Event("value-changed", { bubbles: true, composed: true }), {
+        detail: { value: { ...fresh._form.data, circuit_1: { ...fresh._form.data.circuit_1, rooms_count: 3 } } },
+      })
+    );
+    const third = [fresh._form.data.circuit_1.rooms_count, fresh._config.circuits[0].rooms.length];
+    // A configuration from elsewhere - pasted into the YAML editor, say -
+    // is shown as it is; the rows this editor once showed are not its rows.
+    editor.setConfig({ ...editor._config, circuits: [{ type: "underfloor", rooms: ["climate.study"] }] });
+    const pasted = [form().rooms_count, form().room_2_entity];
+    return { atStart, raised, handedBack, filled, third, pasted };
+  });
+  assert.deepEqual(result.atStart, [1, false]);
+  assert.deepEqual(
+    result.raised,
+    {
+      count: 2,
+      row: ["", ""],
+      asks: true,
+      saved: ["climate.living_room"],
+    },
+    "the new row stays, empty, and is no room in the configuration until it has an entity"
+  );
+  assert.deepEqual(result.handedBack, [2, ""], "nor does the way through the configuration take it away");
+  assert.deepEqual(result.filled, {
+    saved: ["climate.living_room", { entity: "climate.bathroom", name: "Bad" }],
+    asks: false,
+  });
+  assert.deepEqual(result.third, [3, 1], "a row that is asked for and left empty is not saved with the card");
+  assert.deepEqual(result.pasted, [1, undefined], "a configuration from elsewhere is shown as it is");
+});
+
+test("a circuit added in the editor through the count opens without rooms, and takes some (#60)", async () => {
+  const result = await page.evaluate(() => {
+    const editor = document.createElement("heatpump-flow-card-editor");
+    editor.setConfig({ type: "custom:heatpump-flow-card", layout: "full", circuits: false });
+    const change = (value) => {
+      const event = new Event("value-changed", { bubbles: true, composed: true });
+      event.detail = { value: { ...editor._form.data, ...value } };
+      editor._form.dispatchEvent(event);
+    };
+    change({ circuit_count: 1 });
+    const added = {
+      circuits: editor._config.circuits.length,
+      rooms: Object.keys(editor._config.circuits[0]).includes("rooms"),
+      asks: editor._form.data.circuit_1.rooms_count,
+    };
+    change({ circuit_1: { ...editor._form.data.circuit_1, rooms_count: 1 } });
+    const firstRow = [editor._form.data.circuit_1.room_1_entity, editor._config.circuits[0].rooms];
+    // Another circuit comes; the first keeps its row.
+    change({ circuit_count: 2 });
+    const second = [editor._form.data.circuit_2.rooms_count, editor._form.data.circuit_1.rooms_count];
+    // The second circuit goes again, and comes back new: it has no rooms.
+    change({ circuit_count: 1 });
+    change({ circuit_count: 2 });
+    const fresh = editor._form.data.circuit_2.rooms_count;
+    return { added, firstRow, second, fresh };
+  });
+  assert.deepEqual(result.added, { circuits: 1, rooms: false, asks: 0 });
+  assert.deepEqual(result.firstRow, ["", undefined], "a new circuit's first room row is empty, and no room is written for it");
+  assert.deepEqual(result.second, [0, 1]);
+  assert.equal(result.fresh, 0, "a circuit that comes back new does not inherit rows");
+});
+
+test("the editor keeps what it does not show of a room as long as the room stays the same (#60)", async () => {
+  const result = await page.evaluate(() => {
+    const editor = document.createElement("heatpump-flow-card-editor");
+    const longForm = {
+      entity: "climate.living_room",
+      name: "Living",
+      tap_action: { action: "more-info" },
+      decimals: 1,
+    };
+    const averaged = { entities: ["sensor.living_room_temperature", "sensor.bathroom_temperature"], name: "Average" };
+    const config = {
+      type: "custom:heatpump-flow-card",
+      layout: "full",
+      circuits: [{ type: "underfloor", rooms: [longForm, averaged] }],
+    };
+    editor.setConfig(config);
+    const data = editor._toData(config);
+    const second = [data.circuit_1.room_2_entity, data.circuit_1.room_2_name];
+    const untouched = editor._toConfig(data).circuits[0].rooms;
+    data.circuit_1.room_1_name = "Living room";
+    const renamed = editor._toConfig(data).circuits[0].rooms;
+    data.circuit_1.room_1_name = "";
+    const cleared = editor._toConfig(data).circuits[0].rooms[0];
+    // The user points the first room at another thermostat: the old one's action is not its.
+    data.circuit_1.room_1_entity = "climate.bathroom";
+    data.circuit_1.room_1_name = "Bath";
+    const swapped = editor._toConfig(data).circuits[0].rooms[0];
+    return { second, untouched, renamed, cleared, swapped };
+  });
+  assert.deepEqual(result.second, ["sensor.living_room_temperature", "Average"], "a room of several sensors is shown by its first");
+  assert.deepEqual(result.untouched, [
+    {
+      entity: "climate.living_room",
+      name: "Living",
+      tap_action: { action: "more-info" },
+      decimals: 1,
+    },
+    { entities: ["sensor.living_room_temperature", "sensor.bathroom_temperature"], name: "Average" },
+  ]);
+  assert.deepEqual(result.renamed[0], {
+    entity: "climate.living_room",
+    name: "Living room",
+    tap_action: { action: "more-info" },
+    decimals: 1,
+  });
+  assert.deepEqual(result.cleared, { entity: "climate.living_room", tap_action: { action: "more-info" }, decimals: 1 });
+  assert.deepEqual(result.swapped, { entity: "climate.bathroom", name: "Bath" });
+});
+
 test("a push that moves another number measures no room text (#60)", async () => {
   const cost = await page.evaluate(
     async ({ states }) => {

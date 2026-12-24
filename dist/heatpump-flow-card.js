@@ -7947,6 +7947,8 @@ const EDITOR_TEXTS = {
     type: "Emitter type",
     humidity: "Humidity",
     target_bar: "Deviation bar (room vs target)",
+    rooms_count: "Rooms on this circuit",
+    room: "Room",
     yaml_only: "Configured in YAML",
     layouts: {
       compact: "Compact · tank · 1 circuit",
@@ -8073,6 +8075,8 @@ const EDITOR_TEXTS = {
     type: "Heizflächen-Typ",
     humidity: "Luftfeuchte",
     target_bar: "Abweichungsbalken (Ist vs. Soll)",
+    rooms_count: "Räume an diesem Heizkreis",
+    room: "Raum",
     yaml_only: "In YAML konfiguriert",
     layouts: {
       compact: "Kompakt · Speicher · 1 Heizkreis",
@@ -8199,6 +8203,8 @@ const EDITOR_TEXTS = {
     type: "Type d'émetteur",
     humidity: "Humidité",
     target_bar: "Barre d'écart (consigne vs. mesure)",
+    rooms_count: "Pièces sur ce circuit",
+    room: "Pièce",
     yaml_only: "Configuré en YAML",
     layouts: {
       compact: "Compact · ballon · 1 circuit",
@@ -8325,6 +8331,8 @@ const EDITOR_TEXTS = {
     type: "Tipo di emettitore",
     humidity: "Umidità",
     target_bar: "Barra scostamento (setpoint vs. misura)",
+    rooms_count: "Stanze su questo circuito",
+    room: "Stanza",
     yaml_only: "Configurato in YAML",
     layouts: {
       compact: "Compatto · puffer · 1 circuito",
@@ -8451,6 +8459,8 @@ const EDITOR_TEXTS = {
     type: "Afgifetype",
     humidity: "Vochtigheid",
     target_bar: "Afwijkingsbalk (ruimte vs. doel)",
+    rooms_count: "Kamers op dit circuit",
+    room: "Kamer",
     yaml_only: "In YAML ingesteld",
     layouts: {
       compact: "Compact · vat · 1 kring",
@@ -8577,6 +8587,8 @@ const EDITOR_TEXTS = {
     type: "Typ grzejnika",
     humidity: "Wilgotność",
     target_bar: "Pasek odchylenia (pomiar vs. zadana)",
+    rooms_count: "Pokoje na tym obiegu",
+    room: "Pokój",
     yaml_only: "Skonfigurowane w YAML",
     layouts: {
       compact: "Kompaktowo · zasobnik · 1 obieg",
@@ -8679,6 +8691,10 @@ const EDITOR_CIRCUIT_FIELDS = [
   "valve",
   "humidity",
 ];
+
+/* The form's own name for a room of a circuit (#60): `room_3_entity`, `room_3_name`. */
+const ROOM_FORM_KEY = /^room_\d+_(entity|name)$/;
+
 const SECTION_ICONS = {
   heatpump: "mdi:heat-pump",
   buffer: "mdi:storage-tank",
@@ -8695,6 +8711,10 @@ class HeatpumpFlowCardEditor extends HTMLElement {
     this.attachShadow({ mode: "open" });
     this._config = {};
     this._preserved = {};
+    // How many room rows each circuit's form shows, and what a room's long
+    // form says beyond the row that shows it (#60).
+    this._roomRows = new Map();
+    this._roomExtras = new Map();
   }
 
   setConfig(config) {
@@ -8761,6 +8781,7 @@ class HeatpumpFlowCardEditor extends HTMLElement {
       shows: ["buffer", "dhw", "pv", "solar", "wood_stove"].map((key) => Boolean(data[`show_${key}`])),
       preserved: Object.keys(this._preserved).sort(),
       circuits: data.circuit_count || 0,
+      rooms: Array.from({ length: data.circuit_count || 0 }, (_, index) => data[`circuit_${index + 1}`].rooms_count || 0),
     });
   }
 
@@ -8895,6 +8916,20 @@ class HeatpumpFlowCardEditor extends HTMLElement {
             schema: EDITOR_CIRCUIT_FIELDS.map((field) => ({ name: field, selector: { entity: {} } })),
           },
           { name: "target_bar", selector: { boolean: {} } },
+          // The rooms of the circuit (#60): how many, then a line per room.
+          { name: "rooms_count", selector: { number: { min: 0, max: MAX_ROOMS, step: 1, mode: "box" } } },
+          ...Array.from({ length: Math.min(data[`circuit_${index}`].rooms_count || 0, MAX_ROOMS) }, (_, room) => ({
+            name: "",
+            type: "grid",
+            schema: [
+              {
+                name: `room_${room + 1}_entity`,
+                label: `${texts.room} ${room + 1} – ${texts.entity}`,
+                selector: { entity: {} },
+              },
+              { name: `room_${room + 1}_name`, label: `${texts.room} ${room + 1} – ${texts.name}`, selector: { text: {} } },
+            ],
+          })),
         ],
       });
     }
@@ -8904,6 +8939,7 @@ class HeatpumpFlowCardEditor extends HTMLElement {
   /** Config -> form data. Object style fields are parked in this._preserved. */
   _toData(config) {
     this._preserved = {};
+    this._roomExtras = new Map();
     const layout = LAYOUT_PRESETS[config.layout] ? config.layout : "dual";
     const preset = LAYOUT_PRESETS[layout];
     const data = {
@@ -8980,7 +9016,34 @@ class HeatpumpFlowCardEditor extends HTMLElement {
       if (form.target_bar === undefined && this._preserved[`circuit_${index + 1}.target_bar`]) {
         form.target_bar = true;
       }
+      // The rooms are the form's own (#60): a count, and per room its entity
+      // and its name. What a long form says beyond those two waits in
+      // this._roomExtras for the same entity.
+      delete this._preserved[`circuit_${index + 1}.rooms`];
+      const listed = circuit && circuit.rooms;
+      const rooms = (Array.isArray(listed) ? listed : listed ? [listed] : []).slice(0, MAX_ROOMS);
+      // A row the user asked for and has not filled is no room in the
+      // configuration, so the count cannot be read back from the rooms: the
+      // editor remembers it. For the rooms it wrote itself, that is - not for
+      // a configuration that arrives from elsewhere.
+      const remembered = this._roomRows.get(index + 1);
+      const ahead = remembered && remembered.written === JSON.stringify(rooms) ? remembered.count : 0;
+      form.rooms_count = Math.min(Math.max(rooms.length, ahead), MAX_ROOMS);
+      for (let roomIndex = 0; roomIndex < form.rooms_count; roomIndex++) {
+        const room = rooms[roomIndex];
+        const field = asField(room);
+        const entity = field && typeof field.entity === "string" ? field.entity : "";
+        if (room && typeof room === "object") {
+          this._roomExtras.set(`${index + 1}.${roomIndex + 1}`, { entity, room });
+        }
+        form[`room_${roomIndex + 1}_entity`] = entity;
+        form[`room_${roomIndex + 1}_name`] = room && typeof room.name === "string" ? room.name : "";
+      }
     });
+    // A circuit that is gone takes its rows with it.
+    for (const circuit of this._roomRows.keys()) {
+      if (circuit > data.circuit_count) this._roomRows.delete(circuit);
+    }
     return data;
   }
 
@@ -9064,13 +9127,48 @@ class HeatpumpFlowCardEditor extends HTMLElement {
 
     const circuits = [];
     for (let index = 1; index <= (data.circuit_count || 0); index++) {
-      const circuit = clean(data[`circuit_${index}`], `circuit_${index}`);
+      // The rooms are form vocabulary here: the list is written from them below.
+      const source = data[`circuit_${index}`] || {};
+      const form = {};
+      for (const key of Object.keys(source)) {
+        if (key === "rooms_count" || ROOM_FORM_KEY.test(key)) continue;
+        form[key] = source[key];
+      }
+      const circuit = clean(form, `circuit_${index}`);
       if (!circuit.type) circuit.type = "radiator";
+      const rooms = [];
+      const shown = Math.min(source.rooms_count || 0, MAX_ROOMS);
+      for (let room = 1; room <= shown; room++) {
+        const entity = source[`room_${room}_entity`];
+        // A row without an entity is no room.
+        if (entity) rooms.push(this._roomForm(index, room, entity, source[`room_${room}_name`]));
+      }
+      // What the form shows is more than the configuration says, while a row
+      // is empty: the form gets the same rows back for as long as the rooms
+      // are these.
+      this._roomRows.set(index, { count: shown, written: JSON.stringify(rooms) });
+      if (rooms.length) circuit.rooms = rooms;
       circuits.push(circuit);
     }
     // A card that came without circuits, by its own word, keeps that word.
     config.circuits = !circuits.length && this._config && this._config.circuits === false ? false : circuits;
     return config;
+  }
+
+  /**
+   * A room as the configuration lists it. A long form keeps what the form does
+   * not show - its action, its digits, its other sensors - as long as the form
+   * still names the entity it was loaded with; pointed at another entity, a
+   * room starts over. The name is the form's, and a room that is no more than
+   * an entity is written as a bare entity id.
+   */
+  _roomForm(circuit, room, entity, name) {
+    const loaded = this._roomExtras.get(`${circuit}.${room}`);
+    if (!loaded || loaded.entity !== entity) return name ? { entity, name } : entity;
+    const saved = { ...loaded.room };
+    if (name) saved.name = name;
+    else delete saved.name;
+    return saved;
   }
 
   _valueChanged(event) {
