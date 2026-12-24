@@ -5682,3 +5682,644 @@ test("a narrow card with a buffer gives three hot-water pills room", async () =>
   // The value is white on the dark tank, so below the tank it needs the panel's colour.
   assert.ok(heated.valueY <= heated.bottom || heated.below, "a value below the tank takes the panel's colour");
 });
+
+/* ---- several rooms on one circuit (#60) ----------------------------------
+ *
+ * Every thermostat on a floor can call for heat, so a circuit lists its rooms:
+ * a status dot for the demand, the name, and the temperature.
+ */
+
+/** Three rooms as Home Assistant hands them over: one heating, one satisfied, one plain sensor. */
+const ROOMS = {
+  "climate.living_room": {
+    entity_id: "climate.living_room",
+    state: "heat",
+    attributes: {
+      friendly_name: "Living room",
+      hvac_modes: ["off", "heat"],
+      hvac_action: "heating",
+      current_temperature: 21,
+      temperature: 21.5,
+      min_temp: 15,
+      max_temp: 30,
+      target_temp_step: 0.5,
+    },
+  },
+  "climate.bathroom": {
+    entity_id: "climate.bathroom",
+    state: "heat",
+    attributes: { friendly_name: "Bathroom", hvac_modes: ["off", "heat"], hvac_action: "idle", current_temperature: 19.5 },
+  },
+  "sensor.study_temperature": {
+    entity_id: "sensor.study_temperature",
+    state: "19.7",
+    attributes: { friendly_name: "Study", unit_of_measurement: "°C" },
+  },
+};
+
+test("a circuit lists every room on it, with its demand and its temperature (#60)", async () => {
+  const result = await page.evaluate(
+    ({ states }) => {
+      const mount = (circuit) => {
+        const card = document.createElement("heatpump-flow-card");
+        card.setConfig({
+          type: "custom:heatpump-flow-card",
+          layout: "compact",
+          buffer: false,
+          circuits: [{ type: "underfloor", pump: "binary_sensor.circuit_a_pump", ...circuit }],
+        });
+        const hass = window.makeHass("en");
+        hass.states = { ...hass.states, ...states };
+        card.hass = hass;
+        document.body.appendChild(card);
+        return card;
+      };
+      const read = (card) =>
+        [...card.shadowRoot.querySelectorAll(".hpfc-circuit .hpfc-room")].map((row) => ({
+          name: row.querySelector(".hpfc-room-name").textContent,
+          value: row.querySelector(".hpfc-room-value").textContent,
+          dot: row.querySelector("circle.hpfc-status")?.getAttribute("class") ?? null,
+          label: row.getAttribute("aria-label"),
+        }));
+      const card = mount({
+        room_temp: "sensor.bathroom_temperature",
+        rooms: ["climate.living_room", { entity: "climate.bathroom", name: "Badkamer" }, "sensor.study_temperature"],
+      });
+      const circuit = card.shadowRoot.querySelector(".hpfc-circuit");
+      const column = [...circuit.querySelectorAll(".hpfc-readout")].find(
+        (block) => block.querySelector(".hpfc-label").textContent === "Room"
+      );
+      const rows = read(card);
+      const roomColumn = column ? column.querySelector(".hpfc-value").textContent : null;
+      card.remove();
+      const bareCard = mount({ room_temp: "sensor.bathroom_temperature" });
+      const bare = read(bareCard);
+      bareCard.remove();
+      return { rows, roomColumn, bare };
+    },
+    { states: ROOMS }
+  );
+  assert.deepEqual(result.rows, [
+    { name: "Living room", value: "21 °C", dot: "hpfc-status hpfc-status-on", label: "Living room" },
+    { name: "Badkamer", value: "19.5 °C", dot: "hpfc-status hpfc-status-off", label: "Badkamer" },
+    // a plain sensor answers with a number only: it has no demand to show
+    { name: "Study", value: "19.7 °C", dot: null, label: "Study" },
+  ]);
+  assert.equal(result.roomColumn, "23.4 °C", "room_temp keeps its column beside the list");
+  assert.equal(result.bare.length, 0, "a circuit without rooms draws no list");
+});
+
+test("a room follows its thermostat: what it does beats what it was told, and a missing room shows a dash (#60)", async () => {
+  const result = await page.evaluate(() => {
+    const card = document.createElement("heatpump-flow-card");
+    card.setConfig({
+      type: "custom:heatpump-flow-card",
+      layout: "compact",
+      buffer: false,
+      circuits: [{ type: "underfloor", pump: "binary_sensor.circuit_a_pump", rooms: ["climate.living_room"] }],
+    });
+    const hass = window.makeHass("en");
+    hass.states = {
+      ...hass.states,
+      "climate.living_room": { entity_id: "climate.living_room", state: "heat", attributes: { current_temperature: 21 } },
+    };
+    card.hass = hass;
+    document.body.appendChild(card);
+    const root = card.shadowRoot;
+    const row = root.querySelector(".hpfc-circuit .hpfc-room");
+    const read = () => ({
+      value: row.querySelector(".hpfc-room-value").textContent,
+      dot: row.querySelector("circle.hpfc-status").getAttribute("class"),
+      dotShown: row.querySelector("circle.hpfc-status").style.display !== "none",
+      unset: row.classList.contains("hpfc-unset"),
+    });
+    const readings = {};
+    for (const [label, state, attributes] of [
+      ["heating", "heat", { hvac_action: "heating", current_temperature: 21 }],
+      // set to heat, but satisfied: it is not calling for anything
+      ["idle", "heat", { hvac_action: "idle", current_temperature: 21.2 }],
+      ["parked", "off", { hvac_action: "off", current_temperature: 20.4 }],
+      // no word on what it does: what it was told stands in
+      ["told to heat", "heat", { current_temperature: 20.1 }],
+      ["told to cool", "cool", { current_temperature: 24.6 }],
+      ["unavailable", "unavailable", {}],
+      ["unknown", "unknown", {}],
+    ]) {
+      hass.states = {
+        ...hass.states,
+        "climate.living_room": { entity_id: "climate.living_room", state, attributes },
+      };
+      card.hass = { ...hass };
+      readings[label] = read();
+    }
+    card.remove();
+    return { readings, sameRow: row === root.querySelector(".hpfc-circuit .hpfc-room") };
+  });
+  assert.deepEqual(result.readings, {
+    heating: { value: "21 °C", dot: "hpfc-status hpfc-status-on", dotShown: true, unset: false },
+    idle: { value: "21.2 °C", dot: "hpfc-status hpfc-status-off", dotShown: true, unset: false },
+    parked: { value: "20.4 °C", dot: "hpfc-status hpfc-status-off", dotShown: true, unset: false },
+    "told to heat": { value: "20.1 °C", dot: "hpfc-status hpfc-status-on", dotShown: true, unset: false },
+    "told to cool": { value: "24.6 °C", dot: "hpfc-status hpfc-status-on", dotShown: true, unset: false },
+    // a room that cannot be read is not calling either: its dot goes, the line dims
+    unavailable: { value: "–", dot: "hpfc-status hpfc-status-unknown", dotShown: false, unset: true },
+    unknown: { value: "–", dot: "hpfc-status hpfc-status-unknown", dotShown: false, unset: true },
+  });
+  assert.equal(result.sameRow, true, "a push moves the reading; it does not redraw the circuit");
+});
+
+test("tapping a room operates its thermostat, and a plain sensor opens more-info (#60)", async () => {
+  const result = await page.evaluate(
+    ({ states }) => {
+      window.serviceCalls = [];
+      window.moreInfo = [];
+      const card = document.createElement("heatpump-flow-card");
+      card.setConfig({
+        type: "custom:heatpump-flow-card",
+        layout: "compact",
+        buffer: false,
+        circuits: [{ type: "underfloor", pump: "binary_sensor.circuit_a_pump", rooms: ["climate.living_room", "sensor.study_temperature"] }],
+      });
+      const hass = window.makeHass("en");
+      hass.states = { ...hass.states, ...states };
+      card.hass = hass;
+      document.body.appendChild(card);
+      const root = card.shadowRoot;
+      const rows = [...root.querySelectorAll(".hpfc-circuit .hpfc-room")];
+      const marked = rows.map((row) => {
+        const line = row.querySelector(".hpfc-affordance");
+        return Boolean(line) && line.style.display !== "none";
+      });
+      rows[0].dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      const pop = root.querySelector(".hpfc-pop");
+      const options = pop ? [...pop.querySelectorAll(".hpfc-pop-options button")] : [];
+      const labels = options.map((button) => button.textContent);
+      options.find((button) => button.textContent === "Off")?.click();
+      rows[1].dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      card.remove();
+      return { marked, labels, calls: window.serviceCalls, moreInfo: window.moreInfo };
+    },
+    { states: ROOMS }
+  );
+  assert.deepEqual(result.marked, [true, false], "the thermostat is marked as operable, the sensor is not");
+  assert.deepEqual(result.labels, ["Off", "Heat"], "a tap opens the room's own hvac modes");
+  assert.deepEqual(result.calls, [
+    { domain: "climate", service: "set_hvac_mode", data: { entity_id: "climate.living_room", hvac_mode: "off" } },
+  ]);
+  assert.deepEqual(result.moreInfo, ["sensor.study_temperature"]);
+});
+
+test("the circuit grows a line per two rooms, and the list stays clear of the values, the bar and the pump (#60)", async () => {
+  const read = (layout, buffer, extra, count) =>
+    page.evaluate(
+      ({ layout, buffer, extra, count }) => {
+        const rooms = Array.from({ length: count }, (_, index) => `climate.room_${index}`);
+        const states = Object.fromEntries(
+          rooms.map((id, index) => [
+            id,
+            {
+              entity_id: id,
+              state: index % 2 ? "heat" : "off",
+              attributes: {
+                friendly_name: `Room ${index}`,
+                hvac_action: index % 2 ? "heating" : "idle",
+                current_temperature: 18 + index,
+              },
+            },
+          ])
+        );
+        const mount = (circuit) => {
+          const card = document.createElement("heatpump-flow-card");
+          card.setConfig({
+            type: "custom:heatpump-flow-card",
+            layout,
+            buffer,
+            circuits: [{ type: "underfloor", pump: "binary_sensor.circuit_a_pump", ...circuit }],
+          });
+          const hass = window.makeHass("en");
+          hass.states = { ...hass.states, ...states };
+          card.hass = hass;
+          document.body.appendChild(card);
+          return card;
+        };
+        const box = (node) => {
+          const rect = node.getBoundingClientRect();
+          return { left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom };
+        };
+        const measure = (card) => {
+          const circuit = card.shadowRoot.querySelector(".hpfc-circuit");
+          // the resting place of the waves, plus the travel of hpfc-rise
+          const matrix = circuit.querySelector(".hpfc-emitter").getScreenCTM();
+          const waveTop = Math.min(
+            ...[...circuit.querySelectorAll(".hpfc-heatwave")].map((wave) => wave.getBBox().y - 9)
+          );
+          const rows = [...circuit.querySelectorAll(".hpfc-room")].map((row) => {
+            const dot = row.querySelector("circle.hpfc-status");
+            return {
+              name: box(row.querySelector(".hpfc-room-name")),
+              value: box(row.querySelector(".hpfc-room-value")),
+              dot: dot && dot.style.display !== "none" ? box(dot) : null,
+            };
+          });
+          const result = {
+            height: Number(circuit.querySelector(".hpfc-panel").getAttribute("height")),
+            rows,
+            values: [...circuit.querySelectorAll(".hpfc-readout .hpfc-value")].map(box),
+            bar: circuit.querySelector(".hpfc-target-bar")
+              ? box(circuit.querySelector(".hpfc-target-bar"))
+              : null,
+            pump: box(circuit.querySelector(".hpfc-pump-body")),
+            waveTop: new DOMPoint(0, waveTop).matrixTransform(matrix).y,
+            panel: box(circuit.querySelector(".hpfc-panel")),
+          };
+          card.remove();
+          return result;
+        };
+        const plain = measure(mount({ ...extra }));
+        const listed = measure(mount({ ...extra, rooms }));
+        return { plain, listed };
+      },
+      { layout, buffer, extra, count }
+    );
+  const assertClear = ({ plain, listed }, base, lines, where) => {
+    assert.equal(plain.height, base, `${where}: a circuit without rooms keeps its height`);
+    // With a deviation bar the list starts below it, which costs the first line a little more.
+    const belowBar = listed.bar ? 8 : 0;
+    assert.equal(listed.height, base + belowBar + lines * 20, `${where}: the circuit grows ${lines} line(s)`);
+    const valuesBottom = Math.max(...listed.values.map((rect) => rect.bottom));
+    listed.rows.forEach((row, index) => {
+      assert.ok(row.name.top >= valuesBottom + 2, `${where}: room ${index + 1} starts below the values`);
+      if (listed.bar) assert.ok(row.name.top >= listed.bar.bottom + 2, `${where}: room ${index + 1} starts below the bar`);
+      assert.ok(row.value.bottom <= listed.pump.top - 2, `${where}: room ${index + 1} stays above the pump`);
+      assert.ok(row.value.bottom <= listed.waveTop - 2, `${where}: room ${index + 1} stays clear of the heat waves`);
+      if (row.dot) assert.ok(row.dot.right <= row.name.left, `${where}: the dot of room ${index + 1} sits clear of its name`);
+      assert.ok(row.name.right <= row.value.left - 2, `${where}: the name of room ${index + 1} gives way to its temperature`);
+      assert.ok(row.name.left >= listed.panel.left && row.value.right <= listed.panel.right, `${where}: room ${index + 1} stays inside the panel`);
+    });
+    for (let index = 0; index + 1 < listed.rows.length; index += 2) {
+      const first = listed.rows[index];
+      const second = listed.rows[index + 1];
+      // two rooms to a line: the second begins where the first ends, on the same line
+      assert.ok(Math.abs(first.name.top - second.name.top) < 1, `${where}: rooms ${index + 1} and ${index + 2} share a line`);
+      assert.ok(second.name.left >= first.value.right + 4, `${where}: rooms ${index + 1} and ${index + 2} keep apart`);
+    }
+  };
+  // Two rooms to a line wherever the panel is wide enough for two.
+  assertClear(await read("compact", false, {}, 5), 134, 3, "compact, five rooms");
+  assertClear(await read("dual", false, {}, 5), 134, 3, "wide, five rooms");
+  assertClear(await read("compact", false, {}, 1), 134, 1, "compact, one room");
+  assertClear(await read("narrow", {}, {}, 5), 134, 3, "narrow with a buffer, five rooms");
+  // With the deviation bar the list starts below it.
+  const bar = { room_temp: "sensor.bathroom_temperature", target_temp: "number.room_setpoint", target_bar: true };
+  assertClear(await read("compact", false, bar, 5), 182, 3, "compact with a bar, five rooms");
+  // The one-column scene without a tank is too narrow for two: one room a line.
+  const single = await read("narrow", false, {}, 3);
+  assert.equal(single.listed.height, 134 + 3 * 20, "narrow without a buffer: three rooms, three lines");
+  single.listed.rows.slice(1).forEach((row, index) => {
+    assert.ok(row.name.top >= single.listed.rows[index].value.bottom, "narrow without a buffer: one room a line");
+  });
+});
+
+test("a long room name gives way to its line, in every layout (#60)", async () => {
+  const read = (layout, buffer) =>
+    page.evaluate(
+      ({ layout, buffer }) => {
+        const id = "climate.living_room";
+        const card = document.createElement("heatpump-flow-card");
+        card.setConfig({
+          type: "custom:heatpump-flow-card",
+          layout,
+          buffer,
+          circuits: [{ type: "underfloor", pump: "binary_sensor.circuit_a_pump", rooms: [id, "climate.bathroom"] }],
+        });
+        const hass = window.makeHass("en");
+        hass.states = {
+          ...hass.states,
+          [id]: { entity_id: id, state: "heat", attributes: { friendly_name: "Living room upstairs by the window", current_temperature: 21.5 } },
+          "climate.bathroom": {
+            entity_id: "climate.bathroom",
+            state: "heat",
+            attributes: { friendly_name: "Badkamer", current_temperature: 19.5 },
+          },
+        };
+        card.hass = hass;
+        document.body.appendChild(card);
+        const circuit = card.shadowRoot.querySelector(".hpfc-circuit");
+        const box = (node) => {
+          const rect = node.getBoundingClientRect();
+          return { left: rect.left, right: rect.right };
+        };
+        const panel = box(circuit.querySelector(".hpfc-panel"));
+        const rows = [...circuit.querySelectorAll(".hpfc-room")].map((row) => ({
+          name: row.querySelector(".hpfc-room-name").textContent,
+          ...box(row.querySelector(".hpfc-room-name")),
+          value: box(row.querySelector(".hpfc-room-value")),
+        }));
+        card.remove();
+        return { panel, rows };
+      },
+      { layout, buffer }
+    );
+  for (const [layout, buffer] of [
+    ["compact", false],
+    ["dual", false],
+    ["narrow", false],
+    ["narrow", {}],
+  ]) {
+    const { panel, rows } = await read(layout, buffer);
+    assert.equal(rows.length, 2, `${layout}: both rooms are drawn`);
+    assert.match(rows[0].name, /…$/, `${layout}: a long name is shortened with an ellipsis`);
+    assert.equal(rows[1].name, "Badkamer", `${layout}: a name that fits stays whole`);
+    for (const row of rows) {
+      assert.ok(row.left >= panel.left, `${layout}: "${row.name}" starts inside the panel`);
+      assert.ok(row.right <= row.value.left - 2, `${layout}: "${row.name}" gives way to its temperature`);
+    }
+  }
+});
+
+test("eight rooms at most, and an entry without an entity is dropped (#60)", async () => {
+  const result = await page.evaluate(
+    ({ states }) => {
+      const mount = (rooms) => {
+        const card = document.createElement("heatpump-flow-card");
+        card.setConfig({
+          type: "custom:heatpump-flow-card",
+          layout: "compact",
+          buffer: false,
+          circuits: [{ type: "underfloor", pump: "binary_sensor.circuit_a_pump", rooms }],
+        });
+        const hass = window.makeHass("en");
+        hass.states = { ...hass.states, ...states };
+        card.hass = hass;
+        document.body.appendChild(card);
+        const circuit = card.shadowRoot.querySelector(".hpfc-circuit");
+        const names = [...circuit.querySelectorAll(".hpfc-room-name")].map((node) => node.textContent);
+        const height = Number(circuit.querySelector(".hpfc-panel").getAttribute("height"));
+        card.remove();
+        return { names, height };
+      };
+      return {
+        many: mount("abcdefghij".split("").map((letter) => `climate.room_${letter}`)),
+        junk: mount([{ name: "Nowhere" }, 42, "nowhere", "", null, "climate.living_room"]),
+        bare: mount("climate.living_room"),
+        none: mount([]),
+      };
+    },
+    { states: ROOMS }
+  );
+  assert.equal(result.many.names.length, 8, "eight rooms are drawn, the ninth and tenth are not");
+  assert.equal(result.many.height, 134 + 4 * 20, "eight rooms take four lines");
+  assert.deepEqual(result.junk.names, ["Living room"], "an entry needs an entity id");
+  assert.deepEqual(result.bare.names, ["Living room"], "a single entity id in place of a list is one room");
+  assert.deepEqual(result.none, { names: [], height: 134 }, "an empty list draws nothing and grows nothing");
+});
+
+test("a room without a state yet is watched, and appears with its first reading (#60)", async () => {
+  const result = await page.evaluate(() => {
+    const card = document.createElement("heatpump-flow-card");
+    card.setConfig({
+      type: "custom:heatpump-flow-card",
+      layout: "compact",
+      buffer: false,
+      circuits: [{ type: "underfloor", pump: "binary_sensor.circuit_a_pump", rooms: ["climate.later"] }],
+    });
+    const hass = window.makeHass("en");
+    card.hass = hass;
+    document.body.appendChild(card);
+    const root = card.shadowRoot;
+    const row = root.querySelector(".hpfc-circuit .hpfc-room");
+    const read = () => ({
+      name: row.querySelector(".hpfc-room-name").textContent,
+      value: row.querySelector(".hpfc-room-value").textContent,
+      unset: row.classList.contains("hpfc-unset"),
+    });
+    const before = read();
+    hass.states = {
+      ...hass.states,
+      "climate.later": {
+        entity_id: "climate.later",
+        state: "heat",
+        attributes: { friendly_name: "Living room", hvac_action: "heating", current_temperature: 21 },
+      },
+    };
+    card.hass = { ...hass };
+    const after = read();
+    card.remove();
+    return { before, after, sameRow: row === root.querySelector(".hpfc-circuit .hpfc-room") };
+  });
+  assert.deepEqual(result.before, { name: "later", value: "–", unset: true }, "a room that has not reported yet shows a dash");
+  assert.deepEqual(result.after, { name: "Living room", value: "21 °C", unset: false }, "its first reading arrives without a redraw");
+  assert.equal(result.sameRow, true);
+});
+
+test("a push that moves another number measures no room text (#60)", async () => {
+  const cost = await page.evaluate(
+    async ({ states }) => {
+      const card = document.createElement("heatpump-flow-card");
+      card.setConfig({
+        type: "custom:heatpump-flow-card",
+        layout: "compact",
+        buffer: false,
+        heatpump: { power: "sensor.hp_power" },
+        circuits: [{ type: "underfloor", pump: "binary_sensor.circuit_a_pump", rooms: Object.keys(states) }],
+      });
+      const hass = window.makeHass("en");
+      hass.states = { ...hass.states, ...states };
+      card.hass = hass;
+      document.body.appendChild(card);
+      // The first passes fit the names to their lines; what follows is steady state.
+      await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+      const textProto = SVGTextContentElement.prototype;
+      const originalLength = textProto.getComputedTextLength;
+      let reads = 0;
+      textProto.getComputedTextLength = function (...args) {
+        reads += 1;
+        return originalLength.apply(this, args);
+      };
+      hass.states["sensor.hp_power"] = { ...hass.states["sensor.hp_power"], state: "2345" };
+      card.hass = { ...hass };
+      textProto.getComputedTextLength = originalLength;
+      const power = card.shadowRoot.querySelector(".hpfc-heatpump .hpfc-value").textContent;
+      card.remove();
+      return { reads, power };
+    },
+    { states: ROOMS }
+  );
+  assert.equal(cost.power, "2,345 W", "the push did reach the card");
+  assert.equal(cost.reads, 0, `a room's text was measured for a change of numbers (${cost.reads} reads)`);
+});
+
+test("a circuit's rooms make the card ask its grid for the height they take (#60)", async () => {
+  const sizes = await page.evaluate(() => {
+    const measure = (rooms) => {
+      const card = document.createElement("heatpump-flow-card");
+      card.setConfig({
+        type: "custom:heatpump-flow-card",
+        layout: "dual",
+        buffer: false,
+        circuits: [{ type: "underfloor", pump: "binary_sensor.circuit_a_pump", ...(rooms ? { rooms } : {}) }],
+      });
+      return { size: card.getCardSize(), rows: card.getGridOptions().rows };
+    };
+    const eight = "abcdefgh".split("").map((letter) => `climate.room_${letter}`);
+    return { bare: measure(null), few: measure(eight.slice(0, 2)), five: measure(eight.slice(0, 5)), eight: measure(eight) };
+  });
+  // One circuit is five rows, with a line or two of rooms no more; from three
+  // lines on the list is a row of its own.
+  assert.deepEqual(sizes.bare, { size: 5, rows: 5 });
+  assert.deepEqual(sizes.few, { size: 5, rows: 5 });
+  assert.deepEqual(sizes.five, { size: 6, rows: 6 });
+  assert.deepEqual(sizes.eight, { size: 6, rows: 6 });
+});
+
+test("a circuit without a pump of its own answers to its rooms, not to the heat pump (#60)", async () => {
+  const result = await page.evaluate(
+    ({ states }) => {
+      const read = (compressor, rooms) => {
+        const card = document.createElement("heatpump-flow-card");
+        card.setConfig({
+          type: "custom:heatpump-flow-card",
+          layout: "single",
+          heatpump: { entity: "switch.heat_pump", state_entity: "binary_sensor.compressor" },
+          circuits: [{ name: "rooms only", type: "underfloor", rooms }],
+        });
+        const hass = window.makeHass("en");
+        hass.states = {
+          ...hass.states,
+          ...states,
+          "binary_sensor.compressor": { entity_id: "binary_sensor.compressor", state: compressor ? "on" : "off", attributes: {} },
+        };
+        card.hass = hass;
+        document.body.appendChild(card);
+        const circuit = card.shadowRoot.querySelector('.hpfc-circuit[data-part="circuit-1"]');
+        const result = {
+          running: circuit.classList.contains("hpfc-running"),
+          cooling: circuit.classList.contains("hpfc-cooling"),
+        };
+        card.remove();
+        return result;
+      };
+      const heating = "climate.living_room"; // set to heat, and heating
+      const idle = "climate.bathroom"; // set to heat, but satisfied
+      return {
+        // The heat pump runs for something else, but no room of this circuit calls for heat.
+        idleWhileThePumpRuns: read(true, [idle]),
+        // A room calls, though the heat pump stands still: the circuit is being asked for.
+        callingWhileThePumpStands: read(false, [heating]),
+        oneOfTwo: read(false, [idle, heating]),
+        // Rooms that only measure have no demand: such a circuit follows the plant as before.
+        sensorsWhileThePumpRuns: read(true, ["sensor.study_temperature"]),
+        sensorsWhileThePumpStands: read(false, ["sensor.study_temperature"]),
+      };
+    },
+    { states: ROOMS }
+  );
+  assert.deepEqual(result, {
+    idleWhileThePumpRuns: { running: false, cooling: false },
+    callingWhileThePumpStands: { running: true, cooling: false },
+    oneOfTwo: { running: true, cooling: false },
+    sensorsWhileThePumpRuns: { running: true, cooling: false },
+    sensorsWhileThePumpStands: { running: false, cooling: false },
+  });
+});
+
+test("a calling room overrules neither the pump, nor a parked mode, nor the changeover valve (#60)", async () => {
+  const result = await page.evaluate(
+    ({ states }) => {
+      const read = (circuit, extra = {}) => {
+        const card = document.createElement("heatpump-flow-card");
+        card.setConfig({
+          type: "custom:heatpump-flow-card",
+          layout: "dual",
+          buffer: false,
+          heatpump: { entity: "switch.heat_pump", state_entity: "binary_sensor.compressor" },
+          ...(extra.config || {}),
+          circuits: [{ type: "underfloor", rooms: ["climate.living_room"], ...circuit }],
+        });
+        const hass = window.makeHass("en");
+        hass.states = {
+          ...hass.states,
+          ...states,
+          "binary_sensor.compressor": { entity_id: "binary_sensor.compressor", state: "on", attributes: {} },
+          ...(extra.states || {}),
+        };
+        card.hass = hass;
+        document.body.appendChild(card);
+        const panel = card.shadowRoot.querySelector('.hpfc-circuit[data-part="circuit-1"]');
+        const running = panel.classList.contains("hpfc-running");
+        card.remove();
+        return running;
+      };
+      return {
+        // The room calls, but the pump says the water stands still.
+        pumpOff: read({ pump: "binary_sensor.circuit_a_pump" }, {
+          states: { "binary_sensor.circuit_a_pump": { state: "off", attributes: {} } },
+        }),
+        // No room calls, but the pump circulates: feedback beats demand.
+        pumpOn: read({ pump: "binary_sensor.circuit_a_pump", rooms: ["climate.bathroom"] }, {
+          states: { "binary_sensor.circuit_a_pump": { state: "on", attributes: {} } },
+        }),
+        modeOff: read({ mode: "select.circuit_a_mode" }, {
+          states: { "select.circuit_a_mode": { state: "off", attributes: {} } },
+        }),
+        hotWater: read({}, {
+          config: { dhw: { temp: "sensor.dhw_temperature", changeover_valve: "sensor.changeover_valve" } },
+          states: { "sensor.changeover_valve": { state: "Warmwasser", attributes: {} } },
+        }),
+      };
+    },
+    { states: ROOMS }
+  );
+  assert.deepEqual(result, { pumpOff: false, pumpOn: true, modeOff: false, hotWater: false });
+});
+
+test("a calling room says whether its circuit cools (#60)", async () => {
+  const result = await page.evaluate(
+    ({ states }) => {
+      const read = (rooms, plantCools) => {
+        const card = document.createElement("heatpump-flow-card");
+        card.setConfig({
+          type: "custom:heatpump-flow-card",
+          layout: "single",
+          heatpump: {
+            state_entity: "binary_sensor.compressor",
+            ...(plantCools ? { cooling: "binary_sensor.plant_cooling" } : {}),
+          },
+          circuits: [{ type: "underfloor", rooms }],
+        });
+        const hass = window.makeHass("en");
+        hass.states = {
+          ...hass.states,
+          ...states,
+          "binary_sensor.compressor": { entity_id: "binary_sensor.compressor", state: "on", attributes: {} },
+          "binary_sensor.plant_cooling": { entity_id: "binary_sensor.plant_cooling", state: "on", attributes: {} },
+          "climate.no_word": { entity_id: "climate.no_word", state: "auto", attributes: { current_temperature: 22 } },
+        };
+        card.hass = hass;
+        document.body.appendChild(card);
+        const circuit = card.shadowRoot.querySelector('.hpfc-circuit[data-part="circuit-1"]');
+        const result = {
+          running: circuit.classList.contains("hpfc-running"),
+          cooling: circuit.classList.contains("hpfc-cooling"),
+        };
+        card.remove();
+        return result;
+      };
+      return {
+        coolingRoom: read(["climate.circuit_cool"], false),
+        heatingRoom: read(["climate.living_room"], false),
+        // The plant cools, but the room says it is heating.
+        heatingRoomWhileThePlantCools: read(["climate.living_room"], true),
+        // A room that calls without a word on what it is doing leaves it to the plant.
+        wordlessRoomWhileThePlantCools: read(["climate.no_word"], true),
+      };
+    },
+    { states: ROOMS }
+  );
+  assert.deepEqual(result, {
+    coolingRoom: { running: true, cooling: true },
+    heatingRoom: { running: true, cooling: false },
+    heatingRoomWhileThePlantCools: { running: true, cooling: false },
+    wordlessRoomWhileThePlantCools: { running: true, cooling: true },
+  });
+});

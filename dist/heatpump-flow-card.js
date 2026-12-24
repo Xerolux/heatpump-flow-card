@@ -4780,9 +4780,15 @@ function modeSaysOff(hass, field) {
 /**
  * Whether a single circuit is being served right now. Every circuit answers
  * this for itself - circuit A running says nothing about circuit D - and only
- * a circuit without any state source of its own follows the heat pump.
+ * a circuit without any state source of its own follows the heat pump. The
+ * rooms on a circuit are such a source (#60): one calling for heat is being
+ * served, and with none calling the water stands still, whatever the heat pump
+ * does for the hot water. Rooms that only measure have no answer, and such a
+ * circuit follows the plant like any other.
  */
 function circuitRunning(scene, cfg) {
+  // Resolved once: the rooms of a drawn circuit do not change under it.
+  const rooms = callingRooms(cfg);
   return (hass) => {
     if (cfg.pump && cfg.pump.entity) return isActive(hass, cfg.pump);
 
@@ -4808,6 +4814,12 @@ function circuitRunning(scene, cfg) {
       if (value !== null) return value > 0;
     }
     if (cfg.entity) return isActive(hass, { entity: cfg.entity });
+    if (rooms.length) {
+      for (const room of rooms) {
+        if (roomDemand(hass, room) === "on") return true;
+      }
+      return false;
+    }
     // A mode is what the circuit was told to do, not what it is doing: on its
     // own it says nothing, so such a circuit follows the plant.
     return scene.flags.heatpumpRunning ? scene.flags.heatpumpRunning(hass) : false;
@@ -4817,11 +4829,12 @@ function circuitRunning(scene, cfg) {
 /**
  * Whether a running circuit cools rather than heats. The precedence mirrors
  * `circuitRunning`: what a climate entity reports (`hvac_action: cooling`)
- * decides, then the mode's own wording, and a circuit without any signal of
- * its own follows the plant.
+ * decides, then the mode's own wording, then what the calling rooms say they
+ * are doing, and a circuit without any signal of its own follows the plant.
  */
 function circuitCooling(scene, cfg, running) {
   const coolWords = MODE_PATTERNS.find(([mode]) => mode === "cool")[1];
+  const rooms = callingRooms(cfg);
   return (hass) => {
     if (!running(hass)) return false;
     if (cfg.entity) {
@@ -4835,6 +4848,16 @@ function circuitCooling(scene, cfg, running) {
       const raw = String(rawValue(hass, cfg.mode) || "").toLowerCase();
       if (raw) return coolWords.some((word) => raw.includes(word));
     }
+    // A room that says it is cooling settles it, and so does one that says it
+    // is not; a room without a word leaves it to the plant.
+    let cooling = null;
+    for (const room of rooms) {
+      if (roomDemand(hass, room) !== "on") continue;
+      const answer = roomCooling(hass, room, coolWords);
+      if (answer === true) return true;
+      if (answer === false) cooling = false;
+    }
+    if (cooling === false) return false;
     return scene.flags.heatpumpCooling ? scene.flags.heatpumpCooling(hass) : false;
   };
 }
@@ -4861,9 +4884,51 @@ function targetBarRange(cfg) {
   return 2;
 }
 
-/** The height of a heating-circuit panel: taller when it draws the deviation bar. */
-function circuitHeight(cfg) {
-  return 134 + (targetBarShown(cfg) ? 48 : 0);
+/** One line of a circuit's room list (#60). */
+const ROOM_LINE_H = 20;
+/** From this width inside the panel a line holds two rooms; a narrower one stacks them. */
+const ROOM_TWO_COLUMNS = 214;
+/** What the dot takes of a line, the space left between a name and its temperature, and between two rooms. */
+const ROOM_DOT_W = 10;
+const ROOM_GAP = 4;
+const ROOM_GUTTER = 12;
+
+/** Two rooms to a line wherever the panel has the width for two, one below the other otherwise. */
+function roomColumns(width) {
+  return width - 28 >= ROOM_TWO_COLUMNS ? 2 : 1;
+}
+
+/**
+ * How many lines a circuit's rooms take. As with the status strip's rows this
+ * has to be known before anything is drawn: the panel is laid out around it.
+ */
+function roomLines(cfg, width) {
+  const rooms = cfg.rooms || [];
+  return rooms.length ? Math.ceil(rooms.length / roomColumns(width)) : 0;
+}
+
+/**
+ * The height of a heating-circuit panel: taller when it draws the deviation
+ * bar, and for every line of its room list. With a bar the list starts below
+ * it, which costs its first line a little more.
+ */
+function circuitHeight(cfg, width) {
+  const lines = roomLines(cfg, width);
+  const bar = targetBarShown(cfg);
+  return 134 + (bar ? 48 : 0) + lines * ROOM_LINE_H + (lines && bar ? 8 : 0);
+}
+
+/**
+ * How many grid rows the card asks for: three for the plant and two per
+ * consumer panel, and a circuit's room list on top - three lines of rooms come
+ * to about a row.
+ */
+function cardRows(config) {
+  const consumers = config.circuits.length + (config.dhw ? 1 : 0);
+  // counted for the wide panel, where a line holds two rooms
+  const lines = config.circuits.reduce((sum, circuit) => sum + roomLines(circuit, 304), 0);
+  // A consumer panel is 134 units for two rows: 67 units to a row.
+  return Math.max(5, 3 + consumers * 2 + Math.round((lines * ROOM_LINE_H) / 67));
 }
 
 /** Panels this wide draw the hot-water tank's stratification as pills. */
@@ -4929,6 +4994,134 @@ function drawTargetBar(scene, group, box, cfg) {
   return gauge;
 }
 
+/** What a room on a circuit is called: its configuration's name, the entity's own, else its id. */
+function roomName(hass, room) {
+  if (room.name) return room.name;
+  const st = stateOf(hass, room);
+  const friendly = st && st.attributes ? st.attributes.friendly_name : undefined;
+  if (friendly) return String(friendly);
+  return String(room.entity).split(".").slice(1).join(".") || String(room.entity);
+}
+
+/**
+ * Whether a room is calling for heat: what its thermostat says it is doing -
+ * `hvac_action` - and, where it says nothing, what it was told, the way a mode
+ * chip is read. A reading that is a number has no demand to report: null.
+ */
+function roomDemand(hass, room) {
+  if (isMissing(stateOf(hass, room))) return "unknown";
+  // The entity's own state, never the attribute the temperature reads.
+  const entities = fieldEntities(room);
+  const state = { entity: room.entity, entities: entities.length > 1 ? entities : undefined };
+  if (numberValue(hass, state) !== null) return null;
+  return isActive(hass, state) ? "on" : "off";
+}
+
+/** Whether a room can call for heat at all: a thermostat answers, a plain sensor only measures. */
+const canCall = (room) => domainOf(room.entity) !== "sensor";
+
+/** The rooms of a circuit that can call for heat. */
+function callingRooms(cfg) {
+  return (cfg.rooms || []).filter(canCall);
+}
+
+/**
+ * What a calling room says it is doing: cooling, or not - and nothing (null)
+ * from a room that only reports a mode with no cool word in it. What such a
+ * room leaves open, the plant answers.
+ */
+function roomCooling(hass, room, coolWords) {
+  const st = hass.states ? hass.states[room.entity] : undefined;
+  const action = st && st.attributes ? st.attributes.hvac_action : undefined;
+  if (action !== undefined && action !== null && action !== "") {
+    return String(action).toLowerCase() === "cooling";
+  }
+  const raw = String(rawValue(hass, { entity: room.entity }) || "").toLowerCase();
+  return coolWords.some((word) => raw.includes(word)) ? true : null;
+}
+
+/**
+ * The rooms of a circuit, between its values - or its deviation bar - and its
+ * pump row (#60): a status dot for the demand, the name, and the temperature,
+ * two rooms to a line. A name gives way to the temperature beside it, the way
+ * a readout's label gives way to its column, and a tap operates the room.
+ */
+function drawRoomList(scene, group, box, cfg) {
+  const rooms = cfg.rooms || [];
+  if (!rooms.length) return;
+  const columns = roomColumns(box.w);
+  const lines = roomLines(cfg, box.w);
+  const columnWidth = (box.w - 28 - (columns - 1) * ROOM_GUTTER) / columns;
+
+  rooms.forEach((room, index) => {
+    const x = box.x + 14 + (index % columns) * (columnWidth + ROOM_GUTTER);
+    // The list ends a set distance above the pump row, its last line the lowest.
+    const y = box.y + box.h - 70 - (lines - 1 - Math.floor(index / columns)) * ROOM_LINE_H;
+    // A plain sensor answers with a number only: it has no demand to show.
+    const dot = canCall(room) ? svgEl("circle", { cx: x + 3, cy: y - 3.5, r: 3, class: "hpfc-status" }) : null;
+    const name = svgText(x + (dot ? ROOM_DOT_W : 0), y, "", { class: "hpfc-room-name" });
+    const value = svgText(x + columnWidth, y, "–", { class: "hpfc-room-value", "text-anchor": "end" });
+    const affordance = svgEl("line", {
+      class: "hpfc-affordance",
+      x1: x + columnWidth,
+      y1: y + 4,
+      x2: x + columnWidth,
+      y2: y + 4,
+    });
+    const row = svgEl("g", { class: "hpfc-room" });
+    if (dot) row.appendChild(dot);
+    row.appendChild(name);
+    row.appendChild(value);
+    row.appendChild(affordance);
+    group.appendChild(row);
+
+    attachAction(scene, row, {
+      entity: room.entity,
+      tap_action: room.tap_action,
+      hold_action: room.hold_action,
+      label: roomName(scene.hass(), room),
+    });
+
+    // the reading the name and the underline were fitted to
+    const fittedTo = { text: null, width: 0 };
+    scene.add(() => {
+      const hass = scene.hass();
+      const text = displayValue(hass, room);
+      const label = roomName(hass, room);
+      setText(value, text);
+      if (row.hasAttribute("aria-label")) setAttr(row, "aria-label", label);
+      setClass(row, "hpfc-unset", isMissing(stateOf(hass, room)));
+      if (dot) {
+        const calling = roomDemand(hass, room);
+        setAttr(dot, "class", `hpfc-status hpfc-status-${calling === "on" || calling === "off" ? calling : "unknown"}`);
+        // What cannot be read, or only measures, has no dot to show.
+        setStyle(dot, "display", calling === "on" || calling === "off" ? "" : "none");
+      }
+      // The name gives way to what the reading leaves on its line, and the
+      // underline follows it. Its width is measured when the reading changes,
+      // not on every pass.
+      if (fittedTo.text !== text) {
+        const measured = textWidth(value);
+        // 0 means the value is not laid out yet: the next pass measures again.
+        if (measured) fittedTo.text = text;
+        fittedTo.width = measured || text.length * 6.2;
+      }
+      const budget = columnWidth - (dot ? ROOM_DOT_W : 0) - fittedTo.width - ROOM_GAP;
+      const named = budget >= 14;
+      setStyle(name, "display", named ? "" : "none");
+      if (named) shrinkToFit(name, label, budget);
+
+      const operable = scene.config.controls !== false && isControllable(hass, room.entity);
+      const marked = operable && fittedTo.width > 0;
+      setStyle(affordance, "display", marked ? "" : "none");
+      if (marked) {
+        setAttr(affordance, "x1", x + columnWidth - fittedTo.width);
+        setAttr(affordance, "x2", x + columnWidth);
+      }
+    });
+  });
+}
+
 function drawCircuit(scene, box, cfg) {
   const texts = textsFor(scene.hass());
   const fallbackName =
@@ -4974,6 +5167,9 @@ function drawCircuit(scene, box, cfg) {
   if (targetBarShown(cfg)) {
     drawTargetBar(scene, group, box, cfg);
   }
+
+  // The rooms take the lines between the values - or the bar - and the pump.
+  drawRoomList(scene, group, box, cfg);
 
   // Pump, mixer and emitter along the bottom
   const baseY = box.y + box.h - 42;
@@ -5266,6 +5462,9 @@ const MAX_ZOOM_SCALE = 3;
 /** IDM and friends address their circuits A-G, so seven is the practical ceiling. */
 const MAX_CIRCUITS = 7;
 
+/** The rooms on one circuit (#60): eight cover a storey, and more would only grow the panel. */
+const MAX_ROOMS = 8;
+
 /**
  * Ready made plants. A layout only decides what is drawn *by default* - any
  * section can still be added or removed per card.
@@ -5363,6 +5562,7 @@ const SECTION_FIELDS = {
     "valve",
     "humidity",
     "mode",
+    "rooms",
   ],
 };
 
@@ -5407,6 +5607,8 @@ function normalizeSection(raw, fields) {
   for (const key of Object.keys(raw)) {
     const target = FIELD_ALIASES[key] || key;
     if (!fields.includes(target)) continue;
+    // A circuit's rooms are a list of their own, kept entry by entry below.
+    if (target === "rooms") continue;
     // A seasonal performance factor is no sensor at all: two energy counters
     // divided over a period, from what the recorder says they added.
     if (target === "spf" && raw[key] && typeof raw[key] === "object") {
@@ -5505,6 +5707,26 @@ function normalizeSection(raw, fields) {
       .filter(Boolean)
       .slice(0, 4);
     if (consumers.length) result.consumers = consumers;
+  }
+
+  // The rooms on a circuit (#60): every thermostat on a floor can call for
+  // heat, so each keeps its own entity and name rather than folding into one
+  // reading - the way the bus keeps its custom consumers. A single entity id
+  // in place of the list is one room.
+  if (fields.includes("rooms") && raw.rooms) {
+    const entries = Array.isArray(raw.rooms) ? raw.rooms : [raw.rooms];
+    const rooms = entries
+      .map((entry) => {
+        const field = asField(entry);
+        if (!field || typeof field.entity !== "string" || !field.entity.includes(".")) return null;
+        // A climate entity answers with the temperature in its attribute.
+        const auto = AUTO_ATTRIBUTES.room_temp[domainOf(field.entity)];
+        if (auto && !field.attribute) field.attribute = auto;
+        return field;
+      })
+      .filter(Boolean)
+      .slice(0, MAX_ROOMS);
+    if (rooms.length) result.rooms = rooms;
   }
   return result;
 }
@@ -5871,7 +6093,9 @@ function buildNarrowScene(card, config) {
 
   const consumers = [];
   if (config.dhw) consumers.push({ kind: "dhw", cfg: config.dhw, h: dhwHeight });
-  for (const circuit of config.circuits) consumers.push({ kind: "circuit", cfg: circuit, h: circuitHeight(circuit) });
+  for (const circuit of config.circuits) {
+    consumers.push({ kind: "circuit", cfg: circuit, h: circuitHeight(circuit, consumerW) });
+  }
 
   // The status strip wraps inside the consumers' width - the rails run down
   // the right of it - and the column makes room for every row it needs.
@@ -6187,7 +6411,7 @@ function buildScene(card) {
   const consumers = [];
   if (config.dhw) consumers.push({ kind: "dhw", cfg: config.dhw, h: dhwHeight });
   for (const circuit of config.circuits) {
-    consumers.push({ kind: "circuit", cfg: circuit, h: circuitHeight(circuit) });
+    consumers.push({ kind: "circuit", cfg: circuit, h: circuitHeight(circuit, consumerWidth) });
   }
 
   const rightH = consumers.length
@@ -6935,6 +7159,9 @@ ha-card.hpfc-has-title { padding-top: 4px; }
 .hpfc-chip-operable rect { stroke: var(--hpfc-stroke); stroke-width: 1; }
 .hpfc-chip-active rect { fill: rgba(67, 160, 71, 0.22); }
 .hpfc-chip-active text { fill: var(--success-color, #43a047); }
+/* rooms on a circuit: the name and its temperature, a line each two rooms */
+.hpfc-room-name { font-size: 10.5px; fill: var(--hpfc-muted); }
+.hpfc-room-value { font-size: 10.5px; font-weight: 600; fill: var(--hpfc-text); }
 .hpfc-chevron { stroke: var(--hpfc-muted); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 .hpfc-affordance { stroke: var(--hpfc-muted); stroke-width: 1.2; stroke-dasharray: 2 2; opacity: 0.55; }
 
@@ -7603,16 +7830,14 @@ class HeatpumpFlowCard extends HTMLElement {
 
   getCardSize() {
     if (!this._config) return 6;
-    const consumers = this._config.circuits.length + (this._config.dhw ? 1 : 0);
-    return Math.max(5, 3 + consumers * 2);
+    return cardRows(this._config);
   }
 
   getGridOptions() {
-    const consumers = this._config ? this._config.circuits.length + (this._config.dhw ? 1 : 0) : 2;
     return {
       columns: "full",
       min_columns: 6,
-      rows: Math.max(5, 3 + consumers * 2),
+      rows: this._config ? cardRows(this._config) : 7,
     };
   }
 }
