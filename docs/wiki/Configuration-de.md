@@ -214,6 +214,10 @@ circuits:
     target_temp: number.hk_a_raumsoll
     pump: binary_sensor.hk_a_pumpe
     valve: sensor.hk_a_mischer
+    rooms:                       # jeder Raum an diesem Kreis, unter den Werten
+      - climate.wohnzimmer
+      - entity: climate.badezimmer
+        name: Bad
 ```
 
 | Option | Beschreibung |
@@ -227,6 +231,28 @@ circuits:
 | `target_bar` | `true` zeichnet einen senkrechten Abweichungsbalken zwischen `room_temp` und `target_temp`: Der Sollwert ist die Mitte, der Istwert füllt nach unten (blau) oder oben (rot), und ±2 °C füllen die ganze Höhe. `{ range: 3 }` vergrößert die Spanne (#53) |
 | `pump` | Umwälzpumpe, bestimmt auch, ob der Kreis durchströmt wird |
 | `valve` | Mischer: Prozentwert oder Ansteuerung `Öffnet` / `Schließt` / `Hält` |
+| `rooms` | Jeder Raum am Kreis, unter den Werten aufgeführt: ein Statuspunkt für seine Anforderung, sein Name und seine Temperatur, zwei Räume pro Zeile. Ein Kreis ohne eigene Pumpe läuft, solange einer von ihnen anfordert (#60) |
+
+**Mehrere Räume an einem Heizkreis (#60).** Wo jedes Thermostat einer Etage
+Wärme anfordern kann, listet `rooms` sie alle – bis zu acht, jeder als
+Entity-ID oder in Langform mit eigenem `name`. Der Punkt eines Raums ist grün,
+solange er Wärme anfordert: nach dem, was das Thermostat sagt, was es gerade
+tut (`hvac_action`), und nur wo es das nicht sagt, nach dem, was ihm
+aufgetragen wurde. Ein einfacher Temperatursensor hat keine Anforderung, also
+keinen Punkt; ein Raum, der sich nicht lesen lässt, zeigt `–`. Ein Tipp bedient
+den Raum wie jeden anderen Wert. Die Liste liegt zwischen den Werten – unter
+dem Abweichungsbalken, wo einer gezeichnet wird – und der Pumpe; das Panel
+wächst um eine Zeile pro zwei Räume, ein schmales einspaltiges Panel stapelt sie
+einzeln untereinander. Ein Name weicht der Temperatur neben ihm. `room_temp`
+bleibt, was es war: der Wert in seiner Spalte und – ohne `flow_temp` – die
+Farbe des Emitters.
+
+Die Räume sind eine eigene Signalquelle des Kreises: Ohne `pump`, `valve` oder
+`entity` läuft ein Kreis, solange einer seiner Räume Wärme anfordert, und steht
+still, solange keiner es tut – was die Wärmepumpe auch fürs Warmwasser tut.
+Räume, die nur messen, haben da nichts zu sagen; ein solcher Kreis folgt der
+Anlage wie zuvor. Der grafische Editor nimmt die Räume eines Kreises einzeln
+auf: wie viele, und pro Raum Entität und Name.
 
 Pumpe und Mischer sind getrennt beschriftet. Pumpen mit Ein/Aus-Signal zeigen
 einheitlich `Ein` / `Aus`; Drehzahl- und Prozentwerte bleiben erhalten.
@@ -237,12 +263,14 @@ oder das Ventil geschlossen ist. Eine laufende Pumpe bei `Hält` ist möglich.
 Fehlende Rückmeldungen erscheinen als `–`.
 
 **Läuft der Kreis?** `pump` → `mode` auf „Aus“ parkt ihn → `valve` über 0 →
-`entity` → sonst folgt er der Wärmepumpe. Jeder Kreis beantwortet das für sich:
-dass A läuft, sagt nichts über D.
+`entity` → ein Raum seiner `rooms`, der Wärme anfordert → sonst folgt er der
+Wärmepumpe. Jeder Kreis beantwortet das für sich: dass A läuft, sagt nichts
+über D.
 
 **Und Kühlen?** Keine Zusatzverkabelung. Ein Kreis, der mit
 `hvac_action: cooling` antwortet, meldet sich selbst; sonst entscheidet der
-Wortlaut seines Modus, und ein Kreis ohne eigenes Signal folgt der Anlage –
+Wortlaut seines Modus, dann, was seine anfordernden Räume sagen, was sie gerade
+tun, und ein Kreis ohne eigenes Signal folgt der Anlage –
 kühlt er, fallen seine Wellen kühlblau, statt rot aufzusteigen. An der
 Wärmepumpe genügt ein Status- oder Modustext „Kühlen“, ein expliziter
 `cooling`-Binärsensor erzwingt die Darstellung.

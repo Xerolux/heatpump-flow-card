@@ -39,6 +39,9 @@ live values right where they belong on the drawing.
 * **Every circuit answers for itself.** Circuit A running says nothing about
   circuit D: each panel, pump and pipe shows its own state — and a rail
   stretch stops where the water stops, at the last circuit that draws.
+* **Every room on a circuit has its line.** Where several thermostats share
+  one circuit, the circuit lists them: which of them calls for heat, and how
+  warm each room is.
 * **Nineteen ready-made layouts**, from a compact card with one circuit to the
   complete plant — with or without hot water, PV, solar thermal or a buffer tank.
 * **A visual editor** — no YAML required, though every option is available in
@@ -325,7 +328,8 @@ total down, and a tap opens the first one in the list.
 
 The card fills whatever column it is given and scales the drawing to that width
 — it is one SVG, so it stays sharp at any size. In a sections dashboard it asks
-for the full column width and a height that grows with the number of consumers;
+for the full column width and a height that grows with the number of consumers
+— and with the rooms a circuit lists;
 Home Assistant's own **grid options** on the card (three dots → *Edit* → the
 layout tab) override both if you want it narrower or taller.
 
@@ -550,11 +554,19 @@ itself to circuits directly.
 | `mode` | Operating mode chip (`select`, `climate`, or a plain sensor) |
 | `pump` | Circulation pump; also decides whether the circuit is flowing |
 | `valve` | Mixing valve, shown as a percentage under the valve symbol |
+| `rooms` | Every room on the circuit, listed under the values: a status dot for its demand, its name and its temperature (#60) |
 
 A circuit counts as running when its `pump` is on. Without a pump, a `mode`
 containing *off*, *aus*, *standby*, *idle* or *closed* parks it, otherwise the
-`valve` position, then `entity`, then — only if nothing else is configured — the
+`valve` position, then `entity`, then — where the circuit lists its `rooms` —
+whether one of them calls for heat, and only if nothing else is configured, the
 heat pump state decides.
+
+Where every thermostat of a floor can call for heat, `rooms` lists them all —
+up to eight, two to a line under the circuit's values, each with a dot that is
+green while it calls for heat and the room's temperature beside its name. A tap
+operates the room, and the visual editor takes a circuit's rooms one by one.
+See [the circuit options](docs/wiki/Configuration.md#circuits).
 
 ### Long form for any value
 

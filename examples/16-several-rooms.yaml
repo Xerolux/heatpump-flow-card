@@ -1,0 +1,27 @@
+# Several rooms on one heating circuit: every thermostat of the floor can call
+# for heat, so the circuit lists them all under its values (#60).
+type: custom:heatpump-flow-card
+layout: compact
+title: Underfloor heating, five rooms
+heatpump:
+  name: Heat pump
+  entity: switch.heat_pump
+  state_entity: binary_sensor.compressor
+  flow_temp: sensor.hp_flow_temperature
+  return_temp: sensor.hp_return_temperature
+  outside_temp: sensor.outside_temperature
+buffer: false
+circuits:
+  - name: Underfloor heating
+    type: underfloor
+    pump: binary_sensor.circuit_a_pump
+    room_temp: climate.living_room      # keeps its column and feeds the deviation bar
+    target_temp: number.room_setpoint
+    target_bar: true
+    rooms:                              # two to a line under the values
+      - climate.living_room             # a thermostat: green while it calls for heat
+      - climate.bathroom
+      - entity: climate.kitchen         # a name of your own, where the entity's is too long
+        name: Kitchen
+      - climate.study
+      - sensor.bedroom_temperature      # a plain temperature sensor: no demand, no dot

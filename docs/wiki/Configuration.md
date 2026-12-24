@@ -298,6 +298,10 @@ circuits:
     target_temp: number.circuit_a_setpoint
     pump: binary_sensor.circuit_a_pump
     valve: sensor.circuit_a_mixer
+    rooms:                        # every room on this circuit, listed under the values
+      - climate.living_room
+      - entity: climate.bathroom
+        name: Bathroom
 ```
 
 | Option | Description |
@@ -311,12 +315,34 @@ circuits:
 | `target_bar` | `true` draws a vertical deviation bar between `room_temp` and `target_temp`: the target is the middle, the reading fills downward (blue) or upward (red), and ±2 °C spans the whole height. `{ range: 3 }` widens the span (#53) |
 | `pump` | Circulation pump; also decides whether the circuit flows |
 | `valve` | Mixing valve, printed as a percentage under the symbol |
+| `rooms` | Every room on the circuit, listed under the values: a status dot for its demand, its name and its temperature, two rooms to a line. A circuit without a pump of its own runs while one of them calls for heat (#60) |
 
-**Is the circuit running?** `pump` → `valve` above 0 → `entity` → the heat pump
+**Several rooms on one circuit (#60).** Where every thermostat of a floor can
+call for heat, `rooms` lists them all — up to eight, each an entity id or a
+long form with a `name` of its own. A room's dot is green while it calls for
+heat: what the thermostat says it is doing (`hvac_action`), and only where it
+says nothing, what it was told. A plain temperature sensor has no demand, so it
+has no dot; a room that cannot be read shows `–`. A tap operates the room, the
+way it operates any value. The list sits between the values — below the
+deviation bar, where there is one — and the pump; the panel grows a line for
+every two rooms, and a narrow one-column panel stacks them one to a line. A
+name gives way to the temperature beside it. `room_temp` stays what it was: the
+reading in its column, and — without `flow_temp` — the emitter's colour.
+
+The rooms are a state source of the circuit's own: without a `pump`, a `valve`
+or an `entity`, a circuit runs while one of its rooms calls for heat and stands
+still while none does, whatever the heat pump does for the hot water. Rooms
+that only measure have no say, and such a circuit follows the plant as before.
+The visual editor takes a circuit's rooms one by one — how many, and each
+room's entity and name.
+
+**Is the circuit running?** `pump` → `valve` above 0 → `entity` → a room of
+its `rooms` calling for heat → the heat pump
 
 **And cooling?** No extra wiring. A circuit that answers
 `hvac_action: cooling` reports itself; otherwise the mode's own wording
-decides, and a circuit without any signal of its own follows the plant —
+decides, then what its calling rooms say they are doing, and a circuit without
+any signal of its own follows the plant —
 while it cools, its waves fall in cool blue instead of rising red. On the
 heat pump, a status or mode text of “cooling” is enough, and an explicit
 `cooling` binary sensor forces the look.

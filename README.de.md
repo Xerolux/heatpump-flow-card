@@ -43,6 +43,9 @@ die Live-Werte genau dort dar, wo sie hingehören.
   Kreis D: jedes Panel, jede Pumpe und jedes Rohr zeigt den eigenen Zustand –
   und ein Schienenabschnitt endet dort, wo das Wasser endet: am letzten Kreis,
   der zieht.
+* **Jeder Raum am Kreis hat seine Zeile.** Teilen sich mehrere Thermostate einen
+  Heizkreis, listet der Kreis sie auf: wer von ihnen Wärme anfordert, und wie
+  warm jeder Raum ist.
 * **Neunzehn fertige Layouts** – von der kompakten Karte mit einem Kreis bis zur
   kompletten Anlage, mit oder ohne Warmwasser, PV, Solarthermie oder Puffer.
 * **Grafischer Editor** – YAML ist möglich, aber nicht nötig.
@@ -335,7 +338,8 @@ zu verfälschen; ein Klick öffnet die erste Entität der Liste.
 Die Karte füllt die Spalte, die sie bekommt, und skaliert die Zeichnung auf
 diese Breite – es ist ein einziges SVG, also bleibt sie in jeder Größe scharf.
 In einem Sections-Dashboard fordert sie die volle Spaltenbreite und eine Höhe,
-die mit der Zahl der Verbraucher wächst; die **Grid-Optionen** von Home
+die mit der Zahl der Verbraucher wächst – und mit den Räumen, die ein Heizkreis
+aufführt; die **Grid-Optionen** von Home
 Assistant an der Karte (drei Punkte → *Bearbeiten* → Layout) überschreiben
 beides, wenn du es schmaler oder höher willst.
 
@@ -563,11 +567,20 @@ Solarthermie-Kreis, nicht aber direkt die Heizkreise.
 | `mode` | Chip mit der Betriebsart (`select`, `climate` oder einfacher Sensor) |
 | `pump` | Umwälzpumpe, bestimmt auch, ob der Kreis durchströmt wird |
 | `valve` | Mischer, wird als Prozentwert unter dem Symbol angezeigt |
+| `rooms` | Jeder Raum am Kreis, unter den Werten aufgeführt: ein Statuspunkt für seine Anforderung, sein Name und seine Temperatur (#60) |
 
 Ein Heizkreis gilt als aktiv, wenn seine `pump` an ist. Ohne Pumpe parkt ihn
 eine `mode` mit *aus*, *off*, *standby*, *idle* oder *geschlossen*, sonst zählt
-die Mischerstellung, dann `entity` – und erst wenn nichts davon konfiguriert
+die Mischerstellung, dann `entity` – dann, wo der Kreis seine `rooms` aufführt,
+ob einer von ihnen Wärme anfordert – und erst wenn nichts davon konfiguriert
 ist, der Zustand der Wärmepumpe.
+
+Wo jedes Thermostat einer Etage Wärme anfordern kann, listet `rooms` sie alle –
+bis zu acht, zwei pro Zeile unter den Werten des Heizkreises, jeder mit einem
+Punkt, der grün ist, solange der Raum Wärme anfordert, und der Raumtemperatur
+neben seinem Namen. Ein Tipp bedient den Raum, und der grafische Editor nimmt
+die Räume eines Kreises einzeln auf. Siehe
+[die Heizkreis-Optionen](docs/wiki/Configuration-de.md#circuits).
 
 ### Langform für jeden Wert
 

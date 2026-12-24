@@ -21,6 +21,26 @@ changes shipped with the next tagged release.
 
 ## [Unreleased]
 
+A heating circuit can list every room on it, and answers to them. Where each
+thermostat of a floor can call for heat, the circuit shows them all — each with
+its demand and its temperature — instead of a single room reading, and a circuit
+without a pump of its own runs while one of them calls.
+
+### ⚠️ Upgrade notes
+
+- **No configuration changes.** Every existing option works as before, and rolling back to 1.22.0 keeps every configuration working.
+- **One new optional field.** `rooms` on a heating circuit — nothing is required, so an existing card is unchanged until you list rooms.
+
+### ✨ New
+
+- **Several rooms on one heating circuit (#60).** `rooms` lists up to eight thermostats of a circuit, two to a line under its values: a dot that is green while the room calls for heat, its name and its temperature. A tap operates the room. The panel grows for the list; `room_temp` stays as it was.
+- **A circuit answers to its rooms (#60).** A circuit without a pump, a mixer or an entity of its own runs while one of its rooms calls for heat, and stands still while none does, instead of following the heat pump into its hot-water cycles. A room that reports cooling cools the circuit.
+- **Rooms in the visual editor (#60).** Each heating circuit in the editor asks how many rooms it has, and for each room its entity and name. What a long form says beyond those two stays, as long as the room keeps its entity.
+
+### ❤️ Thanks
+
+- Thanks to @Wartopia for the report from a floor whose five thermostats each call for heat, and for the second dashboard row that stood in until now.
+
 ## [1.22.0] - 2026-12-20
 
 Plants whose changeover valve routes the heat pump either to the heating
