@@ -116,6 +116,12 @@ Heizkreis dahinter, jeder mit seinem eigenen Temperaturpaar**
 
 ![dhw-dual](docs/images/dhw-dual.png)
 
+**Warmwasser von der Wärmepumpe (#64) – eine Hydraulikstation lädt den Tank
+vor dem Pufferspeicher; sein Rohrpaar zweigt von den Rohren der Wärmepumpe ab
+und kreuzt über dem Speicher, der Verteiler bleibt den Heizkreisen allein**
+
+![Warmwasser von der Wärmepumpe](docs/images/dhw-from-heatpump.png)
+
 **`pv-dual` – mit Photovoltaik, ohne Solarthermie**
 
 ![pv-dual](docs/images/pv-dual.png)
@@ -422,9 +428,9 @@ die Heizkreise direkt.
 
 ### `dhw`
 
-`name`, `entity`, `temp`, `top`, `middle`, `bottom`, `target_temp`, `charge`,
-`pump`, `circulation`, `flow_rate`, `mode`, `status`, `changeover_valve`,
-`boost`, `heater`, `heater_power`
+`name`, `entity`, `source`, `temp`, `top`, `middle`, `bottom`, `target_temp`,
+`charge`, `pump`, `circulation`, `flow_rate`, `mode`, `status`,
+`changeover_valve`, `boost`, `heater`, `heater_power`
 
 `flow_rate` sind die Liter pro Minute der Warmwasserstation – eine Badge unter
 dem Tanks-Einlass, die pulsiert, während Wasser gezapft wird; über 0,5 l/min
@@ -445,6 +451,13 @@ verbreitert sich der Tank und wird mit einem Verlauf zwischen den
 Schichttemperaturen gefüllt, eine Pille pro konfigurierter Schicht.
 `circulation` zeichnet die Warmwasser-Zirkulationspumpe als drehende Pumpe
 unter dem Tank, solange sie läuft.
+
+`source: heatpump` ist für eine Anlage mit Hydraulikstation (#64): Ihr
+Umschaltventil lädt das Warmwasser mit dem Wasser der Wärmepumpe selbst, noch
+vor dem Pufferspeicher, und nur die Heizkreise werden vom Puffer gespeist. Der
+Tank hängt dann an den Rohren der Wärmepumpe – sein Rohrpaar zweigt vor dem
+Speicher ab und kreuzt über ihm auf zwei eigenen Bahnen – und der Verteiler
+gehört den Heizkreisen allein.
 
 ### `pv` / `solar`
 
@@ -630,7 +643,7 @@ ihrem Celsius-Pendant gefärbt.
   Karte im Browser, ganz ohne Home Assistant
 * **[Wiki](https://github.com/Xerolux/heatpump-flow-card/wiki)** – Installation,
   alle Optionen, Bedienung, Problemlösung, Entwicklung
-* **[Beispiele](examples)** – fünfzehn fertige Konfigurationen, darunter ein
+* **[Beispiele](examples)** – siebzehn fertige Konfigurationen, darunter ein
   komplettes Dashboard
 
 ## Entwicklung

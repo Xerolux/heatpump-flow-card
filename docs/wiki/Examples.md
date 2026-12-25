@@ -22,6 +22,8 @@ and can be pasted into a manual card editor as they are.
 | `14-history.yaml` | Sparklines behind the readouts, the day's energy chips and the seasonal performance factor |
 | `15-intermediate-circuit.yaml` | A hydraulic separation: the heat pump's intermediate circuit and the heating circuit behind it, four temperatures around the tank |
 | `16-several-rooms.yaml` | Every room on one heating circuit: five thermostats listed with their demand and their temperature |
+=======
+| `17-hot-water-from-the-heat-pump.yaml` | A hydraulic station: hot water charged by the heat pump itself, ahead of the buffer, the buffer left to the heating circuits |
 
 ## Every circuit keeps its own state
 
@@ -194,6 +196,26 @@ buffer: false
 
 The heat pump then feeds the distributor directly and the tank disappears from
 the drawing.
+
+## Hot water from the heat pump
+
+![Hot water charged by the heat pump ahead of the buffer](https://raw.githubusercontent.com/Xerolux/heatpump-flow-card/main/docs/images/dhw-from-heatpump.png)
+
+`17-hot-water-from-the-heat-pump.yaml` is a plant with a hydraulic station: the
+diverting valve sends the heat pump's water either into the hot-water tank or
+into the buffer, so the hot water never comes through the buffer.
+
+```yaml
+dhw:
+  source: heatpump
+```
+
+The tank is drawn on the heat pump's own pipes, its pair branching off before
+the buffer and crossing above it on two lanes of its own; the distributor is
+left to the heating circuits and only moves while one of them draws. The rest
+of the file is an ordinary `dhw-dual` card: hot water with its stratification,
+circulation pump and flow rate, a buffer with three layers, radiators and
+underfloor heating.
 
 ## Several cards side by side
 

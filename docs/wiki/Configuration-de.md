@@ -154,7 +154,12 @@ Nur `top` und `bottom` konfiguriert → zwei Pillen. Gar nichts → drei leere.
 
 ## dhw
 
-`name`, `entity`, `temp`, `top`, `middle`, `bottom` (Schichttemperaturen wie
+`name`, `entity`, `source` (`heatpump` zeichnet den Tank als von der
+Wärmepumpe selbst geladen, noch vor dem Puffer – so baut es eine
+Hydraulikstation mit Umschaltventil: Der Tank hängt dann an den Rohren der
+Wärmepumpe statt am Verteiler des Pufferspeichers, der den Heizkreisen allein
+bleibt. Standard `buffer`; sinnvoll nur mit Pufferspeicher (#64)), `temp`,
+`top`, `middle`, `bottom` (Schichttemperaturen wie
 beim Pufferspeicher – der Tank verbreitert sich und wird mit einem Verlauf
 zwischen ihnen gefüllt, eine Pille pro Schicht), `target_temp` (Klick öffnet
 das Stellfeld), `mode` (Betriebsart-Chip), `status` (was die Anlage gerade

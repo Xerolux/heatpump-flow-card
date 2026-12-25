@@ -62,6 +62,20 @@ another copy of the card than you think. The console logs
 `HEATPUMP-FLOW-CARD v…` when the file loads; hard refresh and let HACS
 download again.
 
+## The hot water is drawn through the buffer, but mine is not
+
+The card draws the buffer between the heat pump and everything it serves. A
+hydraulic station charges the hot water from the heat pump's own water instead,
+ahead of the buffer — say so, and the tank moves to the heat pump's pipes:
+
+```yaml
+dhw:
+  source: heatpump
+```
+
+The distributor is then left to the heating circuits alone. See
+[Layouts](Layouts).
+
 ## The day's energy is far too high
 
 Up to 1.15.0 the `today: true` chips and the `spf` added the recorder's running
