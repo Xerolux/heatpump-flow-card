@@ -8049,6 +8049,9 @@ const EDITOR_TEXTS = {
     show_pv: "Show photovoltaics",
     show_solar: "Show solar thermal",
     show_wood_stove: "Show wood stove",
+    dhw_source: "Hot water fed from",
+    dhw_source_buffer: "The buffer tank",
+    dhw_source_heatpump: "The heat pump directly, ahead of the buffer",
     circuit_count: "Heating circuits",
     heatpump: "Heat pump",
     wood_stove: "Wood stove",
@@ -8177,6 +8180,9 @@ const EDITOR_TEXTS = {
     show_pv: "Photovoltaik anzeigen",
     show_solar: "Solarthermie anzeigen",
     show_wood_stove: "Holzofen anzeigen",
+    dhw_source: "Warmwasser gespeist von",
+    dhw_source_buffer: "Vom Pufferspeicher",
+    dhw_source_heatpump: "Direkt von der Wärmepumpe, vor dem Pufferspeicher",
     circuit_count: "Heizkreise",
     heatpump: "Wärmepumpe",
     wood_stove: "Holzofen",
@@ -8305,6 +8311,9 @@ const EDITOR_TEXTS = {
     show_pv: "Afficher le photovoltaïque",
     show_solar: "Afficher le solaire thermique",
     show_wood_stove: "Afficher le poêle à bois",
+    dhw_source: "Eau chaude sanitaire alimentée par",
+    dhw_source_buffer: "Le ballon tampon",
+    dhw_source_heatpump: "Directement par la pompe à chaleur, avant le ballon",
     circuit_count: "Circuits de chauffage",
     heatpump: "Pompe à chaleur",
     wood_stove: "Poêle à bois",
@@ -8433,6 +8442,9 @@ const EDITOR_TEXTS = {
     show_pv: "Mostra il fotovoltaico",
     show_solar: "Mostra il solare termico",
     show_wood_stove: "Mostra la stufa a legna",
+    dhw_source: "Acqua calda sanitaria alimentata da",
+    dhw_source_buffer: "Il puffer",
+    dhw_source_heatpump: "Direttamente dalla pompa di calore, prima del puffer",
     circuit_count: "Circuiti di riscaldamento",
     heatpump: "Pompa di calore",
     wood_stove: "Stufa a legna",
@@ -8561,6 +8573,9 @@ const EDITOR_TEXTS = {
     show_pv: "Toon zonnepanelen",
     show_solar: "Toon zonnewarmte",
     show_wood_stove: "Toon houtkachel",
+    dhw_source: "Warm tapwater gevoed door",
+    dhw_source_buffer: "Het buffervat",
+    dhw_source_heatpump: "Rechtstreeks door de warmtepomp, vóór het buffervat",
     circuit_count: "Verwarmingskringen",
     heatpump: "Warmtepomp",
     wood_stove: "Houtkachel",
@@ -8689,6 +8704,9 @@ const EDITOR_TEXTS = {
     show_pv: "Pokaż fotowoltaikę",
     show_solar: "Pokaż kolektory słoneczne",
     show_wood_stove: "Pokaż piec na drewno",
+    dhw_source: "Ciepła woda użytkowa zasilana z",
+    dhw_source_buffer: "Zasobnika buforowego",
+    dhw_source_heatpump: "Bezpośrednio z pompy ciepła, przed zasobnikiem",
     circuit_count: "Obiegi grzewcze",
     heatpump: "Pompa ciepła",
     wood_stove: "Piec na drewno",
@@ -8993,6 +9011,23 @@ class HeatpumpFlowCardEditor extends HTMLElement {
       if (key === "heatpump" && data.heatpump && data.heatpump.fan !== undefined) {
         rows.splice(2, 0, { name: "fan", selector: { boolean: {} } });
       }
+      // Where the hot water is fed from - a choice only while there is a
+      // buffer tank it could hang off instead of the heat pump (#64).
+      if (key === "dhw" && data.show_buffer) {
+        rows.splice(2, 0, {
+          name: "source",
+          label: texts.dhw_source,
+          selector: {
+            select: {
+              mode: "dropdown",
+              options: [
+                { value: "buffer", label: texts.dhw_source_buffer },
+                { value: "heatpump", label: texts.dhw_source_heatpump },
+              ],
+            },
+          },
+        });
+      }
       if (key === "pv") rows.push({ name: "flow_threshold", selector: { number: { min: 0, max: 1000, step: 1, mode: "box", unit_of_measurement: "W" } } });
       const preserved = Object.keys(this._preserved)
         .filter((path) => path.startsWith(`${key}.`))
@@ -9167,6 +9202,8 @@ class HeatpumpFlowCardEditor extends HTMLElement {
         raw === false || raw === null ? false : raw !== undefined ? true : preset.sections.includes(key);
       data[key] = simplify(typeof raw === "object" ? raw : {}, key);
     }
+    // The hot water's source, spelled out: the form's select always has a value.
+    data.dhw.source = config.dhw && config.dhw.source === "heatpump" ? "heatpump" : "buffer";
 
     let circuits = config.circuits;
     if (typeof circuits === "number" && Number.isFinite(circuits)) {
@@ -9304,6 +9341,8 @@ class HeatpumpFlowCardEditor extends HTMLElement {
       }
       config[key] = clean(data[key], key);
     }
+    // The hot water's source is only written down when it is not the usual one.
+    if (config.dhw && config.dhw.source !== "heatpump") delete config.dhw.source;
 
     const circuits = [];
     for (let index = 1; index <= (data.circuit_count || 0); index++) {
