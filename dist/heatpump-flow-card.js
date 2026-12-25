@@ -8097,6 +8097,9 @@ const EDITOR_TEXTS = {
     dhw_source: "Hot water fed from",
     dhw_source_buffer: "The buffer tank",
     dhw_source_heatpump: "The heat pump directly, ahead of the buffer",
+    dhw_type: "Hot water made by",
+    dhw_type_tank: "A storage tank",
+    dhw_type_station: "A fresh-water station, without a tank",
     circuit_count: "Heating circuits",
     heatpump: "Heat pump",
     wood_stove: "Wood stove",
@@ -8228,6 +8231,9 @@ const EDITOR_TEXTS = {
     dhw_source: "Warmwasser gespeist von",
     dhw_source_buffer: "Vom Pufferspeicher",
     dhw_source_heatpump: "Direkt von der Wärmepumpe, vor dem Pufferspeicher",
+    dhw_type: "Warmwasserbereitung",
+    dhw_type_tank: "Speicher",
+    dhw_type_station: "Frischwasserstation, ohne Speicher",
     circuit_count: "Heizkreise",
     heatpump: "Wärmepumpe",
     wood_stove: "Holzofen",
@@ -8359,6 +8365,9 @@ const EDITOR_TEXTS = {
     dhw_source: "Eau chaude sanitaire alimentée par",
     dhw_source_buffer: "Le ballon tampon",
     dhw_source_heatpump: "Directement par la pompe à chaleur, avant le ballon",
+    dhw_type: "Eau chaude sanitaire produite par",
+    dhw_type_tank: "Un ballon de stockage",
+    dhw_type_station: "Une station d'eau fraîche, sans ballon",
     circuit_count: "Circuits de chauffage",
     heatpump: "Pompe à chaleur",
     wood_stove: "Poêle à bois",
@@ -8490,6 +8499,9 @@ const EDITOR_TEXTS = {
     dhw_source: "Acqua calda sanitaria alimentata da",
     dhw_source_buffer: "Il puffer",
     dhw_source_heatpump: "Direttamente dalla pompa di calore, prima del puffer",
+    dhw_type: "Acqua calda sanitaria prodotta da",
+    dhw_type_tank: "Un serbatoio",
+    dhw_type_station: "Una stazione per acqua fresca, senza serbatoio",
     circuit_count: "Circuiti di riscaldamento",
     heatpump: "Pompa di calore",
     wood_stove: "Stufa a legna",
@@ -8621,6 +8633,9 @@ const EDITOR_TEXTS = {
     dhw_source: "Warm tapwater gevoed door",
     dhw_source_buffer: "Het buffervat",
     dhw_source_heatpump: "Rechtstreeks door de warmtepomp, vóór het buffervat",
+    dhw_type: "Warm tapwater gemaakt door",
+    dhw_type_tank: "Een boiler",
+    dhw_type_station: "Een verswaterstation, zonder boiler",
     circuit_count: "Verwarmingskringen",
     heatpump: "Warmtepomp",
     wood_stove: "Houtkachel",
@@ -8752,6 +8767,9 @@ const EDITOR_TEXTS = {
     dhw_source: "Ciepła woda użytkowa zasilana z",
     dhw_source_buffer: "Zasobnika buforowego",
     dhw_source_heatpump: "Bezpośrednio z pompy ciepła, przed zasobnikiem",
+    dhw_type: "Ciepła woda użytkowa wytwarzana przez",
+    dhw_type_tank: "Zasobnik",
+    dhw_type_station: "Stację ciepłej wody użytkowej, bez zasobnika",
     circuit_count: "Obiegi grzewcze",
     heatpump: "Pompa ciepła",
     wood_stove: "Piec na drewno",
@@ -9056,6 +9074,23 @@ class HeatpumpFlowCardEditor extends HTMLElement {
       if (key === "heatpump" && data.heatpump && data.heatpump.fan !== undefined) {
         rows.splice(2, 0, { name: "fan", selector: { boolean: {} } });
       }
+      // How the hot water is made (#64): a storage tank, or a fresh-water
+      // station that heats the drinking water on demand.
+      if (key === "dhw") {
+        rows.splice(2, 0, {
+          name: "type",
+          label: texts.dhw_type,
+          selector: {
+            select: {
+              mode: "dropdown",
+              options: [
+                { value: "tank", label: texts.dhw_type_tank },
+                { value: "station", label: texts.dhw_type_station },
+              ],
+            },
+          },
+        });
+      }
       // Where the hot water is fed from - a choice only while there is a
       // buffer tank it could hang off instead of the heat pump (#64).
       if (key === "dhw" && data.show_buffer) {
@@ -9249,6 +9284,8 @@ class HeatpumpFlowCardEditor extends HTMLElement {
     }
     // The hot water's source, spelled out: the form's select always has a value.
     data.dhw.source = config.dhw && config.dhw.source === "heatpump" ? "heatpump" : "buffer";
+    // The type is always shown, so it always has a value.
+    data.dhw.type = config.dhw && config.dhw.type === "station" ? "station" : "tank";
 
     let circuits = config.circuits;
     if (typeof circuits === "number" && Number.isFinite(circuits)) {
@@ -9386,8 +9423,10 @@ class HeatpumpFlowCardEditor extends HTMLElement {
       }
       config[key] = clean(data[key], key);
     }
-    // The hot water's source is only written down when it is not the usual one.
+    // The hot water's source and type are only written down when they are not
+    // the usual ones.
     if (config.dhw && config.dhw.source !== "heatpump") delete config.dhw.source;
+    if (config.dhw && config.dhw.type !== "station") delete config.dhw.type;
 
     const circuits = [];
     for (let index = 1; index <= (data.circuit_count || 0); index++) {
