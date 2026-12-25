@@ -6902,3 +6902,110 @@ test("with the changeover valve named, the buffer's feed follows it (#58, #64)",
     charging: true,
   });
 });
+
+test("hot water without a tank of its own is drawn as a heat exchanger (#64)", async () => {
+  await page.goto(`${previewUrl}?layout=dhw-station`);
+  const result = await page.evaluate(() => {
+    const read = (dhw) => {
+      const card = document.createElement("heatpump-flow-card");
+      card.setConfig({
+        type: "custom:heatpump-flow-card",
+        layout: "dhw-dual",
+        heatpump: { state_entity: "binary_sensor.compressor", flow_temp: "sensor.hp_flow_temperature" },
+        buffer: { top: "sensor.buffer_top", bottom: "sensor.buffer_bottom" },
+        dhw,
+        circuits: [{ type: "radiator", pump: "binary_sensor.circuit_a_pump" }],
+      });
+      document.body.appendChild(card);
+      card.hass = window.makeHass("en");
+      const root = card.shadowRoot;
+      const panel = root.querySelector('.hpfc-dhw[data-part="dhw"]');
+      const exchanger = root.querySelector(".hpfc-nodes > .hpfc-exchanger");
+      const out = {
+        exchanger: Boolean(exchanger),
+        // the buffer tank, and with a hot-water tank of its own that one too
+        tanks: root.querySelectorAll(".hpfc-nodes > .hpfc-tank:not(.hpfc-exchanger)").length,
+        plates: root.querySelectorAll(".hpfc-exchanger .hpfc-plate").length,
+        pills: root.querySelectorAll(".hpfc-exchanger .hpfc-tank-pill").length,
+        bubbles: root.querySelectorAll(".hpfc-exchanger .hpfc-bubbles").length,
+        width: exchanger ? exchanger.querySelector(".hpfc-tank-fill").getBBox().width : null,
+        lit: Boolean(exchanger && exchanger.querySelector(".hpfc-plates.hpfc-on")),
+        readouts: [...panel.querySelectorAll(".hpfc-readout .hpfc-label")].map((node) => node.textContent),
+        lanes: Boolean(root.querySelector('.hpfc-pipe-group[data-part="flow-dhw"]')),
+      };
+      card.remove();
+      return out;
+    };
+    const temp = {
+      temp: "sensor.dhw_temperature",
+      target_temp: "number.dhw_setpoint",
+      pump: "binary_sensor.dhw_pump",
+    };
+    return {
+      station: read({ ...temp, type: "station" }),
+      withLayers: read({ ...temp, top: "sensor.dhw_top_temperature", bottom: "sensor.dhw_bottom_temperature", type: "station" }),
+      tank: read(temp),
+      fromHeatpump: read({ ...temp, type: "station", source: "heatpump" }),
+    };
+  });
+
+  // A plate heat exchanger takes the tank's place: the tank's width, its
+  // temperature colour, no pills and no shimmer - the plates light up instead
+  // while the station works.
+  const { station } = result;
+  assert.equal(station.exchanger, true);
+  assert.equal(station.tanks, 1, "only the buffer is a tank now");
+  assert.ok(station.plates >= 4, "a stack of plates");
+  assert.equal(station.pills, 0);
+  assert.equal(station.bubbles, 0);
+  assert.equal(station.width, 46);
+  assert.equal(station.lit, true, "the pump runs, the plates light up");
+  assert.deepEqual(station.readouts, ["Now", "Target", "Pump"]);
+  // Layer sensors have no strata to sit in: they become readouts, ahead of
+  // the usual ones - as many as the column has room for, as in any panel.
+  assert.deepEqual(result.withLayers.readouts, ["Top", "Bottom", "Now"]);
+  assert.equal(result.withLayers.pills, 0);
+  assert.equal(result.withLayers.width, 46);
+  // A hot-water tank of its own is still the rule.
+  assert.equal(result.tank.exchanger, false);
+  assert.equal(result.tank.tanks, 2);
+  // And the source is independent of the tank: no tank, straight from the heat pump.
+  assert.equal(result.fromHeatpump.exchanger, true);
+  assert.equal(result.fromHeatpump.lanes, true);
+  assert.deepEqual(pageErrors, []);
+});
+
+test("the editor offers how the hot water is made and keeps a station (#64)", async () => {
+  await page.goto(`${previewUrl}?layout=dhw-station`);
+  const result = await page.evaluate(() => {
+    const editor = document.createElement("heatpump-flow-card-editor");
+    const config = {
+      type: "custom:heatpump-flow-card",
+      layout: "dhw-dual",
+      dhw: { temp: "sensor.dhw_temperature", type: "station" },
+    };
+    editor.setConfig(config);
+    editor.hass = window.makeHass("de");
+    const data = editor._toData(config);
+    const row = editor
+      ._schema(data, editor._texts)
+      .find((section) => section.name === "dhw")
+      .schema.find((section) => section.name === "type");
+    const plain = editor._toData({ ...config, dhw: { temp: "sensor.dhw_temperature" } });
+    return {
+      data: data.dhw.type,
+      roundTrip: editor._toConfig(data).dhw,
+      label: row.label,
+      options: row.selector.select.options.map((option) => option.label),
+      plainData: plain.dhw.type,
+      plain: "type" in editor._toConfig(plain).dhw,
+    };
+  });
+  assert.equal(result.data, "station");
+  assert.equal(result.roundTrip.type, "station");
+  assert.equal(result.roundTrip.temp, "sensor.dhw_temperature");
+  assert.equal(result.label, "Warmwasserbereitung");
+  assert.deepEqual(result.options, ["Speicher", "Frischwasserstation, ohne Speicher"]);
+  assert.equal(result.plainData, "tank", "a tank is the default");
+  assert.equal(result.plain, false, "and it is not written down");
+});

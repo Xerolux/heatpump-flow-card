@@ -480,3 +480,24 @@ window.previewConfigs["dhw-from-heatpump"] = {
   dhw: { ...window.previewConfigs.full.dhw, source: "heatpump" },
   circuits: [radiators, underfloor],
 };
+
+// Hot water without a tank of its own (#64): a fresh-water station heats the
+// drinking water on demand, so the panel draws a heat exchanger in the tank's
+// place - here fed from the buffer, the way a station usually takes its heat.
+window.previewConfigs["dhw-station"] = {
+  type: "custom:heatpump-flow-card",
+  layout: "dhw-dual",
+  title: "Hot water on demand, without a tank",
+  heatpump,
+  buffer,
+  dhw: {
+    name: "Fresh-water station",
+    entity: "switch.hot_water",
+    temp: "sensor.dhw_temperature",
+    target_temp: "number.dhw_setpoint",
+    pump: "binary_sensor.dhw_pump",
+    flow_rate: "sensor.dhw_flow_rate",
+    type: "station",
+  },
+  circuits: [radiators, underfloor],
+};
