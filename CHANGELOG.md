@@ -21,6 +21,21 @@ changes shipped with the next tagged release.
 
 ## [Unreleased]
 
+## [1.25.0] - 2026-12-25
+
+Hot water without a tank of its own is drawn the way it is made: a fresh-water station — or a module integrated in the heat pump or the buffer — shows a heat exchanger instead of a storage tank.
+
+### ⚠️ Upgrade notes
+
+- **No configuration changes.** Every existing option works as before, and rolling back to 1.24.0 keeps every configuration working.
+- **One new optional setting.** `dhw.type` — nothing is required, so an existing card is unchanged until you set it.
+
+### ✨ New
+
+- **Hot water without a tank (#64).** `dhw: { type: station }` is drinking water heated on demand, by a fresh-water station or a module integrated in the heat pump or the buffer: the panel draws a plate heat exchanger in the tank's place, coloured by its outlet temperature, its plates lit while the station works.
+- **One reading instead of strata.** A station has no layers: `temp` is the reading, and any `top`, `middle` or `bottom` sensor named becomes a readout of its own. `source` decides where the station takes its heat from, as for a tank.
+- **The type in the visual editor.** *Hot water made by* under domestic hot water — a storage tank, or a fresh-water station without one.
+
 ## [1.24.0] - 2026-12-25
 
 Hot water that the heat pump charges itself no longer has to look as if it came through the buffer: a plant with a hydraulic station is drawn the way it is plumbed.
