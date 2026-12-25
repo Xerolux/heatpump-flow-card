@@ -10,7 +10,7 @@
 (() => {
 "use strict";
 
-const CARD_VERSION = "1.23.0";
+const CARD_VERSION = "1.24.0";
 
 console.info(
   `%c HEATPUMP-FLOW-CARD %c v${CARD_VERSION} `,
@@ -5777,6 +5777,11 @@ function normalizeConfig(raw) {
       const threshold = Number(source.flow_threshold ?? 25);
       config.pv.flow_threshold = Number.isFinite(threshold) && threshold >= 0 ? threshold : 25;
     }
+    // Where the hot water is fed from. `dhw: { source: heatpump }` is a plant
+    // whose hydraulic station charges the tank through its own diverting
+    // valve, ahead of the buffer - the buffer is left to the heating
+    // circuits (#64). Anything else is the usual tank on the buffer's rails.
+    if (key === "dhw" && source.source === "heatpump") config.dhw.source = "heatpump";
   }
 
   let circuits = raw.circuits;
@@ -5982,6 +5987,25 @@ function intermediateSplit(config) {
 }
 
 /**
+ * Hot water the heat pump charges itself, ahead of the buffer tank: the way
+ * a hydraulic station with a diverting valve builds it - the tank on the
+ * heat pump's own pair of pipes, the buffer left to the heating circuits
+ * (#64). The hot water then hangs off the heat pump's pipes rather than the
+ * buffer's distributor, each scene in its own way. Without a buffer every
+ * consumer hangs off the heat pump anyway, so nothing changes.
+ */
+function dhwFromHeatpump(config) {
+  return Boolean(config.buffer) && Boolean(config.dhw) && config.dhw.source === "heatpump";
+}
+
+/**
+ * How far below the hot water's return lane the buffer tank begins in the
+ * wide scene when the tank is charged from the heat pump: the lane runs over
+ * the tank and has to clear its title.
+ */
+const DHW_LANE_GAP = 14;
+
+/**
  * The temperature pills on a heat pump's pipes. `unit` is where its own flow
  * and return leave the cabinet, `tank` the side the heating circuit draws
  * from; without an intermediate circuit every pill sits on the unit.
@@ -6064,6 +6088,11 @@ function returnOf(item) {
  * the right edge. Photovoltaics, solar thermal and a wood stove keep their
  * horizontal claims - a narrow card that configures them falls back to the
  * wide scene rather than squeezing them.
+ *
+ * Hot water charged by the heat pump itself does not stack with the
+ * consumers - a full-width panel would swallow any pipe that tried to reach
+ * its edge - but sits above the plant, on the two pipes that rise from the
+ * heat pump's channel into its bottom edge (#64).
  */
 function buildNarrowScene(card, config) {
   const G = GEOMETRY;
@@ -6075,27 +6104,43 @@ function buildNarrowScene(card, config) {
     (config.heatpump.aux_heat || config.heatpump.aux_heat_power ? 42 : 0) +
     Math.max(0, heatPumpReadoutCount(config.heatpump) - 3) * 38 +
     refCircuitHeight(config.heatpump);
-
-  // Top row: the heat pump, its tank close enough for the pipes' badges.
-  const hpX = G.pad;
-  const hpY = G.pad;
   const tankGap = 64;
-  const bufX = config.buffer ? hpX + G.hp.w + tankGap : null;
-  const bufH = config.buffer ? Math.min(hpHeight - 4, G.buffer.max) : 0;
-  const bufY = hpY + 2;
-  const flowRailX = (config.buffer ? bufX + G.buffer.w : hpX + G.hp.w) + 34;
-  const returnRailX = flowRailX + 30;
-  const width = returnRailX + G.pad + 4;
+  const bufX = config.buffer ? G.pad + G.hp.w + tankGap : null;
+  const flowRailX = (config.buffer ? bufX + G.buffer.w : G.pad + G.hp.w) + 34;
   const consumerW = flowRailX - 12 - G.pad;
   // Without a buffer the one column is too narrow for stratification pills; a
   // buffer widens it past that mark, and three pills need the taller tank.
   const dhwHeight = dhwPanelHeight(config.dhw, consumerW >= DHW_PILL_WIDTH);
+  const directDhw = dhwFromHeatpump(config);
+
+  // Top row: the heat pump, its tank close enough for the pipes' badges. Hot
+  // water from the heat pump takes the strip above it, so the row moves down
+  // by the panel and a gap.
+  const hpX = G.pad;
+  const hpY = G.pad + (directDhw ? dhwHeight + G.gapY : 0);
+  const bufH = config.buffer ? Math.min(hpHeight - 4, G.buffer.max) : 0;
+  const bufY = hpY + 2;
+  const returnRailX = flowRailX + 30;
+  const width = returnRailX + G.pad + 4;
 
   const consumers = [];
   if (config.dhw) consumers.push({ kind: "dhw", cfg: config.dhw, h: dhwHeight });
-  for (const circuit of config.circuits) {
-    consumers.push({ kind: "circuit", cfg: circuit, h: circuitHeight(circuit, consumerW) });
-  }
+  config.circuits.forEach((circuit, index) =>
+    consumers.push({
+      kind: "circuit",
+      cfg: circuit,
+      h: circuitHeight(circuit, consumerW),
+      number: index + 1,
+    })
+  );
+
+  // Hot water charged by the heat pump itself hangs off its pipes, not off
+  // the distributor: the rails and everything that animates with them look
+  // at the circuits alone. Here it does not stack with the consumers at all -
+  // its panel would swallow the pipes that feed it - but sits above the
+  // plant, on the two pipes that rise from the heat pump's channel into it.
+  const stack = directDhw ? consumers.filter((item) => item.kind !== "dhw") : consumers;
+  const dhwY = directDhw ? G.pad : null;
 
   // The status strip wraps inside the consumers' width - the rails run down
   // the right of it - and the column makes room for every row it needs.
@@ -6108,7 +6153,7 @@ function buildNarrowScene(card, config) {
   const electricsHeight = busHeight(config, electrics);
 
   const height =
-    consumers.reduce((sum, item) => sum + item.h + G.gapY, 0) + cursorY + (showElectrics ? electricsHeight : 0);
+    stack.reduce((sum, item) => sum + item.h + G.gapY, 0) + cursorY + (showElectrics ? electricsHeight : 0);
 
   // ---- scene scaffolding ----------------------------------------------
   const svg = svgEl("svg", {
@@ -6151,11 +6196,43 @@ function buildNarrowScene(card, config) {
   }
 
   // ---- nodes ------------------------------------------------------------
+  // Hot water from the heat pump: its panel above the plant, on the two pipes
+  // that rise from the heat pump's channel into its bottom edge (#64).
+  let directDhwRunning = null;
+  if (directDhw) {
+    const box = { x: G.pad, y: dhwY, w: consumerW, h: dhwHeight };
+    // the flow badge sits inside the hot-water panel here, at its right edge
+    const drawn = drawDhw(scene, box, config.dhw, { flowBadgeInside: true });
+    drawn.group.setAttribute("data-part", "dhw");
+    directDhwRunning = drawn.running;
+    if (config.dhw.flow_rate && config.dhw.flow_rate.entity) {
+      const flowBadge = drawBadge(scene, box.x + box.w - 46, box.y + 57, config.dhw.flow_rate, {
+        label: textsFor(scene.hass()).flow_rate,
+        rightEdge: box.x + box.w - 8,
+      });
+      flowBadge.setAttribute("data-part", "dhw-flow");
+      const deadband =
+        config.dhw.flow_rate.threshold !== undefined ? config.dhw.flow_rate.threshold : 0.5;
+      scene.add(() => {
+        const value = numberValue(scene.hass(), config.dhw.flow_rate);
+        flowBadge.classList.toggle("hpfc-flowing", value !== null && value > deadband);
+      });
+    }
+  }
+
   const heatpump = drawHeatPump(scene, { x: hpX, y: hpY, w: G.hp.w, h: hpHeight }, config.heatpump);
   scene.flags.heatpumpRunning = heatpump.running;
   scene.flags.heatpumpCooling = heatpump.cooling;
   scene.flags.heatingPaused = (hass) =>
     routedValveOnHotWater(scene, hass, config.dhw && config.dhw.changeover_valve) === true;
+
+  // A changeover valve says where the heat pump's water goes (#58). With the
+  // hot water ahead of the buffer it decides the buffer's feed as well:
+  // routed to hot water, the water takes the tank's own lanes and none of it
+  // reaches the buffer (#64). Without a valve the pipes follow the heat pump.
+  const feedsBuffer = directDhw
+    ? (hass) => heatpump.running(hass) && !(scene.flags.heatingPaused && scene.flags.heatingPaused(hass))
+    : heatpump.running;
 
   if (config.buffer) {
     const texts = textsFor(scene.hass());
@@ -6173,24 +6250,21 @@ function buildNarrowScene(card, config) {
       titleWidth: G.buffer.w + 24,
       subtitle: config.buffer.charge ? { label: texts.charge, field: config.buffer.charge } : null,
       coil: false,
-      charging: heatpump.running,
+      charging: feedsBuffer,
       entity: config.buffer.entity,
       tap_action: config.buffer.tap_action,
       layers: used.map((key) => ({ label: texts[key], field: config.buffer[key] })),
     });
   }
 
-  consumers.forEach((item, index) => {
+  stack.forEach((item) => {
     const box = { x: G.pad, y: cursorY, w: consumerW, h: item.h };
     // the flow badge sits inside the hot-water panel here, at its right edge
     const drawn =
       item.kind === "dhw"
         ? drawDhw(scene, box, item.cfg, { flowBadgeInside: true })
         : drawCircuit(scene, box, item.cfg);
-    drawn.group.setAttribute(
-      "data-part",
-      item.kind === "dhw" ? "dhw" : `circuit-${index + (config.dhw ? 0 : 1)}`
-    );
+    drawn.group.setAttribute("data-part", item.kind === "dhw" ? "dhw" : `circuit-${item.number}`);
     item.running = drawn.running;
     item.y = cursorY;
     item.inletY = item.y + 40;
@@ -6202,13 +6276,13 @@ function buildNarrowScene(card, config) {
   const hpRight = hpX + G.hp.w;
   const hpFlowY = hpY + 66;
   const hpReturnY = hpY + 130;
-  const anyConsumer = (hass) => consumers.some((item) => item.running && item.running(hass));
+  const anyConsumer = (hass) => stack.some((item) => item.running && item.running(hass));
   const bufferFlowY = config.buffer ? bufY + 56 : hpFlowY;
   const bufferReturnY = config.buffer ? bufY + bufH - 56 : hpReturnY;
+  const mid = hpRight + 30;
+  const split = intermediateSplit(config);
 
   if (config.buffer) {
-    const mid = hpRight + 30;
-    const split = intermediateSplit(config);
     drawPipe(scene, {
       points: [
         [hpRight, hpFlowY],
@@ -6219,7 +6293,7 @@ function buildNarrowScene(card, config) {
       role: "flow",
       from: split.flow ? config.heatpump.intermediate_flow_temp : config.heatpump.flow_temp,
       to: config.buffer.top,
-      active: heatpump.running,
+      active: feedsBuffer,
     });
     drawPipe(scene, {
       points: [
@@ -6231,7 +6305,7 @@ function buildNarrowScene(card, config) {
       role: "return",
       from: config.buffer.bottom,
       to: split.return ? config.heatpump.intermediate_return_temp : config.heatpump.return_temp,
-      active: heatpump.running,
+      active: feedsBuffer,
     });
   } else if (consumers.length) {
     // the same agreement as the wide scene: no distribution on the generator
@@ -6268,11 +6342,42 @@ function buildNarrowScene(card, config) {
     { x: bufX + G.buffer.w + 32, flowY: bufferFlowY, returnY: bufferReturnY }
   );
 
+  // Hot water from the heat pump itself (#64): two pipes rise from the heat
+  // pump's channel into the panel's bottom edge - the flow from where the
+  // pipe turns into the tank, the return down to where the tank's return
+  // arrives - so the tank and the hot water hang off the heat pump side by
+  // side, and nothing crosses.
+  if (directDhw) {
+    const dhwBottom = dhwY + dhwHeight;
+    drawPipe(scene, {
+      points: [
+        [mid, bufferFlowY],
+        [mid, dhwBottom],
+      ],
+      role: "flow",
+      part: "flow-dhw",
+      from: split.flow ? config.heatpump.intermediate_flow_temp : config.heatpump.flow_temp,
+      to: config.dhw.temp,
+      active: directDhwRunning,
+    });
+    drawPipe(scene, {
+      points: [
+        [mid + 26, dhwBottom],
+        [mid + 26, bufferReturnY],
+      ],
+      role: "return",
+      part: "return-dhw",
+      from: returnOf(consumers[0]),
+      to: split.return ? config.heatpump.intermediate_return_temp : config.heatpump.return_temp,
+      active: directDhwRunning,
+    });
+  }
+
   // The distribution rails run down the right edge and hand each consumer
   // its share on the way: a corner piece where they leave the tank, then one
   // stretch per consumer - a stretch only moves while a consumer further
   // down is actually drawing (#42).
-  if (consumers.length) {
+  if (stack.length) {
     const source = config.buffer ? bufX + G.buffer.w : hpRight;
     const railFlow = config.buffer ? config.buffer.top : config.heatpump.flow_temp;
     const railReturn = config.buffer ? config.buffer.bottom : config.heatpump.return_temp;
@@ -6294,7 +6399,7 @@ function buildNarrowScene(card, config) {
         ],
         role: "return",
         part: "return-trunk",
-        from: returnOf(consumers[0]),
+        from: returnOf(stack[0]),
         to: railReturn,
         active: anyConsumer,
       });
@@ -6305,7 +6410,7 @@ function buildNarrowScene(card, config) {
       role: "flow",
       part: "flow-spine",
       segment: "lower",
-      items: consumers.slice().sort((a, b) => a.inletY - b.inletY),
+      items: stack.slice().sort((a, b) => a.inletY - b.inletY),
       at: (item) => item.inletY,
       from: () => railFlow,
     });
@@ -6315,50 +6420,51 @@ function buildNarrowScene(card, config) {
       role: "return",
       part: "return-spine",
       segment: "lower",
-      items: consumers.slice().sort((a, b) => a.outletY - b.outletY),
+      items: stack.slice().sort((a, b) => a.outletY - b.outletY),
       at: (item) => item.outletY,
       from: returnOf,
       to: () => railReturn,
     });
-    consumers.forEach((item, index) => {
-      const part = item.kind === "dhw" ? "dhw" : `circuit-${index + (config.dhw ? 0 : 1)}`;
-      drawPipe(scene, {
-        points: [
-          [flowRailX, item.inletY],
-          [G.pad + consumerW, item.inletY],
-        ],
-        role: "flow",
-        part: `flow-${part}`,
-        from: config.buffer ? config.buffer.top : config.heatpump.flow_temp,
-        to: item.cfg.flow_temp || item.cfg.temp,
-        active: item.running,
-      });
-      drawPipe(scene, {
-        points: [
-          [G.pad + consumerW, item.outletY],
-          [returnRailX, item.outletY],
-        ],
-        role: "return",
-        part: `return-${part}`,
-        from: returnOf(item),
-        to: config.buffer ? config.buffer.bottom : config.heatpump.return_temp,
-        active: item.running,
-      });
-      if (item.kind === "dhw" && item.cfg.flow_rate && item.cfg.flow_rate.entity) {
-        const flowBadge = drawBadge(scene, G.pad + consumerW - 46, item.inletY + 17, item.cfg.flow_rate, {
-          label: textsFor(scene.hass()).flow_rate,
-          rightEdge: G.pad + consumerW - 8,
-        });
-        flowBadge.setAttribute("data-part", "dhw-flow");
-        const deadband =
-          item.cfg.flow_rate.threshold !== undefined ? item.cfg.flow_rate.threshold : 0.5;
-        scene.add(() => {
-          const value = numberValue(scene.hass(), item.cfg.flow_rate);
-          flowBadge.classList.toggle("hpfc-flowing", value !== null && value > deadband);
-        });
-      }
-    });
   }
+  stack.forEach((item) => {
+    const part = item.kind === "dhw" ? "dhw" : `circuit-${item.number}`;
+    const edge = G.pad + consumerW;
+    drawPipe(scene, {
+      points: [
+        [flowRailX, item.inletY],
+        [edge, item.inletY],
+      ],
+      role: "flow",
+      part: `flow-${part}`,
+      from: config.buffer ? config.buffer.top : config.heatpump.flow_temp,
+      to: item.cfg.flow_temp || item.cfg.temp,
+      active: item.running,
+    });
+    drawPipe(scene, {
+      points: [
+        [edge, item.outletY],
+        [returnRailX, item.outletY],
+      ],
+      role: "return",
+      part: `return-${part}`,
+      from: returnOf(item),
+      to: config.buffer ? config.buffer.bottom : config.heatpump.return_temp,
+      active: item.running,
+    });
+    if (item.kind === "dhw" && item.cfg.flow_rate && item.cfg.flow_rate.entity) {
+      const flowBadge = drawBadge(scene, edge - 46, item.inletY + 17, item.cfg.flow_rate, {
+        label: textsFor(scene.hass()).flow_rate,
+        rightEdge: edge - 8,
+      });
+      flowBadge.setAttribute("data-part", "dhw-flow");
+      const deadband =
+        item.cfg.flow_rate.threshold !== undefined ? item.cfg.flow_rate.threshold : 0.5;
+      scene.add(() => {
+        const value = numberValue(scene.hass(), item.cfg.flow_rate);
+        flowBadge.classList.toggle("hpfc-flowing", value !== null && value > deadband);
+      });
+    }
+  });
 
   if (showElectrics) {
     drawElectrics(
@@ -6410,9 +6516,14 @@ function buildScene(card) {
   // ---- vertical placement ---------------------------------------------
   const consumers = [];
   if (config.dhw) consumers.push({ kind: "dhw", cfg: config.dhw, h: dhwHeight });
-  for (const circuit of config.circuits) {
-    consumers.push({ kind: "circuit", cfg: circuit, h: circuitHeight(circuit, consumerWidth) });
-  }
+  config.circuits.forEach((circuit, index) =>
+    consumers.push({
+      kind: "circuit",
+      cfg: circuit,
+      h: circuitHeight(circuit, consumerWidth),
+      number: index + 1,
+    })
+  );
 
   const rightH = consumers.length
     ? consumers.reduce((sum, item) => sum + item.h, 0) + G.gapY * (consumers.length - 1)
@@ -6422,18 +6533,43 @@ function buildScene(card) {
     (config.solar ? G.solar.h : 0) +
     (config.pv && config.solar ? G.gapY : 0);
   const bufferMin = config.dense ? 200 : G.buffer.min;
-  const contentH = Math.max(rightH, leftHeight + 30, sourcesH, config.buffer ? bufferMin : 0);
+  // Hot water charged by the heat pump itself (#64) runs over the tank on a
+  // pair of lanes of its own, so the tank begins below them: the plant then
+  // has to be tall enough for the hot-water panel, the lanes and a tank of
+  // at least its minimum height.
+  const directDhw = dhwFromHeatpump(config);
+  const laneRoom = directDhw ? dhwHeight - 30 + DHW_LANE_GAP : 0;
+  const contentH = Math.max(
+    rightH,
+    leftHeight + 30,
+    sourcesH,
+    config.buffer ? bufferMin : 0,
+    directDhw ? laneRoom + bufferMin : 0
+  );
 
   const hpY = G.pad + (contentH - leftHeight) / 2;
   const wsY = hpY + hpHeight + G.gapY;
   const srcY = G.pad + (contentH - sourcesH) / 2;
-  const bufH = Math.min(contentH, G.buffer.max);
-  const bufY = G.pad + (contentH - bufH) / 2;
-  let cursorY = G.pad + (contentH - rightH) / 2;
+  let bufH = Math.min(contentH, G.buffer.max);
+  let bufY = G.pad + (contentH - bufH) / 2;
+  // With the lanes over the tank the hot-water panel leads the column at the
+  // top and the tank sits right below its return lane - as compact as it
+  // gets, whatever the column's height.
+  let cursorY = directDhw ? G.pad : G.pad + (contentH - rightH) / 2;
   for (const item of consumers) {
     item.y = cursorY;
     cursorY += item.h + G.gapY;
   }
+  if (directDhw) {
+    const belowLanes = consumers[0].y + consumers[0].h - 30 + DHW_LANE_GAP;
+    if (bufY < belowLanes) {
+      bufY = belowLanes;
+      bufH = Math.min(bufH, G.pad + contentH - bufY);
+    }
+  }
+  // The rails and everything that animates with them are the circuits'
+  // alone when the hot water hangs off the heat pump.
+  const railConsumers = directDhw ? consumers.filter((item) => item.kind !== "dhw") : consumers;
 
   const solarLanes = config.solar && config.buffer;
   const electrics = hasElectrics(config) ? electricNodes(config) : [];
@@ -6508,6 +6644,14 @@ function buildScene(card) {
   scene.flags.heatingPaused = (hass) =>
     routedValveOnHotWater(scene, hass, config.dhw && config.dhw.changeover_valve) === true;
 
+  // A changeover valve says where the heat pump's water goes (#58). With the
+  // hot water ahead of the buffer it decides the buffer's feed as well:
+  // routed to hot water, the water takes the tank's own lanes and none of it
+  // reaches the buffer (#64). Without a valve the pipes follow the heat pump.
+  const feedsBuffer = directDhw
+    ? (hass) => heatpump.running(hass) && !(scene.flags.heatingPaused && scene.flags.heatingPaused(hass))
+    : heatpump.running;
+
   let woodStove = null;
   if (config.wood_stove) {
     woodStove = drawWoodStove(scene, { x: hpX, y: wsY, w: G.ws.w, h: wsHeight }, config.wood_stove);
@@ -6538,15 +6682,19 @@ function buildScene(card) {
       heaterLabel: texts.heater,
       title: config.buffer.name || texts.buffer,
       // the hot-water flow badge sits beside the tank: the title keeps to the
-      // tank itself there, and may reach a little past it everywhere else
+      // tank itself there, and may reach a little past it everywhere else -
+      // including with the hot water charged from the heat pump, whose badge
+      // then sits by its own panel
       titleWidth:
-        config.dhw && config.dhw.flow_rate && config.dhw.flow_rate.entity ? G.buffer.w : G.buffer.w + 24,
+        !directDhw && config.dhw && config.dhw.flow_rate && config.dhw.flow_rate.entity
+          ? G.buffer.w
+          : G.buffer.w + 24,
       subtitle: config.buffer.charge ? { label: texts.charge, field: config.buffer.charge } : null,
       coil: Boolean(config.solar),
       // Every source that feeds the tank shimmers it - the stove and the
       // collectors as much as the heat pump.
       charging: (hass) =>
-        [heatpump.running, woodStove && woodStove.running, solar && solar.running].some(
+        [feedsBuffer, woodStove && woodStove.running, solar && solar.running].some(
           (running) => running && running(hass)
         ),
       entity: config.buffer.entity,
@@ -6555,14 +6703,11 @@ function buildScene(card) {
     });
   }
 
-  consumers.forEach((item, index) => {
+  consumers.forEach((item) => {
     const box = { x: rightX, y: item.y, w: consumerWidth, h: item.h };
     const drawn =
       item.kind === "dhw" ? drawDhw(scene, box, item.cfg) : drawCircuit(scene, box, item.cfg);
-    drawn.group.setAttribute(
-      "data-part",
-      item.kind === "dhw" ? "dhw" : `circuit-${index + (config.dhw ? 0 : 1)}`
-    );
+    drawn.group.setAttribute("data-part", item.kind === "dhw" ? "dhw" : `circuit-${item.number}`);
     item.running = drawn.running;
     item.inletY = item.y + 40;
     item.outletY = item.y + item.h - 30;
@@ -6572,17 +6717,19 @@ function buildScene(card) {
   const hpRight = hpX + G.hp.w;
   const hpFlowY = hpY + 66;
   const hpReturnY = hpY + 130;
-  const anyConsumer = (hass) => consumers.some((item) => item.running && item.running(hass));
+  const anyConsumer = (hass) => railConsumers.some((item) => item.running && item.running(hass));
 
   const sourceRight = config.buffer ? bufX + G.buffer.w : hpRight;
   const flowRailX = sourceRight + 34;
   const returnRailX = sourceRight + 64;
   const bufferFlowY = config.buffer ? bufY + 56 : hpFlowY;
   const bufferReturnY = config.buffer ? bufY + bufH - 56 : hpReturnY;
+  // The channel the heat pump's pipes take to the tank: flow on the left,
+  // return 26 px to its right.
+  const mid = hpRight + 55;
+  const split = intermediateSplit(config);
 
   if (config.buffer) {
-    const mid = hpRight + 55;
-    const split = intermediateSplit(config);
     drawPipe(scene, {
       points: [
         [hpRight, hpFlowY],
@@ -6593,7 +6740,7 @@ function buildScene(card) {
       role: "flow",
       from: split.flow ? config.heatpump.intermediate_flow_temp : config.heatpump.flow_temp,
       to: config.buffer.top,
-      active: heatpump.running,
+      active: feedsBuffer,
     });
     drawPipe(scene, {
       points: [
@@ -6605,7 +6752,7 @@ function buildScene(card) {
       role: "return",
       from: config.buffer.bottom,
       to: split.return ? config.heatpump.intermediate_return_temp : config.heatpump.return_temp,
-      active: heatpump.running,
+      active: feedsBuffer,
     });
   } else if (consumers.length) {
     // Without a buffer the heat pump feeds the rails directly - so the stubs
@@ -6693,7 +6840,7 @@ function buildScene(card) {
   );
 
   // distribution spines and branches
-  if (config.buffer && consumers.length) {
+  if (config.buffer && railConsumers.length) {
     drawPipe(scene, {
       points: [
         [bufX + G.buffer.w, bufferFlowY],
@@ -6711,7 +6858,7 @@ function buildScene(card) {
       ],
       role: "return",
       part: "return-trunk",
-      from: returnOf(consumers[0]),
+      from: returnOf(railConsumers[0]),
       to: config.buffer.bottom,
       active: anyConsumer,
     });
@@ -6725,19 +6872,19 @@ function buildScene(card) {
   const railReturn = config.buffer ? config.buffer.bottom : config.heatpump.return_temp;
   const nearestFirst = (items, at) => items.slice().sort((a, b) => at(a) - at(b));
   const flowAbove = nearestFirst(
-    consumers.filter((item) => item.inletY < bufferFlowY - 2),
+    railConsumers.filter((item) => item.inletY < bufferFlowY - 2),
     (item) => -item.inletY
   );
   const flowBelow = nearestFirst(
-    consumers.filter((item) => item.inletY > bufferFlowY + 2),
+    railConsumers.filter((item) => item.inletY > bufferFlowY + 2),
     (item) => item.inletY
   );
   const returnAbove = nearestFirst(
-    consumers.filter((item) => item.outletY < bufferReturnY - 2),
+    railConsumers.filter((item) => item.outletY < bufferReturnY - 2),
     (item) => -item.outletY
   );
   const returnBelow = nearestFirst(
-    consumers.filter((item) => item.outletY > bufferReturnY + 2),
+    railConsumers.filter((item) => item.outletY > bufferReturnY + 2),
     (item) => item.outletY
   );
 
@@ -6784,30 +6931,63 @@ function buildScene(card) {
     to: () => railReturn,
   });
 
-  consumers.forEach((item, index) => {
-    const part = item.kind === "dhw" ? "dhw" : `circuit-${index + (config.dhw ? 0 : 1)}`;
-    drawPipe(scene, {
-      points: [
-        [flowRailX, item.inletY],
-        [rightX, item.inletY],
-      ],
-      role: "flow",
-      part: `flow-${part}`,
-      from: config.buffer ? config.buffer.top : config.heatpump.flow_temp,
-      to: item.cfg.flow_temp || item.cfg.temp,
-      active: item.running,
-    });
-    drawPipe(scene, {
-      points: [
-        [rightX, item.outletY],
-        [returnRailX, item.outletY],
-      ],
-      role: "return",
-      part: `return-${part}`,
-      from: returnOf(item),
-      to: config.buffer ? config.buffer.bottom : config.heatpump.return_temp,
-      active: item.running,
-    });
+  consumers.forEach((item) => {
+    const part = item.kind === "dhw" ? "dhw" : `circuit-${item.number}`;
+    if (item.kind === "dhw" && directDhw) {
+      // Hot water from the heat pump itself (#64): its pair branches off the
+      // heat pump's pipes before the tank - the flow where the pipe turns
+      // into the tank, the return where the tank's return turns to the heat
+      // pump - and crosses above the tank on two lanes of its own. A tank fed
+      // from above the heat pump's port shares its corner with the lane, so
+      // the lane starts at whichever end of the shared stretch is higher.
+      drawPipe(scene, {
+        points: [
+          [mid, Math.min(hpFlowY, bufferFlowY)],
+          [mid, item.inletY],
+          [rightX, item.inletY],
+        ],
+        role: "flow",
+        part: `flow-${part}`,
+        from: split.flow ? config.heatpump.intermediate_flow_temp : config.heatpump.flow_temp,
+        to: item.cfg.temp,
+        active: item.running,
+      });
+      drawPipe(scene, {
+        points: [
+          [rightX, item.outletY],
+          [mid + 26, item.outletY],
+          [mid + 26, hpReturnY],
+        ],
+        role: "return",
+        part: `return-${part}`,
+        from: returnOf(item),
+        to: split.return ? config.heatpump.intermediate_return_temp : config.heatpump.return_temp,
+        active: item.running,
+      });
+    } else {
+      drawPipe(scene, {
+        points: [
+          [flowRailX, item.inletY],
+          [rightX, item.inletY],
+        ],
+        role: "flow",
+        part: `flow-${part}`,
+        from: config.buffer ? config.buffer.top : config.heatpump.flow_temp,
+        to: item.cfg.flow_temp || item.cfg.temp,
+        active: item.running,
+      });
+      drawPipe(scene, {
+        points: [
+          [rightX, item.outletY],
+          [returnRailX, item.outletY],
+        ],
+        role: "return",
+        part: `return-${part}`,
+        from: returnOf(item),
+        to: config.buffer ? config.buffer.bottom : config.heatpump.return_temp,
+        active: item.running,
+      });
+    }
     // Litres through the fresh-water station while someone draws water - the
     // hot-water counterpart of the heat pump's flow-rate badge, pulsing while
     // the tap is open. Anchored on the panel's edge, growing to the left.
@@ -7869,6 +8049,9 @@ const EDITOR_TEXTS = {
     show_pv: "Show photovoltaics",
     show_solar: "Show solar thermal",
     show_wood_stove: "Show wood stove",
+    dhw_source: "Hot water fed from",
+    dhw_source_buffer: "The buffer tank",
+    dhw_source_heatpump: "The heat pump directly, ahead of the buffer",
     circuit_count: "Heating circuits",
     heatpump: "Heat pump",
     wood_stove: "Wood stove",
@@ -7997,6 +8180,9 @@ const EDITOR_TEXTS = {
     show_pv: "Photovoltaik anzeigen",
     show_solar: "Solarthermie anzeigen",
     show_wood_stove: "Holzofen anzeigen",
+    dhw_source: "Warmwasser gespeist von",
+    dhw_source_buffer: "Vom Pufferspeicher",
+    dhw_source_heatpump: "Direkt von der Wärmepumpe, vor dem Pufferspeicher",
     circuit_count: "Heizkreise",
     heatpump: "Wärmepumpe",
     wood_stove: "Holzofen",
@@ -8125,6 +8311,9 @@ const EDITOR_TEXTS = {
     show_pv: "Afficher le photovoltaïque",
     show_solar: "Afficher le solaire thermique",
     show_wood_stove: "Afficher le poêle à bois",
+    dhw_source: "Eau chaude sanitaire alimentée par",
+    dhw_source_buffer: "Le ballon tampon",
+    dhw_source_heatpump: "Directement par la pompe à chaleur, avant le ballon",
     circuit_count: "Circuits de chauffage",
     heatpump: "Pompe à chaleur",
     wood_stove: "Poêle à bois",
@@ -8253,6 +8442,9 @@ const EDITOR_TEXTS = {
     show_pv: "Mostra il fotovoltaico",
     show_solar: "Mostra il solare termico",
     show_wood_stove: "Mostra la stufa a legna",
+    dhw_source: "Acqua calda sanitaria alimentata da",
+    dhw_source_buffer: "Il puffer",
+    dhw_source_heatpump: "Direttamente dalla pompa di calore, prima del puffer",
     circuit_count: "Circuiti di riscaldamento",
     heatpump: "Pompa di calore",
     wood_stove: "Stufa a legna",
@@ -8381,6 +8573,9 @@ const EDITOR_TEXTS = {
     show_pv: "Toon zonnepanelen",
     show_solar: "Toon zonnewarmte",
     show_wood_stove: "Toon houtkachel",
+    dhw_source: "Warm tapwater gevoed door",
+    dhw_source_buffer: "Het buffervat",
+    dhw_source_heatpump: "Rechtstreeks door de warmtepomp, vóór het buffervat",
     circuit_count: "Verwarmingskringen",
     heatpump: "Warmtepomp",
     wood_stove: "Houtkachel",
@@ -8509,6 +8704,9 @@ const EDITOR_TEXTS = {
     show_pv: "Pokaż fotowoltaikę",
     show_solar: "Pokaż kolektory słoneczne",
     show_wood_stove: "Pokaż piec na drewno",
+    dhw_source: "Ciepła woda użytkowa zasilana z",
+    dhw_source_buffer: "Zasobnika buforowego",
+    dhw_source_heatpump: "Bezpośrednio z pompy ciepła, przed zasobnikiem",
     circuit_count: "Obiegi grzewcze",
     heatpump: "Pompa ciepła",
     wood_stove: "Piec na drewno",
@@ -8813,6 +9011,23 @@ class HeatpumpFlowCardEditor extends HTMLElement {
       if (key === "heatpump" && data.heatpump && data.heatpump.fan !== undefined) {
         rows.splice(2, 0, { name: "fan", selector: { boolean: {} } });
       }
+      // Where the hot water is fed from - a choice only while there is a
+      // buffer tank it could hang off instead of the heat pump (#64).
+      if (key === "dhw" && data.show_buffer) {
+        rows.splice(2, 0, {
+          name: "source",
+          label: texts.dhw_source,
+          selector: {
+            select: {
+              mode: "dropdown",
+              options: [
+                { value: "buffer", label: texts.dhw_source_buffer },
+                { value: "heatpump", label: texts.dhw_source_heatpump },
+              ],
+            },
+          },
+        });
+      }
       if (key === "pv") rows.push({ name: "flow_threshold", selector: { number: { min: 0, max: 1000, step: 1, mode: "box", unit_of_measurement: "W" } } });
       const preserved = Object.keys(this._preserved)
         .filter((path) => path.startsWith(`${key}.`))
@@ -8987,6 +9202,8 @@ class HeatpumpFlowCardEditor extends HTMLElement {
         raw === false || raw === null ? false : raw !== undefined ? true : preset.sections.includes(key);
       data[key] = simplify(typeof raw === "object" ? raw : {}, key);
     }
+    // The hot water's source, spelled out: the form's select always has a value.
+    data.dhw.source = config.dhw && config.dhw.source === "heatpump" ? "heatpump" : "buffer";
 
     let circuits = config.circuits;
     if (typeof circuits === "number" && Number.isFinite(circuits)) {
@@ -9124,6 +9341,8 @@ class HeatpumpFlowCardEditor extends HTMLElement {
       }
       config[key] = clean(data[key], key);
     }
+    // The hot water's source is only written down when it is not the usual one.
+    if (config.dhw && config.dhw.source !== "heatpump") delete config.dhw.source;
 
     const circuits = [];
     for (let index = 1; index <= (data.circuit_count || 0); index++) {

@@ -114,6 +114,12 @@ temperatures**
 
 ![dhw-dual](docs/images/dhw-dual.png)
 
+**Hot water from the heat pump (#64) — a hydraulic station charges the tank
+ahead of the buffer; its pair branches off the heat pump's pipes and crosses
+above the tank, and the distributor is left to the heating circuits**
+
+![hot water from the heat pump](docs/images/dhw-from-heatpump.png)
+
 **`pv-dual` — with photovoltaics, without solar thermal**
 
 ![pv-dual](docs/images/pv-dual.png)
@@ -411,9 +417,9 @@ circuits.
 
 ### `dhw`
 
-`name`, `entity`, `temp`, `top`, `middle`, `bottom`, `target_temp`, `charge`,
-`pump`, `circulation`, `flow_rate`, `mode`, `status`, `changeover_valve`,
-`boost`, `heater`, `heater_power`
+`name`, `entity`, `source`, `temp`, `top`, `middle`, `bottom`, `target_temp`,
+`charge`, `pump`, `circulation`, `flow_rate`, `mode`, `status`,
+`changeover_valve`, `boost`, `heater`, `heater_power`
 
 `flow_rate` is the fresh-water station's litres per minute — a badge under the
 tank's inlet that pulses while someone draws water, and above 0.5 l/min (or
@@ -434,6 +440,13 @@ Naming `top`, `middle` or `bottom` — like on the buffer tank — widens the ta
 and fills it with a gradient between the layer temperatures, one pill per
 configured layer. `circulation` draws the hot-water circulation pump as a
 spinning pump below the tank while it runs.
+
+`source: heatpump` is for a plant with a hydraulic station (#64): its diverting
+valve charges the hot water from the heat pump's own water, ahead of the
+buffer, and only the heating circuits are fed from the buffer. The tank is then
+drawn on the heat pump's pipes — its pair branches off before the buffer and
+crosses above it on two lanes of its own — and the distributor belongs to the
+circuits alone.
 
 ### `pv` / `solar`
 
@@ -615,8 +628,8 @@ Celsius equivalent.
   in your browser, no Home Assistant needed
 * **[Wiki](https://github.com/Xerolux/heatpump-flow-card/wiki)** — installation,
   every option, controls, troubleshooting, development
-* **[Examples](examples)** — fifteen ready-made configurations, including a whole
-  dashboard view
+* **[Examples](examples)** — seventeen ready-made configurations, including a
+  whole dashboard view
 
 ## Development
 

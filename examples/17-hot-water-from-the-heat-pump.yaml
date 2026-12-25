@@ -1,0 +1,65 @@
+# Hot water charged by the heat pump itself, ahead of the buffer tank (#64) -
+# the way a hydraulic station builds it: its diverting valve sends the heat
+# pump's water either into the hot-water tank or into the buffer, so only the
+# heating circuits are fed from the buffer. A Vaillant aroTHERM plus with its
+# hydraulic station is one plant built this way; the card reads any sensor.
+#
+#   dhw.source: heatpump   draws the tank on the heat pump's own pipes. The
+#                           pair branches off before the buffer and crosses
+#                           above it on two lanes of its own (in `narrow` the
+#                           panel sits above the plant instead); the
+#                           distributor belongs to the heating circuits alone.
+#
+# Without a buffer tank the heat pump feeds everything anyway, so `source`
+# changes nothing there.
+type: custom:heatpump-flow-card
+layout: dhw-dual
+title: Heat pump with hydraulic station
+
+heatpump:
+  name: Heat pump
+  entity: switch.heat_pump
+  state_entity: binary_sensor.compressor
+  power: sensor.hp_power
+  cop: sensor.hp_cop
+  flow_temp: sensor.hp_flow_temperature
+  return_temp: sensor.hp_return_temperature
+  outside_temp: sensor.outside_temperature
+  flow_rate: sensor.hp_flow_rate
+
+buffer:
+  name: Heating buffer
+  top: sensor.buffer_top
+  middle: sensor.buffer_middle
+  bottom: sensor.buffer_bottom
+  charge: sensor.buffer_charge
+
+dhw:
+  name: Hot water
+  source: heatpump             # charged by the heat pump itself, not via the buffer
+  entity: switch.hot_water
+  temp: sensor.dhw_temperature
+  top: sensor.dhw_top_temperature
+  bottom: sensor.dhw_bottom_temperature
+  target_temp: number.dhw_setpoint
+  pump: binary_sensor.dhw_pump
+  circulation: binary_sensor.dhw_circulation_pump
+  flow_rate: sensor.dhw_flow_rate
+  boost: button.dhw_boost
+
+circuits:
+  - name: Radiators
+    type: radiator
+    flow_temp: sensor.circuit_a_flow
+    return_temp: sensor.circuit_a_return
+    room_temp: sensor.living_room_temperature
+    target_temp: number.radiator_setpoint
+    pump: binary_sensor.circuit_a_pump
+    valve: sensor.circuit_a_mixer
+  - name: Underfloor heating
+    type: underfloor
+    flow_temp: sensor.circuit_b_flow
+    return_temp: sensor.circuit_b_return
+    room_temp: sensor.bathroom_temperature
+    pump: binary_sensor.circuit_b_pump
+    valve: sensor.circuit_b_mixer

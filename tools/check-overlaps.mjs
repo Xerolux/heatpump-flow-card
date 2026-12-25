@@ -35,6 +35,7 @@ const arg = (name, fallback) => {
 const layouts = [
   "wood-stove", "extras", "dhw-dual", "pv-dual", "circuits", "advanced", "compact", "single",
   "cooling", "dual", "full", "electrics", "energy-flow", "energy-hub", "narrow", "intermediate",
+  "dhw-from-heatpump",
 ];
 // Every language the card speaks: its words are not the same length.
 const languages = ["en", "de", "fr", "it", "nl", "pl"];
@@ -272,6 +273,21 @@ const stressConfig = (name) => {
       circuits: [{ type: "underfloor" }, { type: "fancoil" }, { type: "pool" }, { type: "generic" }],
     };
   }
+  // hot water from the heat pump itself (#64), in the one-column scene: the
+  // panel above the plant with every field set, long names all round
+  if (name === "dhw-direct") {
+    const config = copy(c["dhw-from-heatpump"]);
+    config.layout = "narrow";
+    config.heatpump = { ...config.heatpump, name: "Kaskadenanlage mit integrierter Hydraulikweiche" };
+    config.buffer.name = "Speicher Heizungswasser Süd";
+    config.dhw = {
+      ...config.dhw,
+      name: "Frischwasserstation im Keller",
+      mode: "water_heater.dhw",
+      charge: "sensor.dhw_charge",
+    };
+    return config;
+  }
   if (name === "dhw-everything") {
     return {
       type: "custom:heatpump-flow-card",
@@ -355,6 +371,7 @@ const STRESS = [
   "dhw-everything",
   "dhw-layers",
   "dhw-layers-narrow",
+  "dhw-direct",
   "full-bus",
   "many-rooms",
   "rooms-narrow",

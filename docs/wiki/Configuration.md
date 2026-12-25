@@ -153,6 +153,7 @@ the circuits.
 | --- | --- |
 | `name` | Label, defaults to “Hot water” |
 | `entity` | Tapping the panel operates this entity |
+| `source` | `heatpump` draws the tank as charged by the heat pump itself, ahead of the buffer — the way a hydraulic station with a diverting valve builds it. The tank then hangs off the heat pump's pipes instead of the buffer's distributor, which is left to the heating circuits. Default `buffer`; only meaningful while a buffer tank is shown (#64) |
 | `temp` | Current water temperature |
 | `top`, `middle`, `bottom` | Layer temperatures, like on the buffer tank — the tank widens and fills with a gradient between them, one pill per configured layer |
 | `target_temp` | Setpoint — tap it for a stepper |
@@ -167,6 +168,28 @@ the circuits.
 
 The panel shows `temp`, `target_temp`, `charge` and `pump` as readouts beside
 the tank: three, or four where the panel is wide enough.
+
+**Hot water from the heat pump (#64).** Usually the buffer sits between the
+heat pump and everything it serves, and the hot-water tank hangs off the
+buffer's distributor like a heating circuit. A hydraulic station builds it
+differently: its diverting valve sends the heat pump's water either into the
+hot-water tank or into the buffer, so only the heating circuits are fed from
+the buffer. `source: heatpump` draws exactly that:
+
+```yaml
+dhw:
+  source: heatpump
+  temp: sensor.dhw_temperature
+```
+
+In the wide layouts the tank's pair branches off the heat pump's pipes before
+the buffer — the flow where the pipe turns into the tank, the return where the
+tank's return turns back — and crosses above the buffer on two lanes of its
+own, so the buffer sits below the lanes and beside the circuits. In `narrow`
+the hot-water panel sits above the plant, on two pipes that rise from the
+heat pump's channel. The distributor belongs to the heating circuits alone
+and only moves while one of them draws. Without a buffer tank the heat pump
+feeds everything anyway, so `source` changes nothing there.
 
 ## pv and solar
 

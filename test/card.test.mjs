@@ -6586,3 +6586,319 @@ test("a calling room says whether its circuit cools (#60)", async () => {
     wordlessRoomWhileThePlantCools: { running: true, cooling: true },
   });
 });
+
+const DHW_SOURCE_CONFIG = {
+  type: "custom:heatpump-flow-card",
+  layout: "dhw-dual",
+  heatpump: {
+    state_entity: "binary_sensor.compressor",
+    flow_temp: "sensor.hp_flow_temperature",
+    return_temp: "sensor.hp_return_temperature",
+  },
+  buffer: { top: "sensor.buffer_top", bottom: "sensor.buffer_bottom" },
+  dhw: { temp: "sensor.dhw_temperature", pump: "binary_sensor.dhw_pump", source: "heatpump" },
+  circuits: [
+    { name: "radiators", pump: "binary_sensor.circuit_a_pump" },
+    { name: "underfloor", pump: "binary_sensor.circuit_b_pump" },
+  ],
+};
+
+/**
+ * Mounts a card and reads the geometry and pipe states the hot-water source
+ * tests are about. Runs in the page: `page.evaluate` cannot reach a helper
+ * from the test file, so the tests hand this function over as text.
+ */
+const MOUNT_SOURCE_CARD = (config, states) => {
+  const card = document.createElement("heatpump-flow-card");
+  card.setConfig(config);
+  document.body.appendChild(card);
+  const hass = window.makeHass("en");
+  card.hass = states
+    ? {
+        ...hass,
+        states: {
+          ...hass.states,
+          ...Object.fromEntries(
+            // a boolean is a pump's on/off, a string a sensor's wording
+            Object.entries(states).map(([entity, value]) => [
+              entity,
+              { state: typeof value === "string" ? value : value ? "on" : "off", attributes: {} },
+            ])
+          ),
+        },
+      }
+    : hass;
+  const root = card.shadowRoot;
+  const box = (selector) => {
+    const node = typeof selector === "string" ? root.querySelector(selector) : selector;
+    const b = node.getBBox();
+    return { x: b.x, y: b.y, w: b.width, h: b.height };
+  };
+  const pipe = (group) => {
+    if (!group) return null;
+    const path = group.querySelector(".hpfc-pipe");
+    const start = path.getPointAtLength(0);
+    const end = path.getPointAtLength(path.getTotalLength());
+    return {
+      start: { x: start.x, y: start.y },
+      end: { x: end.x, y: end.y },
+      active: !group.classList.contains("hpfc-stopped"),
+    };
+  };
+  const part = (name) => pipe(root.querySelector(`.hpfc-pipe-group[data-part="${name}"]`));
+  // The buffer tank's drawing without its title: what the scene places below
+  // the lanes. The hot water has a tank of its own, found by name.
+  const bufferTank = [...root.querySelectorAll(".hpfc-nodes > .hpfc-tank")].find((candidate) => {
+    const title = candidate.querySelector(".hpfc-title");
+    return title && title.textContent === "Buffer tank";
+  });
+  return {
+    root,
+    hp: box(".hpfc-heatpump .hpfc-panel"),
+    dhw: box('.hpfc-dhw[data-part="dhw"] .hpfc-panel'),
+    tank: bufferTank ? box(bufferTank.querySelector(".hpfc-tank-fill")) : null,
+    // the heat pump's own pair into the buffer, the first pipes drawn
+    feed: [...root.querySelectorAll(".hpfc-pipe-group:not([data-part])")].slice(0, 2).map(pipe),
+    // whether the buffer shimmers as while it charges
+    charging: Boolean(bufferTank && bufferTank.querySelector(".hpfc-bubbles.hpfc-on")),
+    flowDhw: part("flow-dhw"),
+    returnDhw: part("return-dhw"),
+    trunk: part("flow-trunk"),
+    returnTrunk: part("return-trunk"),
+    firstCircuit: part("flow-circuit-1"),
+    chips: root.querySelectorAll(".hpfc-status-chip").length,
+    dispose: () => card.remove(),
+  };
+};
+const MOUNT_SOURCE_CARD_SOURCE = `(${MOUNT_SOURCE_CARD})`;
+
+test("hot water can hang off the heat pump itself, ahead of the buffer tank (#64)", async () => {
+  await page.goto(`${previewUrl}?layout=dhw-dual`);
+  const result = await page.evaluate(
+    ({ config, mount }) => {
+      const mountSourceCard = (0, eval)(mount);
+      const hotWater = { "binary_sensor.dhw_pump": true, "binary_sensor.circuit_a_pump": false, "binary_sensor.circuit_b_pump": false };
+      const heating = { "binary_sensor.dhw_pump": false, "binary_sensor.circuit_a_pump": true, "binary_sensor.circuit_b_pump": false };
+      const read = (cfg, states) => {
+        const view = mountSourceCard(cfg, states);
+        const out = {
+          hp: view.hp,
+          dhw: view.dhw,
+          tank: view.tank,
+          flowDhw: view.flowDhw,
+          returnDhw: view.returnDhw,
+          trunkActive: Boolean(view.trunk && view.trunk.active),
+          returnTrunkActive: Boolean(view.returnTrunk && view.returnTrunk.active),
+          firstCircuit: view.firstCircuit,
+        };
+        view.dispose();
+        return out;
+      };
+      const buffered = { ...config, dhw: { ...config.dhw, source: undefined } };
+      const onlyHotWater = { ...config, circuits: [] };
+      return {
+        direct: read(config, hotWater),
+        directHeating: read(config, heating),
+        buffered: read(buffered),
+        withoutTank: read({ ...config, buffer: false }),
+        withoutTankBuffered: read({ ...buffered, buffer: false }),
+        alone: read(onlyHotWater),
+        aloneBuffered: read({ ...onlyHotWater, dhw: { ...onlyHotWater.dhw, source: undefined } }),
+      };
+    },
+    { config: DHW_SOURCE_CONFIG, mount: MOUNT_SOURCE_CARD_SOURCE }
+  );
+
+  const near = (a, b, why) => assert.ok(Math.abs(a - b) < 0.6, `${why}: ${a} vs ${b}`);
+  const { direct } = result;
+  const { hp, dhw, tank } = direct;
+  const hpRight = hp.x + hp.w;
+  const laneY = dhw.y + dhw.h - 30;
+  // The hot water's pair branches off the heat pump's own pipes: the flow
+  // where they turn into the tank, the return where the tank's return turns
+  // back to the heat pump - never at the distributor.
+  near(direct.flowDhw.start.x, hpRight + 55, "the flow leaves the heat pump's channel");
+  near(direct.flowDhw.end.x, dhw.x, "and enters the panel at its left edge");
+  near(direct.flowDhw.end.y, dhw.y + 40, "at the panel's inlet");
+  near(direct.returnDhw.start.x, dhw.x, "the return leaves the panel's left edge");
+  near(direct.returnDhw.start.y, laneY, "at the panel's outlet");
+  near(direct.returnDhw.end.x, hpRight + 81, "and comes back down the heat pump's channel");
+  near(direct.returnDhw.end.y, hp.y + 130, "into the heat pump's return port");
+  assert.ok(direct.flowDhw.start.y > laneY, "the lane to the tank starts below the hot water's own lanes");
+  // The hot-water panel leads the column, and the tank sits below the lanes
+  // it runs over it - its whole title below the return lane.
+  assert.equal(dhw.y, 14, "the hot-water panel sits at the very top");
+  assert.ok(tank.y - 26 >= laneY + 14 - 0.6, `the tank's title clears the return lane (${tank.y} vs ${laneY})`);
+  // The circuits keep the distributor.
+  near(direct.firstCircuit.start.x, tank.x + tank.w + 34, "the circuits still branch off the rails");
+  // Each side animates with its own consumer.
+  assert.equal(direct.flowDhw.active, true, "the hot water's pipes flow while it charges");
+  assert.equal(direct.returnDhw.active, true);
+  assert.equal(direct.trunkActive, false, "the distributor stands still while only the hot water draws");
+  assert.equal(direct.returnTrunkActive, false);
+  assert.equal(result.directHeating.flowDhw.active, false, "the hot water's pipes stand still while it rests");
+  assert.equal(result.directHeating.returnDhw.active, false);
+  assert.equal(result.directHeating.trunkActive, true, "and the distributor carries the circuits");
+
+  // The usual tank: on the distributor, beside the circuits.
+  const { buffered } = result;
+  near(buffered.flowDhw.start.x, buffered.tank.x + buffered.tank.w + 34, "without the option the tank hangs off the rails");
+  // Alone on the card, the usual tank is centred; fed by the heat pump it
+  // stays at the top and the tank takes the height below it.
+  assert.ok(result.aloneBuffered.dhw.y > 20, "a centred column");
+  assert.equal(result.alone.dhw.y, 14);
+  assert.ok(result.alone.tank.y + result.alone.tank.h - 26 >= 250 - 0.6, "the tank keeps its minimum height");
+  // Without a buffer the heat pump feeds everything anyway: no change.
+  for (const key of ["flowDhw", "returnDhw"]) {
+    assert.deepEqual(result.withoutTank[key], result.withoutTankBuffered[key], `${key} is the same without a buffer`);
+  }
+  assert.deepEqual(pageErrors, []);
+});
+
+test("in one column the hot water from the heat pump sits above the plant, on two pipes (#64)", async () => {
+  await page.goto(`${previewUrl}?layout=narrow`);
+  const result = await page.evaluate(
+    ({ config, mount }) => {
+      const mountSourceCard = (0, eval)(mount);
+      const full = window.previewConfigs.full;
+      const narrow = {
+        ...config,
+        layout: "narrow",
+        heatpump: full.heatpump,
+        dhw: { ...full.dhw, source: "heatpump" },
+        buffer: { ...config.buffer, charge: "sensor.buffer_charge" },
+      };
+      const read = (cfg) => {
+        const view = mountSourceCard(cfg);
+        const out = {
+          hp: view.hp,
+          dhw: view.dhw,
+          tank: view.tank,
+          flowDhw: view.flowDhw,
+          returnDhw: view.returnDhw,
+          firstCircuit: view.firstCircuit,
+          chips: view.chips,
+        };
+        view.dispose();
+        return out;
+      };
+      return { direct: read(narrow), usual: read({ ...narrow, dhw: { ...narrow.dhw, source: undefined } }) };
+    },
+    { config: DHW_SOURCE_CONFIG, mount: MOUNT_SOURCE_CARD_SOURCE }
+  );
+
+  const near = (a, b, why) => assert.ok(Math.abs(a - b) < 0.6, `${why}: ${a} vs ${b}`);
+  const { direct } = result;
+  const { hp, dhw, tank } = direct;
+  const bottom = dhw.y + dhw.h;
+  assert.ok(bottom < hp.y, "the hot-water panel sits above the heat pump");
+  assert.ok(
+    result.usual.dhw.y > result.usual.hp.y + result.usual.hp.h,
+    "usually it stacks below the plant"
+  );
+  // Two straight pipes rise from the heat pump's channel into the panel's
+  // bottom edge: the flow from where the pipe turns into the tank, the
+  // return down to where the tank's return arrives.
+  near(direct.flowDhw.start.x, hp.x + hp.w + 30, "the flow rises in the heat pump's channel");
+  near(direct.flowDhw.end.x, direct.flowDhw.start.x, "straight up");
+  near(direct.flowDhw.end.y, bottom, "into the panel's bottom edge");
+  near(direct.flowDhw.start.y, hp.y + 58, "from the tank's inlet corner");
+  near(direct.returnDhw.start.y, bottom, "the return leaves the panel's bottom edge");
+  near(direct.returnDhw.start.x, hp.x + hp.w + 56, "in the return channel");
+  near(direct.returnDhw.end.y, tank.y + tank.h - 56, "at the tank's return corner");
+  assert.ok(direct.returnDhw.end.y > direct.flowDhw.start.y, "nothing crosses on the way");
+  // The circuits keep the rails, the status strip keeps its row.
+  near(direct.firstCircuit.start.x, tank.x + tank.w + 34, "the circuits still branch off the rails");
+  assert.ok(direct.chips > 0, "the status strip is still drawn");
+  assert.deepEqual(pageErrors, []);
+});
+
+test("the editor offers the hot water's source only with a buffer, and keeps it (#64)", async () => {
+  await page.goto(`${previewUrl}?layout=dhw-dual`);
+  const result = await page.evaluate((config) => {
+    const editor = document.createElement("heatpump-flow-card-editor");
+    const names = (data) =>
+      editor
+        ._schema(data, editor._texts)
+        .find((row) => row.name === "dhw")
+        .schema.flatMap((row) => (row.type === "grid" ? row.schema.map((field) => field.name) : [row.name]));
+    editor.setConfig(config);
+    editor.hass = window.makeHass("de");
+    const data = editor._toData(config);
+    const source = editor
+      ._schema(data, editor._texts)
+      .find((row) => row.name === "dhw")
+      .schema.find((row) => row.name === "source");
+    const plain = editor._toConfig(
+      editor._toData({ ...config, dhw: { ...config.dhw, source: undefined } })
+    );
+    return {
+      fields: names(data),
+      data: data.dhw.source,
+      options: source.selector.select.options.map((option) => option.value),
+      label: editor._texts.dhw_source,
+      roundTrip: editor._toConfig(data).dhw.source,
+      plain: "source" in plain.dhw,
+      withoutTank: names(editor._toData({ ...config, buffer: false })),
+    };
+  }, DHW_SOURCE_CONFIG);
+
+  assert.ok(result.fields.includes("source"), "the hot-water editor is missing source");
+  assert.deepEqual(result.options, ["buffer", "heatpump"]);
+  assert.equal(result.data, "heatpump");
+  assert.equal(result.roundTrip, "heatpump");
+  assert.equal(result.label, "Warmwasser gespeist von");
+  assert.equal(result.plain, false, "the usual source is not written down");
+  assert.equal(result.withoutTank.includes("source"), false, "without a buffer there is nothing to choose");
+});
+
+test("with the changeover valve named, the buffer's feed follows it (#58, #64)", async () => {
+  await page.goto(`${previewUrl}?layout=dhw-dual`);
+  const result = await page.evaluate(
+    ({ config, mount }) => {
+      const mountSourceCard = (0, eval)(mount);
+      const valve = "sensor.changeover_valve";
+      const withValve = { ...config, dhw: { ...config.dhw, changeover_valve: valve } };
+      const pumps = {
+        "binary_sensor.dhw_pump": false,
+        "binary_sensor.circuit_a_pump": false,
+        "binary_sensor.circuit_b_pump": false,
+      };
+      const read = (cfg, wording) => {
+        const view = mountSourceCard(cfg, { ...pumps, [valve]: wording });
+        const out = {
+          feed: view.feed.map((pipe) => pipe.active),
+          lanes: [view.flowDhw.active, view.returnDhw.active],
+          charging: view.charging,
+        };
+        view.dispose();
+        return out;
+      };
+      return {
+        hotWater: read(withValve, "Warmwasser"),
+        heating: read(withValve, "Heizen"),
+        noValve: read(config, "Warmwasser"),
+        throughTheBuffer: read(
+          { ...withValve, dhw: { ...withValve.dhw, source: undefined } },
+          "Warmwasser"
+        ),
+      };
+    },
+    { config: DHW_SOURCE_CONFIG, mount: MOUNT_SOURCE_CARD_SOURCE }
+  );
+
+  // Routed to hot water, the heat pump's water takes the tank's lanes and
+  // none of it reaches the buffer.
+  assert.deepEqual(result.hotWater, { feed: [false, false], lanes: [true, true], charging: false });
+  // Routed to heating, the buffer is fed and the tank rests.
+  assert.deepEqual(result.heating, { feed: [true, true], lanes: [false, false], charging: true });
+  // Without a valve the pipes keep following the heat pump, as they always did.
+  assert.deepEqual(result.noValve, { feed: [true, true], lanes: [false, false], charging: true });
+  // And through the buffer the valve changes nothing about the feed: the
+  // heat pump's water goes into the buffer either way.
+  assert.deepEqual(result.throughTheBuffer, {
+    feed: [true, true],
+    lanes: [true, true],
+    charging: true,
+  });
+});

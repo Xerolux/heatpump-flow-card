@@ -21,6 +21,26 @@ changes shipped with the next tagged release.
 
 ## [Unreleased]
 
+## [1.24.0] - 2026-12-25
+
+Hot water that the heat pump charges itself no longer has to look as if it came through the buffer: a plant with a hydraulic station is drawn the way it is plumbed.
+
+### ⚠️ Upgrade notes
+
+- **No configuration changes.** Every existing option works as before, and rolling back to 1.23.0 keeps every configuration working.
+- **One new optional setting.** `dhw.source` — nothing is required, so an existing card is unchanged until you set it.
+
+### ✨ New
+
+- **Hot water from the heat pump, ahead of the buffer (#64).** `dhw: { source: heatpump }` draws the tank on the heat pump's own pipes — the way a hydraulic station with a diverting valve charges it — and leaves the buffer to the heating circuits.
+- **Its own lanes, the distributor left to the circuits.** The pair branches off the heat pump's pipes before the tank and crosses above the buffer on two lanes; in `narrow` the panel sits above the plant on two pipes. The rails only move while a heating circuit draws.
+- **The buffer's feed follows the changeover valve.** With a `changeover_valve` named, the pipes into the buffer stand still while it routes the heat pump to hot water — the water takes the tank's lanes instead, and the buffer stops shimmering.
+- **The source in the visual editor.** *Hot water fed from* under domestic hot water, offered while a buffer tank is shown: the buffer tank, or the heat pump directly ahead of it.
+
+### ❤️ Thanks
+
+- Thanks to @slauxtermann-de for the report and the sketch of a hydraulic station that charges the hot water ahead of the buffer.
+
 ## [1.23.0] - 2026-12-24
 
 A heating circuit can list every room on it, and answers to them. Where each

@@ -63,6 +63,20 @@ im Browser läuft eine andere Version der Karte als gedacht. Die Konsole meldet
 `HEATPUMP-FLOW-CARD v…`, wenn die Datei lädt; hart neu laden und HACS nochmals
 laden lassen.
 
+## Das Warmwasser wird über den Puffer gezeichnet, meines aber nicht
+
+Die Karte setzt den Pufferspeicher zwischen die Wärmepumpe und alles, was sie
+versorgt. Eine Hydraulikstation lädt das Warmwasser stattdessen mit dem Wasser
+der Wärmepumpe selbst, noch vor dem Puffer – das genügt als Angabe, und der
+Tank hängt an den Rohren der Wärmepumpe:
+
+```yaml
+dhw:
+  source: heatpump
+```
+
+Der Verteiler bleibt dann den Heizkreisen allein. Siehe [Layouts](Layouts).
+
 ## Die Tagesenergie ist viel zu hoch
 
 Bis 1.15.0 summierten die Chips mit `today: true` und die `spf` die laufenden

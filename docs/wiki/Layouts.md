@@ -67,6 +67,25 @@ No buffer tank at all — the heat pump feeds the distributor directly.
 
 ![without a buffer tank](https://raw.githubusercontent.com/Xerolux/heatpump-flow-card/main/docs/images/advanced.png)
 
+## Hot water from the heat pump
+
+Not a layout of its own but one line in any layout that has both a buffer tank
+and hot water: `dhw: { source: heatpump }` draws the tank as charged by the
+heat pump itself, ahead of the buffer — the way a hydraulic station with a
+diverting valve builds it. Its pair branches off the heat pump's pipes before
+the tank and crosses above the buffer on two lanes of its own; the distributor
+is left to the heating circuits. In `narrow` the hot-water panel sits above
+the plant instead, on two pipes rising from the heat pump.
+
+```yaml
+layout: dhw-dual
+dhw:
+  source: heatpump
+  temp: sensor.dhw_temperature
+```
+
+![hot water charged by the heat pump ahead of the buffer](https://raw.githubusercontent.com/Xerolux/heatpump-flow-card/main/docs/images/dhw-from-heatpump.png)
+
 ## Mixing and matching
 
 ```yaml
@@ -94,12 +113,16 @@ The card computes its own canvas from what you configured:
 * **Left column** — PV above, solar thermal below (only when configured).
 * **Centre** — the heat pump.
 * **Then** — the buffer tank, if there is one.
-* **Right column** — hot water first, then the heating circuits, stacked.
+* **Right column** — hot water first, then the heating circuits, stacked. With
+  `dhw.source: heatpump` the hot-water panel leads at the very top and the
+  buffer sits right below the lanes that cross over it.
 
 Two vertical rails between the tank and the right column act as flow and return
-distributors; every consumer branches off them. A stretch of rail between two
-branches carries water only while a consumer beyond it draws — with the
-radiators running and the hot water off, the rail stops at the radiators' branch.
+distributors; every consumer branches off them — except hot water charged by
+the heat pump itself, which has its own pair of lanes (#64). A stretch of rail
+between two branches carries water only while a consumer beyond it draws —
+with the radiators running and the hot water off, the rail stops at the
+radiators' branch.
 The card scales to the width of
 its dashboard column, so a wide layout in a narrow column simply gets smaller —
 if the text becomes too small, pick a smaller layout or give the card more
