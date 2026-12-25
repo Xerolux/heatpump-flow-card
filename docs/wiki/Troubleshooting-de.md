@@ -77,6 +77,14 @@ dhw:
 
 Der Verteiler bleibt dann den Heizkreisen allein. Siehe [Layouts](Layouts).
 
+Hat Ihr Warmwasser gar keinen Speicher – eine Frischwasserstation erwärmt es
+nach Bedarf –, zeichnet `type: station` einen Wärmetauscher an seiner Stelle:
+
+```yaml
+dhw:
+  type: station
+```
+
 ## Die Tagesenergie ist viel zu hoch
 
 Bis 1.15.0 summierten die Chips mit `today: true` und die `spf` die laufenden

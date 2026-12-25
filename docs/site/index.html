@@ -125,6 +125,7 @@
         <button type="button" data-layout="narrow">one column</button>
         <button type="button" data-layout="intermediate">intermediate circuit</button>
         <button type="button" data-layout="dhw-from-heatpump">hot water from the heat pump</button>
+        <button type="button" data-layout="dhw-station">hot water without a tank</button>
         <span class="spacer"></span>
         <button type="button" id="language" title="The card follows the Home Assistant language">
           Deutsch
@@ -215,6 +216,7 @@
         narrow: "The plant in one column, for a dashboard column half a phone wide",
         intermediate: "A hydraulic separation: the heat pump's intermediate circuit and the heating circuit it feeds, each with its own temperatures",
         "dhw-from-heatpump": "A hydraulic station: hot water charged by the heat pump itself, ahead of the buffer — the buffer is left to the heating circuits",
+        "dhw-station": "A fresh-water station: hot water on demand, without a tank of its own",
       };
       const stage = document.getElementById("stage");
       const title = document.getElementById("demo-title");

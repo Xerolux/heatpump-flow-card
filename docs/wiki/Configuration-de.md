@@ -158,7 +158,13 @@ Nur `top` und `bottom` konfiguriert → zwei Pillen. Gar nichts → drei leere.
 Wärmepumpe selbst geladen, noch vor dem Puffer – so baut es eine
 Hydraulikstation mit Umschaltventil: Der Tank hängt dann an den Rohren der
 Wärmepumpe statt am Verteiler des Pufferspeichers, der den Heizkreisen allein
-bleibt. Standard `buffer`; sinnvoll nur mit Pufferspeicher (#64)), `temp`,
+bleibt. Standard `buffer`; sinnvoll nur mit Pufferspeicher (#64)), `type`
+(`station` ist Warmwasser ohne eigenen Speicher: Trinkwasser, das eine
+Frischwasserstation oder ein integriertes Modul nach Bedarf erwärmt. Das Panel
+zeichnet dann an Stelle des Speichers einen Plattenwärmetauscher, gefärbt nach
+seiner Austrittstemperatur und leuchtend, solange die Station arbeitet; `temp`
+ist der Wert, ein benannter Schichtsensor wird zum eigenen Wert. Standard
+`tank`, #64), `temp`,
 `top`, `middle`, `bottom` (Schichttemperaturen wie
 beim Pufferspeicher – der Tank verbreitert sich und wird mit einem Verlauf
 zwischen ihnen gefüllt, eine Pille pro Schicht), `target_temp` (Klick öffnet

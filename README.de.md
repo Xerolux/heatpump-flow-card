@@ -428,8 +428,8 @@ die Heizkreise direkt.
 
 ### `dhw`
 
-`name`, `entity`, `source`, `temp`, `top`, `middle`, `bottom`, `target_temp`,
-`charge`, `pump`, `circulation`, `flow_rate`, `mode`, `status`,
+`name`, `entity`, `source`, `type`, `temp`, `top`, `middle`, `bottom`,
+`target_temp`, `charge`, `pump`, `circulation`, `flow_rate`, `mode`, `status`,
 `changeover_valve`, `boost`, `heater`, `heater_power`
 
 `flow_rate` sind die Liter pro Minute der Warmwasserstation – eine Badge unter
@@ -458,6 +458,14 @@ vor dem Pufferspeicher, und nur die Heizkreise werden vom Puffer gespeist. Der
 Tank hängt dann an den Rohren der Wärmepumpe – sein Rohrpaar zweigt vor dem
 Speicher ab und kreuzt über ihm auf zwei eigenen Bahnen – und der Verteiler
 gehört den Heizkreisen allein.
+
+`type: station` ist Warmwasser ohne eigenen Speicher: Trinkwasser, das eine
+Frischwasserstation oder ein in der Wärmepumpe oder im Pufferspeicher
+integriertes Modul nach Bedarf erwärmt. Das Panel zeichnet dann an Stelle des
+Speichers einen Plattenwärmetauscher, gefärbt nach seiner Austrittstemperatur
+und leuchtend, solange die Station arbeitet; `temp` ist der Wert, ein
+benannter Schichtsensor wird zum eigenen Wert. `source` entscheidet weiter,
+woher die Station ihre Wärme nimmt.
 
 ### `pv` / `solar`
 

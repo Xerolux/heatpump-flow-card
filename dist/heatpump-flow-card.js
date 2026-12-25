@@ -10,7 +10,7 @@
 (() => {
 "use strict";
 
-const CARD_VERSION = "1.24.0";
+const CARD_VERSION = "1.25.0";
 
 console.info(
   `%c HEATPUMP-FLOW-CARD %c v${CARD_VERSION} `,
@@ -3499,11 +3499,17 @@ function drawWoodStove(scene, box, cfg) {
 const LAYER_SHARES = (count) =>
   count === 1 ? [0.5] : count === 2 ? [0.26, 0.7] : [0.18, 0.47, 0.75];
 
-/** Vertical tank with a temperature gradient - used for buffer and DHW. */
+/** Vertical tank with a temperature gradient - used for buffer and DHW; with
+ * `kind: "exchanger"` a plate heat exchanger in its place, for hot water
+ * without a tank of its own. */
 function drawTank(scene, box, cfg, options) {
   const opts = options || {};
-  const group = svgEl("g", { class: "hpfc-node hpfc-tank" });
+  const exchanger = opts.kind === "exchanger";
+  const group = svgEl("g", {
+    class: `hpfc-node hpfc-tank${exchanger ? " hpfc-exchanger" : ""}`,
+  });
   scene.root.appendChild(group);
+  const radius = exchanger ? 9 : opts.radius === undefined ? 26 : opts.radius;
 
   const titleHeight = opts.title ? (opts.subtitle ? 44 : 26) : 0;
   const tank = { x: box.x, y: box.y + titleHeight, w: box.w, h: box.h - titleHeight };
@@ -3549,7 +3555,7 @@ function drawTank(scene, box, cfg, options) {
       y: tank.y,
       width: tank.w,
       height: tank.h,
-      rx: opts.radius === undefined ? 26 : opts.radius,
+      rx: radius,
       class: "hpfc-tank-fill",
       fill: `url(#${gradientId})`,
     })
@@ -3560,14 +3566,38 @@ function drawTank(scene, box, cfg, options) {
       y: tank.y,
       width: tank.w,
       height: tank.h,
-      rx: opts.radius === undefined ? 26 : opts.radius,
+      rx: radius,
       class: "hpfc-tank-outline",
     })
   );
 
+  // A plate heat exchanger where the tank would be (#64): drinking water
+  // heated on demand, by a fresh-water station or a module integrated in the
+  // heat pump or the buffer. The plates light up while the station works.
+  if (exchanger) {
+    const plates = svgEl("g", { class: "hpfc-plates" });
+    for (let x = tank.x + 8; x < tank.x + tank.w - 6; x += 8) {
+      plates.appendChild(
+        svgEl("line", {
+          x1: x,
+          y1: tank.y + 7,
+          x2: x,
+          y2: tank.y + tank.h - 7,
+          class: "hpfc-plate",
+        })
+      );
+    }
+    group.appendChild(plates);
+    if (opts.charging) {
+      scene.add(() => {
+        plates.classList.toggle("hpfc-on", Boolean(opts.charging(scene.hass())));
+      });
+    }
+  }
+
   // Warmth rises through the tank while it charges - a subtle shimmer, so the
   // tank tells the same story as the pipes that feed it.
-  if (opts.charging) {
+  if (opts.charging && !exchanger) {
     const bubbles = svgEl("g", { class: "hpfc-bubbles" });
     for (let i = 0; i < 4; i++) {
       bubbles.appendChild(
@@ -5326,9 +5356,14 @@ function drawDhw(scene, box, cfg, options) {
   // widened tank next to its readouts, the layers become readout columns of
   // their own instead. Without them the tank keeps its single-temperature
   // look.
+  // No tank of its own (#64) - drinking water heated on demand by a
+  // fresh-water station, or a module integrated in the heat pump or the
+  // buffer - is drawn as a plate heat exchanger in the tank's place: one
+  // temperature, no pills, and any layer sensor named becomes a readout.
+  const station = cfg.type === "station";
   const layerKeys = ["top", "middle", "bottom"].filter((key) => cfg[key]);
   const stratified = layerKeys.length > 0;
-  const roomy = box.w >= DHW_PILL_WIDTH;
+  const roomy = box.w >= DHW_PILL_WIDTH && !station;
   const tankW = stratified && roomy ? 92 : 46;
   const layers = stratified
     ? layerKeys.map((key) => ({ label: texts[key], field: cfg[key], pill: roomy }))
@@ -5343,6 +5378,7 @@ function drawDhw(scene, box, cfg, options) {
     cfg,
     {
       radius: 16,
+      kind: station ? "exchanger" : undefined,
       layers,
       // A tank grown for three pills lets the element take the gap they leave.
       spreadPills: stratified && roomy,
@@ -5782,6 +5818,11 @@ function normalizeConfig(raw) {
     // valve, ahead of the buffer - the buffer is left to the heating
     // circuits (#64). Anything else is the usual tank on the buffer's rails.
     if (key === "dhw" && source.source === "heatpump") config.dhw.source = "heatpump";
+    // How the hot water is made. `dhw: { type: station }` is drinking water
+    // heated on demand - a fresh-water station, or a module integrated in the
+    // heat pump or the buffer (#64): the panel then draws a heat exchanger in
+    // the tank's place.
+    if (key === "dhw" && source.type === "station") config.dhw.type = "station";
   }
 
   let circuits = raw.circuits;
@@ -7414,6 +7455,10 @@ ha-card.hpfc-has-title { padding-top: 4px; }
 .hpfc-tank-pill rect { fill: rgba(0, 0, 0, 0.34); }
 .hpfc-tank-pill text { font-size: 11px; font-weight: 700; fill: #ffffff; }
 .hpfc-coil { fill: none; stroke: rgba(255, 255, 255, 0.7); stroke-width: 3; stroke-linecap: round; }
+/* the plates of a heat exchanger standing in for a hot-water tank; they
+ * light up while the station works */
+.hpfc-plate { stroke: rgba(255, 255, 255, 0.55); stroke-width: 1.6; stroke-linecap: round; transition: stroke 0.5s ease; }
+.hpfc-plates.hpfc-on .hpfc-plate { stroke: #ffffff; animation: hpfc-glow 1.6s ease-in-out infinite; }
 
 /* sources --------------------------------------------------------------- */
 .hpfc-pv-panel { fill: #1e3a8a; stroke: var(--hpfc-stroke); }
@@ -7521,7 +7566,7 @@ svg.hpfc-passive .hpfc-circuit.hpfc-cooling .hpfc-wave { animation-duration: 5.6
    no turning, no travelling dots, no steam, no glow. */
 @media (prefers-reduced-motion: reduce) {
   .hpfc-spin, .hpfc-dots, .hpfc-heatwave, .hpfc-sun, .hpfc-flowing rect,
-  .hpfc-bubbles circle, .hpfc-drops circle, .hpfc-steam path,
+  .hpfc-bubbles circle, .hpfc-drops circle, .hpfc-steam path, .hpfc-plates.hpfc-on .hpfc-plate,
   .hpfc-aux.hpfc-on .hpfc-coil, .hpfc-woodstove.hpfc-on .hpfc-flame-inner,
   .hpfc-heater.hpfc-on .hpfc-heater-rod { animation: none !important; }
 }
@@ -8052,6 +8097,9 @@ const EDITOR_TEXTS = {
     dhw_source: "Hot water fed from",
     dhw_source_buffer: "The buffer tank",
     dhw_source_heatpump: "The heat pump directly, ahead of the buffer",
+    dhw_type: "Hot water made by",
+    dhw_type_tank: "A storage tank",
+    dhw_type_station: "A fresh-water station, without a tank",
     circuit_count: "Heating circuits",
     heatpump: "Heat pump",
     wood_stove: "Wood stove",
@@ -8183,6 +8231,9 @@ const EDITOR_TEXTS = {
     dhw_source: "Warmwasser gespeist von",
     dhw_source_buffer: "Vom Pufferspeicher",
     dhw_source_heatpump: "Direkt von der Wärmepumpe, vor dem Pufferspeicher",
+    dhw_type: "Warmwasserbereitung",
+    dhw_type_tank: "Speicher",
+    dhw_type_station: "Frischwasserstation, ohne Speicher",
     circuit_count: "Heizkreise",
     heatpump: "Wärmepumpe",
     wood_stove: "Holzofen",
@@ -8314,6 +8365,9 @@ const EDITOR_TEXTS = {
     dhw_source: "Eau chaude sanitaire alimentée par",
     dhw_source_buffer: "Le ballon tampon",
     dhw_source_heatpump: "Directement par la pompe à chaleur, avant le ballon",
+    dhw_type: "Eau chaude sanitaire produite par",
+    dhw_type_tank: "Un ballon de stockage",
+    dhw_type_station: "Une station d'eau fraîche, sans ballon",
     circuit_count: "Circuits de chauffage",
     heatpump: "Pompe à chaleur",
     wood_stove: "Poêle à bois",
@@ -8445,6 +8499,9 @@ const EDITOR_TEXTS = {
     dhw_source: "Acqua calda sanitaria alimentata da",
     dhw_source_buffer: "Il puffer",
     dhw_source_heatpump: "Direttamente dalla pompa di calore, prima del puffer",
+    dhw_type: "Acqua calda sanitaria prodotta da",
+    dhw_type_tank: "Un serbatoio",
+    dhw_type_station: "Una stazione per acqua fresca, senza serbatoio",
     circuit_count: "Circuiti di riscaldamento",
     heatpump: "Pompa di calore",
     wood_stove: "Stufa a legna",
@@ -8576,6 +8633,9 @@ const EDITOR_TEXTS = {
     dhw_source: "Warm tapwater gevoed door",
     dhw_source_buffer: "Het buffervat",
     dhw_source_heatpump: "Rechtstreeks door de warmtepomp, vóór het buffervat",
+    dhw_type: "Warm tapwater gemaakt door",
+    dhw_type_tank: "Een boiler",
+    dhw_type_station: "Een verswaterstation, zonder boiler",
     circuit_count: "Verwarmingskringen",
     heatpump: "Warmtepomp",
     wood_stove: "Houtkachel",
@@ -8707,6 +8767,9 @@ const EDITOR_TEXTS = {
     dhw_source: "Ciepła woda użytkowa zasilana z",
     dhw_source_buffer: "Zasobnika buforowego",
     dhw_source_heatpump: "Bezpośrednio z pompy ciepła, przed zasobnikiem",
+    dhw_type: "Ciepła woda użytkowa wytwarzana przez",
+    dhw_type_tank: "Zasobnik",
+    dhw_type_station: "Stację ciepłej wody użytkowej, bez zasobnika",
     circuit_count: "Obiegi grzewcze",
     heatpump: "Pompa ciepła",
     wood_stove: "Piec na drewno",
@@ -9011,6 +9074,23 @@ class HeatpumpFlowCardEditor extends HTMLElement {
       if (key === "heatpump" && data.heatpump && data.heatpump.fan !== undefined) {
         rows.splice(2, 0, { name: "fan", selector: { boolean: {} } });
       }
+      // How the hot water is made (#64): a storage tank, or a fresh-water
+      // station that heats the drinking water on demand.
+      if (key === "dhw") {
+        rows.splice(2, 0, {
+          name: "type",
+          label: texts.dhw_type,
+          selector: {
+            select: {
+              mode: "dropdown",
+              options: [
+                { value: "tank", label: texts.dhw_type_tank },
+                { value: "station", label: texts.dhw_type_station },
+              ],
+            },
+          },
+        });
+      }
       // Where the hot water is fed from - a choice only while there is a
       // buffer tank it could hang off instead of the heat pump (#64).
       if (key === "dhw" && data.show_buffer) {
@@ -9204,6 +9284,8 @@ class HeatpumpFlowCardEditor extends HTMLElement {
     }
     // The hot water's source, spelled out: the form's select always has a value.
     data.dhw.source = config.dhw && config.dhw.source === "heatpump" ? "heatpump" : "buffer";
+    // The type is always shown, so it always has a value.
+    data.dhw.type = config.dhw && config.dhw.type === "station" ? "station" : "tank";
 
     let circuits = config.circuits;
     if (typeof circuits === "number" && Number.isFinite(circuits)) {
@@ -9341,8 +9423,10 @@ class HeatpumpFlowCardEditor extends HTMLElement {
       }
       config[key] = clean(data[key], key);
     }
-    // The hot water's source is only written down when it is not the usual one.
+    // The hot water's source and type are only written down when they are not
+    // the usual ones.
     if (config.dhw && config.dhw.source !== "heatpump") delete config.dhw.source;
+    if (config.dhw && config.dhw.type !== "station") delete config.dhw.type;
 
     const circuits = [];
     for (let index = 1; index <= (data.circuit_count || 0); index++) {

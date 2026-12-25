@@ -23,7 +23,7 @@ and can be pasted into a manual card editor as they are.
 | `15-intermediate-circuit.yaml` | A hydraulic separation: the heat pump's intermediate circuit and the heating circuit behind it, four temperatures around the tank |
 | `16-several-rooms.yaml` | Every room on one heating circuit: five thermostats listed with their demand and their temperature |
 =======
-| `17-hot-water-from-the-heat-pump.yaml` | A hydraulic station: hot water charged by the heat pump itself, ahead of the buffer, the buffer left to the heating circuits |
+| `17-hot-water-from-the-heat-pump.yaml` | A hydraulic station: hot water charged by the heat pump itself, ahead of the buffer, the buffer left to the heating circuits — and, commented, hot water without a tank |
 
 ## Every circuit keeps its own state
 
@@ -216,6 +216,17 @@ left to the heating circuits and only moves while one of them draws. The rest
 of the file is an ordinary `dhw-dual` card: hot water with its stratification,
 circulation pump and flow rate, a buffer with three layers, radiators and
 underfloor heating.
+
+Where the hot water is made on demand instead — a fresh-water station, or a
+module integrated in the heat pump or the buffer — there is no tank to draw:
+`type: station` puts a plate heat exchanger in its place, and `source` still
+says where the station takes its heat from.
+
+```yaml
+dhw:
+  type: station
+  temp: sensor.dhw_outlet_temperature
+```
 
 ## Several cards side by side
 
