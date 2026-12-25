@@ -467,3 +467,16 @@ window.previewConfigs.deviation = {
     },
   ],
 };
+
+// Hot water charged by the heat pump itself, ahead of the buffer (#64): the
+// way a hydraulic station with a diverting valve builds it - the tank on the
+// heat pump's own pipes, the buffer left to the heating circuits.
+window.previewConfigs["dhw-from-heatpump"] = {
+  type: "custom:heatpump-flow-card",
+  layout: "dhw-dual",
+  title: "Hot water straight from the heat pump",
+  heatpump: { ...heatpump, name: "aroTHERM plus" },
+  buffer: { ...buffer, name: "Heating buffer" },
+  dhw: { ...window.previewConfigs.full.dhw, source: "heatpump" },
+  circuits: [radiators, underfloor],
+};
