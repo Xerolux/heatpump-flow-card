@@ -417,8 +417,8 @@ circuits.
 
 ### `dhw`
 
-`name`, `entity`, `source`, `temp`, `top`, `middle`, `bottom`, `target_temp`,
-`charge`, `pump`, `circulation`, `flow_rate`, `mode`, `status`,
+`name`, `entity`, `source`, `type`, `temp`, `top`, `middle`, `bottom`,
+`target_temp`, `charge`, `pump`, `circulation`, `flow_rate`, `mode`, `status`,
 `changeover_valve`, `boost`, `heater`, `heater_power`
 
 `flow_rate` is the fresh-water station's litres per minute — a badge under the
@@ -447,6 +447,13 @@ buffer, and only the heating circuits are fed from the buffer. The tank is then
 drawn on the heat pump's pipes — its pair branches off before the buffer and
 crosses above it on two lanes of its own — and the distributor belongs to the
 circuits alone.
+
+`type: station` is hot water without a tank of its own: drinking water heated on
+demand by a fresh-water station, or by a module integrated in the heat pump or
+the buffer. The panel then draws a plate heat exchanger in the tank's place,
+coloured by its outlet temperature and lit while the station works; `temp` is
+the reading, and a stratification sensor named becomes a readout of its own.
+`source` still decides where the station takes its heat from.
 
 ### `pv` / `solar`
 

@@ -86,6 +86,19 @@ dhw:
 
 ![hot water charged by the heat pump ahead of the buffer](https://raw.githubusercontent.com/Xerolux/heatpump-flow-card/main/docs/images/dhw-from-heatpump.png)
 
+**Without a tank.** Hot water made on demand — a fresh-water station, or a
+module integrated in the heat pump or the buffer — has no tank to draw:
+`dhw: { type: station }` puts a plate heat exchanger in its place, in any
+layout and with either source.
+
+```yaml
+dhw:
+  type: station
+  temp: sensor.dhw_outlet_temperature
+```
+
+![hot water on demand, without a tank](https://raw.githubusercontent.com/Xerolux/heatpump-flow-card/main/docs/images/dhw-station.png)
+
 ## Mixing and matching
 
 ```yaml

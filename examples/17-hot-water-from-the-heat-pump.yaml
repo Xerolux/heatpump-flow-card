@@ -12,6 +12,12 @@
 #
 # Without a buffer tank the heat pump feeds everything anyway, so `source`
 # changes nothing there.
+#
+#   dhw.type: station      is hot water without a tank of its own: drinking
+#                           water heated on demand by a fresh-water station,
+#                           or by a module integrated in the heat pump or the
+#                           buffer. The panel draws a plate heat exchanger in
+#                           the tank's place; `temp` is its outlet temperature.
 type: custom:heatpump-flow-card
 layout: dhw-dual
 title: Heat pump with hydraulic station
@@ -37,6 +43,7 @@ buffer:
 dhw:
   name: Hot water
   source: heatpump             # charged by the heat pump itself, not via the buffer
+  # type: station              # no tank: a fresh-water station heats on demand
   entity: switch.hot_water
   temp: sensor.dhw_temperature
   top: sensor.dhw_top_temperature

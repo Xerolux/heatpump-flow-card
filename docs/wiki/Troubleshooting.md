@@ -76,6 +76,14 @@ dhw:
 The distributor is then left to the heating circuits alone. See
 [Layouts](Layouts).
 
+If your hot water has no tank at all — a fresh-water station heats it on
+demand — `type: station` draws a heat exchanger in the tank's place:
+
+```yaml
+dhw:
+  type: station
+```
+
 ## The day's energy is far too high
 
 Up to 1.15.0 the `today: true` chips and the `spf` added the recorder's running

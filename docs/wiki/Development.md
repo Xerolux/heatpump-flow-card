@@ -53,12 +53,13 @@ configuration without losing YAML-only options.
 npm run check:overlaps   # nothing sits on anything, in any language or theme
 ```
 
-The overlap check renders all seventeen demo layouts in the six languages and both
-themes, plus eleven stress configurations it mounts itself — long names, every heat
+The overlap check renders all eighteen demo layouts in the six languages and both
+themes, plus twelve stress configurations it mounts itself — long names, every heat
 pump readout at once, seven circuits, circuits without any optional field, a
 hot-water panel with every field, three hot-water layers with an element in a
 wide panel and in the one-column scene with a buffer, hot water charged from the
-heat pump above the one-column plant, the fullest bus, and a circuit's rooms —
+heat pump above the one-column plant, a fresh-water station with every field,
+the fullest bus, and a circuit's rooms —
 five under a deviation bar on a dense panel, and eight one to a line in the
 one-column scene. It measures texts, plates
 (badges, tank pills, chips, the aux plate), icons (pump, valve, status dot) and

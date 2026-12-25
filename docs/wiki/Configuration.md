@@ -154,6 +154,7 @@ the circuits.
 | `name` | Label, defaults to “Hot water” |
 | `entity` | Tapping the panel operates this entity |
 | `source` | `heatpump` draws the tank as charged by the heat pump itself, ahead of the buffer — the way a hydraulic station with a diverting valve builds it. The tank then hangs off the heat pump's pipes instead of the buffer's distributor, which is left to the heating circuits. Default `buffer`; only meaningful while a buffer tank is shown (#64) |
+| `type` | `station` is hot water without a tank of its own: drinking water heated on demand by a fresh-water station, or by a module integrated in the heat pump or the buffer. The panel draws a plate heat exchanger in the tank's place, coloured by its outlet temperature and lit while the station works; `temp` is the reading, and a stratification sensor named becomes a readout of its own. Default `tank` (#64) |
 | `temp` | Current water temperature |
 | `top`, `middle`, `bottom` | Layer temperatures, like on the buffer tank — the tank widens and fills with a gradient between them, one pill per configured layer |
 | `target_temp` | Setpoint — tap it for a stepper |
@@ -190,6 +191,25 @@ the hot-water panel sits above the plant, on two pipes that rise from the
 heat pump's channel. The distributor belongs to the heating circuits alone
 and only moves while one of them draws. Without a buffer tank the heat pump
 feeds everything anyway, so `source` changes nothing there.
+
+**Without a tank (#64).** Not every plant stores its hot water. A fresh-water
+station heats the drinking water on demand through a plate heat exchanger, and
+some heat pumps and buffers carry the hot-water module inside them. `type:
+station` says so, and the panel drops the tank for the exchanger:
+
+```yaml
+dhw:
+  type: station
+  temp: sensor.dhw_outlet_temperature
+```
+
+The exchanger takes the tank's place and its temperature colour; its plates
+light up while the station works. `temp` is the outlet temperature. There are
+no layers to stratify, so `top`, `middle` and `bottom` become readouts of their
+own when named, and an electric element keeps its place inside the block — a
+booster after the station. `source` decides where the station takes its heat
+from exactly as for a tank: usually the buffer, straight from the heat pump
+where the plant has it plumbed that way.
 
 ## pv and solar
 
