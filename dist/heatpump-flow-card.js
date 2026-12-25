@@ -3499,11 +3499,17 @@ function drawWoodStove(scene, box, cfg) {
 const LAYER_SHARES = (count) =>
   count === 1 ? [0.5] : count === 2 ? [0.26, 0.7] : [0.18, 0.47, 0.75];
 
-/** Vertical tank with a temperature gradient - used for buffer and DHW. */
+/** Vertical tank with a temperature gradient - used for buffer and DHW; with
+ * `kind: "exchanger"` a plate heat exchanger in its place, for hot water
+ * without a tank of its own. */
 function drawTank(scene, box, cfg, options) {
   const opts = options || {};
-  const group = svgEl("g", { class: "hpfc-node hpfc-tank" });
+  const exchanger = opts.kind === "exchanger";
+  const group = svgEl("g", {
+    class: `hpfc-node hpfc-tank${exchanger ? " hpfc-exchanger" : ""}`,
+  });
   scene.root.appendChild(group);
+  const radius = exchanger ? 9 : opts.radius === undefined ? 26 : opts.radius;
 
   const titleHeight = opts.title ? (opts.subtitle ? 44 : 26) : 0;
   const tank = { x: box.x, y: box.y + titleHeight, w: box.w, h: box.h - titleHeight };
@@ -3549,7 +3555,7 @@ function drawTank(scene, box, cfg, options) {
       y: tank.y,
       width: tank.w,
       height: tank.h,
-      rx: opts.radius === undefined ? 26 : opts.radius,
+      rx: radius,
       class: "hpfc-tank-fill",
       fill: `url(#${gradientId})`,
     })
@@ -3560,14 +3566,38 @@ function drawTank(scene, box, cfg, options) {
       y: tank.y,
       width: tank.w,
       height: tank.h,
-      rx: opts.radius === undefined ? 26 : opts.radius,
+      rx: radius,
       class: "hpfc-tank-outline",
     })
   );
 
+  // A plate heat exchanger where the tank would be (#64): drinking water
+  // heated on demand, by a fresh-water station or a module integrated in the
+  // heat pump or the buffer. The plates light up while the station works.
+  if (exchanger) {
+    const plates = svgEl("g", { class: "hpfc-plates" });
+    for (let x = tank.x + 8; x < tank.x + tank.w - 6; x += 8) {
+      plates.appendChild(
+        svgEl("line", {
+          x1: x,
+          y1: tank.y + 7,
+          x2: x,
+          y2: tank.y + tank.h - 7,
+          class: "hpfc-plate",
+        })
+      );
+    }
+    group.appendChild(plates);
+    if (opts.charging) {
+      scene.add(() => {
+        plates.classList.toggle("hpfc-on", Boolean(opts.charging(scene.hass())));
+      });
+    }
+  }
+
   // Warmth rises through the tank while it charges - a subtle shimmer, so the
   // tank tells the same story as the pipes that feed it.
-  if (opts.charging) {
+  if (opts.charging && !exchanger) {
     const bubbles = svgEl("g", { class: "hpfc-bubbles" });
     for (let i = 0; i < 4; i++) {
       bubbles.appendChild(
@@ -5326,9 +5356,14 @@ function drawDhw(scene, box, cfg, options) {
   // widened tank next to its readouts, the layers become readout columns of
   // their own instead. Without them the tank keeps its single-temperature
   // look.
+  // No tank of its own (#64) - drinking water heated on demand by a
+  // fresh-water station, or a module integrated in the heat pump or the
+  // buffer - is drawn as a plate heat exchanger in the tank's place: one
+  // temperature, no pills, and any layer sensor named becomes a readout.
+  const station = cfg.type === "station";
   const layerKeys = ["top", "middle", "bottom"].filter((key) => cfg[key]);
   const stratified = layerKeys.length > 0;
-  const roomy = box.w >= DHW_PILL_WIDTH;
+  const roomy = box.w >= DHW_PILL_WIDTH && !station;
   const tankW = stratified && roomy ? 92 : 46;
   const layers = stratified
     ? layerKeys.map((key) => ({ label: texts[key], field: cfg[key], pill: roomy }))
@@ -5343,6 +5378,7 @@ function drawDhw(scene, box, cfg, options) {
     cfg,
     {
       radius: 16,
+      kind: station ? "exchanger" : undefined,
       layers,
       // A tank grown for three pills lets the element take the gap they leave.
       spreadPills: stratified && roomy,
@@ -5782,6 +5818,11 @@ function normalizeConfig(raw) {
     // valve, ahead of the buffer - the buffer is left to the heating
     // circuits (#64). Anything else is the usual tank on the buffer's rails.
     if (key === "dhw" && source.source === "heatpump") config.dhw.source = "heatpump";
+    // How the hot water is made. `dhw: { type: station }` is drinking water
+    // heated on demand - a fresh-water station, or a module integrated in the
+    // heat pump or the buffer (#64): the panel then draws a heat exchanger in
+    // the tank's place.
+    if (key === "dhw" && source.type === "station") config.dhw.type = "station";
   }
 
   let circuits = raw.circuits;
@@ -7414,6 +7455,10 @@ ha-card.hpfc-has-title { padding-top: 4px; }
 .hpfc-tank-pill rect { fill: rgba(0, 0, 0, 0.34); }
 .hpfc-tank-pill text { font-size: 11px; font-weight: 700; fill: #ffffff; }
 .hpfc-coil { fill: none; stroke: rgba(255, 255, 255, 0.7); stroke-width: 3; stroke-linecap: round; }
+/* the plates of a heat exchanger standing in for a hot-water tank; they
+ * light up while the station works */
+.hpfc-plate { stroke: rgba(255, 255, 255, 0.55); stroke-width: 1.6; stroke-linecap: round; transition: stroke 0.5s ease; }
+.hpfc-plates.hpfc-on .hpfc-plate { stroke: #ffffff; animation: hpfc-glow 1.6s ease-in-out infinite; }
 
 /* sources --------------------------------------------------------------- */
 .hpfc-pv-panel { fill: #1e3a8a; stroke: var(--hpfc-stroke); }
@@ -7521,7 +7566,7 @@ svg.hpfc-passive .hpfc-circuit.hpfc-cooling .hpfc-wave { animation-duration: 5.6
    no turning, no travelling dots, no steam, no glow. */
 @media (prefers-reduced-motion: reduce) {
   .hpfc-spin, .hpfc-dots, .hpfc-heatwave, .hpfc-sun, .hpfc-flowing rect,
-  .hpfc-bubbles circle, .hpfc-drops circle, .hpfc-steam path,
+  .hpfc-bubbles circle, .hpfc-drops circle, .hpfc-steam path, .hpfc-plates.hpfc-on .hpfc-plate,
   .hpfc-aux.hpfc-on .hpfc-coil, .hpfc-woodstove.hpfc-on .hpfc-flame-inner,
   .hpfc-heater.hpfc-on .hpfc-heater-rod { animation: none !important; }
 }
