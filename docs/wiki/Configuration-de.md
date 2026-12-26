@@ -349,6 +349,8 @@ circuits:
     return_temp: sensor.hk_a_ruecklauf
     room_temp: sensor.wohnzimmer
     target_temp: number.hk_a_raumsoll
+    heat_curve_slope: number.hk_a_steigung       # optional
+    heat_curve_offset: number.hk_a_verschiebung  # optional
     pump: binary_sensor.hk_a_pumpe
     valve: sensor.hk_a_mischer
     rooms:                       # jeder Raum an diesem Kreis, unter den Werten
@@ -365,6 +367,7 @@ circuits:
 | `mode` | Betriebsart-Chip |
 | `flow_temp`, `return_temp` | Temperaturen und Rohrfarben |
 | `room_temp`, `target_temp`, `humidity` | Weitere Werte – vier Spalten werden gezeichnet |
+| `heat_curve_slope`, `heat_curve_offset` | Steigung und Parallelverschiebung der Heizkurve. Wähle je Wert eine `number`- oder `input_number`-Entität. Ein Feld reicht für das Kurvensymbol. Die Regler übernehmen Grenzen, Schrittweite und Einheit der Entität. |
 | `target_bar` | `true` zeichnet einen senkrechten Abweichungsbalken zwischen `room_temp` und `target_temp`: Der Sollwert ist die Mitte, der Istwert füllt nach unten (blau) oder oben (rot), und ±2 °C füllen die ganze Höhe. `{ range: 3 }` vergrößert die Spanne (#53) |
 | `pump` | Umwälzpumpe, bestimmt auch, ob der Kreis durchströmt wird |
 | `valve` | Mischer: Prozentwert oder Ansteuerung `Öffnet` / `Schließt` / `Hält` |

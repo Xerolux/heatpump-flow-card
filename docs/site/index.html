@@ -65,7 +65,7 @@
       h1 img { border-radius: 12px; }
       .lede { margin: 0 0 20px; color: var(--secondary-text-color); max-width: 62ch; font-size: 17px; }
       .bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-      .bar a, .bar button {
+      .bar a, .bar button, .bar select {
         font: inherit;
         font-size: 14px;
         padding: 7px 14px;
@@ -132,9 +132,15 @@
         <button type="button" data-layout="boiler">a pellet boiler</button>
         <button type="button" data-layout="district-heating">district heating</button>
         <span class="spacer"></span>
-        <button type="button" id="language" title="The card follows the Home Assistant language">
-          Deutsch
-        </button>
+        <select id="language" aria-label="Card language">
+          <option value="en">English</option>
+          <option value="de">Deutsch</option>
+          <option value="cs">Čeština</option>
+          <option value="fr">Français</option>
+          <option value="it">Italiano</option>
+          <option value="nl">Nederlands</option>
+          <option value="pl">Polski</option>
+        </select>
         <button type="button" id="theme">Dark</button>
         <a href="https://github.com/Xerolux/heatpump-flow-card">GitHub</a>
         <a href="https://github.com/Xerolux/heatpump-flow-card/wiki">Wiki</a>
@@ -145,9 +151,10 @@
       <section>
         <h2 id="demo-title">Two circuits</h2>
         <p class="hint">
-          Tap the heat pump, a mode chip or a setpoint — the demo answers like Home Assistant does.
-          The card speaks the language of your Home Assistant; use the button above to see it in
-          German.
+          In <strong>dual</strong>, tap the curve icon next to the Radiators status dot to adjust
+          the slope and parallel shift. Changes affect this demo only. Choose a language above
+          to preview the card. Home Assistant selects it automatically.
+          <a href="https://github.com/Xerolux/heatpump-flow-card/blob/main/examples/22-heating-curve.yaml">View example YAML</a>
         </p>
         <div id="stage"></div>
       </section>
@@ -230,8 +237,47 @@
       };
       const stage = document.getElementById("stage");
       const title = document.getElementById("demo-title");
-      let language = "en";
-      let hass = window.makeHass(language);
+      const curve = {
+        heat_curve_slope: "number.demo_slope",
+        heat_curve_offset: "number.demo_offset",
+      };
+      const labels = {
+        en: ["Slope", "Parallel shift"],
+        de: ["Steigung", "Parallelverschiebung"],
+        cs: ["Sklon", "Posun"],
+        fr: ["Pente", "Décalage"],
+        it: ["Pendenza", "Offset"],
+        nl: ["Helling", "Verschuiving"],
+        pl: ["Nachylenie", "Przesunięcie"],
+      };
+      const values = [1.2, 0];
+      function demoHass(language) {
+        const hass = window.makeHass(language);
+        const ids = Object.values(curve);
+        ids.forEach((id, i) => {
+          hass.states[id] = {
+            entity_id: id,
+            state: String(values[i]),
+            attributes: {
+              friendly_name: labels[language][i],
+              ...(i === 0 ? { min: 0.2, max: 3, step: 0.1 }
+                : { min: -5, max: 5, step: 0.5, unit_of_measurement: "°C" }),
+            },
+          };
+        });
+        const call = hass.callService;
+        hass.callService = (domain, service, data) => {
+          const i = ids.indexOf(data.entity_id);
+          if (i >= 0 && domain === "number" && service === "set_value") {
+            values[i] = data.value;
+            hass.states[data.entity_id].state = String(data.value);
+          }
+          return call(domain, service, data);
+        };
+        return hass;
+      }
+      const language = document.getElementById("language");
+      let hass = demoHass(language.value);
       let current = "dual";
 
       function show(layout) {
@@ -242,7 +288,9 @@
         if (config.timeline && window.demoTimelinePattern) {
           window.heatpumpFlowCardSeedTimeline(config, window.demoTimelinePattern());
         }
-        card.setConfig(config);
+        card.setConfig(layout === "dual"
+          ? { ...config, circuits: config.circuits.map((c, i) => i === 0 ? { ...c, ...curve } : c) }
+          : config);
         stage.appendChild(card);
         card.hass = hass;
         title.textContent = TITLES[layout] || layout;
@@ -254,10 +302,8 @@
       for (const button of document.querySelectorAll("[data-layout]")) {
         button.addEventListener("click", () => show(button.dataset.layout));
       }
-      document.getElementById("language").addEventListener("click", (event) => {
-        language = language === "en" ? "de" : "en";
-        hass = window.makeHass(language);
-        event.target.textContent = language === "en" ? "Deutsch" : "English";
+      language.addEventListener("change", () => {
+        hass = demoHass(language.value);
         show(current);
       });
       document.getElementById("theme").addEventListener("click", (event) => {

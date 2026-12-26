@@ -31,7 +31,7 @@ The panel is a small popover anchored to the element you tapped. Close it with
   and each value operates its own entity. When `heat_curve_slope` or
   `heat_curve_offset` is configured, the curve button beside the status dot
   opens a popover with a slider for each value (see
-  [Configuration](Configuration.md#circuits)).
+  [Configuration](Configuration#circuits)). Each slider writes on release. Missing, unknown and unavailable values stay disabled. With `controls: false`, the button opens more-info for the first configured entity.
 * **Hot water** — same, plus an optional `boost` chip for a one-time charge.
 * **Buffer tank** — the tank operates `entity`, each layer pill opens its
   sensor.

@@ -43,7 +43,7 @@ die Live-Werte genau dort dar, wo sie hingehören.
   Kreis D: jedes Panel, jede Pumpe und jedes Rohr zeigt den eigenen Zustand –
   und ein Schienenabschnitt endet dort, wo das Wasser endet: am letzten Kreis,
   der zieht.
-* **Heizkurve griffbereit.** Ein Heizkreis kann Steigung und Parallelverschiebung seiner Heizkurve als Regler in einem Popover anbieten, mit Minimum, Maximum, Schrittweite und Einheit der Entität.
+* **Heizkurve.** Weise dem Heizkreis im Editor oder per [YAML](examples/22-heating-curve.yaml) die Steigung (`heat_curve_slope`), die Parallelverschiebung (`heat_curve_offset`) oder beides zu. Tippe auf das Kurvensymbol neben dem Statuspunkt. Beim Loslassen übernimmt die Entität den Wert.
 * **Jeder Raum am Kreis hat seine Zeile.** Teilen sich mehrere Thermostate einen
   Heizkreis, listet der Kreis sie auf: wer von ihnen Wärme anfordert, und wie
   warm jeder Raum ist.
@@ -65,7 +65,7 @@ die Live-Werte genau dort dar, wo sie hingehören.
 * **Grafischer Editor** – YAML ist möglich, aber nicht nötig.
 * **Nichts ist Pflicht.** Fehlt ein Sensor, bleibt die Stelle einfach leer,
   statt dass die Karte kaputtgeht.
-* Deutsche und englische Beschriftung – seit 1.15.0 zusätzlich Französisch,
+* Deutsche und englische Beschriftung – zusätzlich Französisch,
   Italienisch, Niederländisch, Polnisch und Tschechisch, mit Englisch als Rückfall für alles,
   was eine Übersetzung noch nicht erreicht hat –, helles und dunkles Theme, und
   `prefers-reduced-motion` wird respektiert.
@@ -677,6 +677,7 @@ Solarthermie-Kreis, nicht aber direkt die Heizkreise.
 | `type` | `radiator`, `underfloor`, `fancoil`, `pool` oder `generic` |
 | `entity` | Klick auf den Heizkreis schaltet diese Entität |
 | `flow_temp`, `return_temp` | Temperaturen und Rohrfarben |
+| `heat_curve_slope`, `heat_curve_offset` | Optionale Steigung und Parallelverschiebung. Verwende pro Wert eine beschreibbare Entität vom Typ `number` oder `input_number`. Mit `controls: false` öffnet sich die Detailansicht der ersten Entität. |
 | `room_temp`, `target_temp`, `humidity` | Weitere Werte (vier werden angezeigt) |
 | `mode` | Chip mit der Betriebsart (`select`, `climate` oder einfacher Sensor) |
 | `pump` | Umwälzpumpe, bestimmt auch, ob der Kreis durchströmt wird |
@@ -744,7 +745,7 @@ ihrem Celsius-Pendant gefärbt.
   Karte im Browser, ganz ohne Home Assistant
 * **[Wiki](https://github.com/Xerolux/heatpump-flow-card/wiki)** – Installation,
   alle Optionen, Bedienung, Problemlösung, Entwicklung
-* **[Beispiele](examples)** – einundzwanzig fertige Konfigurationen, darunter ein
+* **[Beispiele](examples)** – zweiundzwanzig fertige Konfigurationen, darunter ein
   komplettes Dashboard
 
 ## Entwicklung

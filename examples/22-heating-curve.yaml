@@ -1,0 +1,12 @@
+# Replace these IDs with the writable entities for the same heating circuit.
+type: custom:heatpump-flow-card
+layout: single
+heatpump:
+  flow_temp: sensor.hp_flow_temperature
+  outside_temp: sensor.outside_temperature
+circuits:
+  - name: Radiators
+    type: radiator
+    flow_temp: sensor.circuit_a_flow
+    heat_curve_slope: number.circuit_a_heat_curve_slope
+    heat_curve_offset: number.circuit_a_heat_curve_shift

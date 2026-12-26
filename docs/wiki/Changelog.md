@@ -6,6 +6,10 @@ in the repository, and every tagged version has its own
 [release page](https://github.com/Xerolux/heatpump-flow-card/releases) with the
 `heatpump-flow-card.js` bundle attached.
 
+## [1.30.0](https://github.com/Xerolux/heatpump-flow-card/releases/tag/v1.30.0)
+
+The card and visual editor now support Czech. Add [heating curve controls](Configuration#circuits) to individual circuits or try the sliders in the [live demo](https://xerolux.github.io/heatpump-flow-card/). Existing configurations need no changes.
+
 ## How versions work here
 
 The project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html):

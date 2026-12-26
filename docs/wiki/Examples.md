@@ -28,6 +28,7 @@ and can be pasted into a manual card editor as they are.
 | `19-hydraulic-separator.yaml` | A hydraulic separator instead of a buffer: the two loops with temperatures of their own, the hot water charged ahead of it, the defrost countdown |
 | `20-preset-idm.yaml` | Wired up by a preset: `preset: idm` reads what the IDM integration publishes, whatever the device is called — and what the YAML says still wins |
 | `21-district-heating.yaml` | A district heating station instead of a heat pump: the exchanger in the outdoor unit's ring, the network's flow among the readouts |
+| [`22-heating-curve.yaml`](https://github.com/Xerolux/heatpump-flow-card/blob/main/examples/22-heating-curve.yaml) | Set the slope and parallel shift of a radiator circuit. Replace the example IDs with the writable entities for your own circuit. |
 
 ## A combined storage
 

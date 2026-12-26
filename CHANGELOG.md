@@ -21,6 +21,21 @@ changes shipped with the next tagged release.
 
 ## [Unreleased]
 
+## [1.30.0] - 2026-12-26
+
+Adjust the heating curve from each circuit and use the card in Czech. Thanks to @H0u0uinKy0um4 for both contributions (#72 and #73).
+
+### ⚠️ Upgrade notes
+
+- **Existing configurations keep working.** The curve button appears only when you assign at least one of the new fields. Czech follows your Home Assistant language automatically.
+- **Check the entity before adjusting a curve.** The slider writes to the selected `number` or `input_number` on release. With `controls: false`, the button opens the entity details instead.
+
+### ✨ New
+
+- **Heating curves.** Set `heat_curve_slope`, `heat_curve_offset` or both in the visual editor or YAML. The sliders use the limits, step and unit from each entity. Missing or unavailable values show a dash and cannot be changed.
+- **Czech translation.** The card, HVAC modes and visual editor now support Czech, including the new heating curve controls.
+- **Try it in the [live demo](https://xerolux.github.io/heatpump-flow-card/).** Choose a language and click the curve icon on the Radiators circuit in the dual layout. The demo uses simulated values.
+
 ## [1.29.1] - 2026-12-26
 
 The tools around the card move with their dependencies; the card itself is unchanged.

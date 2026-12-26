@@ -39,7 +39,7 @@ live values right where they belong on the drawing.
 * **Every circuit answers for itself.** Circuit A running says nothing about
   circuit D: each panel, pump and pipe shows its own state — and a rail
   stretch stops where the water stops, at the last circuit that draws.
-* **Heat curve within reach.** A circuit can expose its ekvitermic heat curve slope and parallel shift as sliders in a popover, using the entity's own min, max, step and unit.
+* **Heating curve.** Assign `heat_curve_slope` or `heat_curve_offset` to a circuit in the editor or [YAML](examples/22-heating-curve.yaml). Tap the curve icon beside the status dot. Each slider writes its value when you release it.
 * **Every room on a circuit has its line.** Where several thermostats share
   one circuit, the circuit lists them: which of them calls for heat, and how
   warm each room is.
@@ -658,6 +658,7 @@ itself to circuits directly.
 | `type` | `radiator`, `underfloor`, `fancoil`, `pool` or `generic` |
 | `entity` | Tapping the circuit switches this entity |
 | `flow_temp`, `return_temp` | Temperatures and pipe colours |
+| `heat_curve_slope`, `heat_curve_offset` | Optional slope and parallel shift. Use a writable `number` or `input_number` for each. With `controls: false`, the button opens the first entity’s details. |
 | `room_temp`, `target_temp`, `humidity` | Extra values (four are shown) |
 | `mode` | Operating mode chip (`select`, `climate`, or a plain sensor) |
 | `pump` | Circulation pump; also decides whether the circuit is flowing |
@@ -723,7 +724,7 @@ Celsius equivalent.
   in your browser, no Home Assistant needed
 * **[Wiki](https://github.com/Xerolux/heatpump-flow-card/wiki)** — installation,
   every option, controls, troubleshooting, development
-* **[Examples](examples)** — twenty-one ready-made configurations, including a
+* **[Examples](examples)** — twenty-two ready-made configurations, including a
   whole dashboard view
 
 ## Development

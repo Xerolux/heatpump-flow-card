@@ -12,6 +12,7 @@ Info-Dialog.
 | `button`, `input_button`, `script`, `scene` | löst aus |
 | `select`, `input_select` | öffnet die Auswahlliste |
 | `number`, `input_number` | öffnet ein Plus/Minus-Stellfeld mit min, max und step |
+| `heat_curve_slope`, `heat_curve_offset` | Das Kurvensymbol neben dem Statuspunkt öffnet die Regler für Steigung und Parallelverschiebung. Beim Loslassen schreibt die Karte den Wert. Fehlende, unbekannte oder nicht verfügbare Werte bleiben gesperrt. Mit `controls: false` öffnet sich die Detailansicht der ersten konfigurierten Entität. |
 | `climate` | öffnet HVAC-Modi und Solltemperatur |
 | `water_heater` | öffnet Betriebsarten und Solltemperatur |
 | `cover`, `media_player` | schaltet um |

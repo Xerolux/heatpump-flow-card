@@ -50,6 +50,10 @@ Karte kaputtgeht.
 
 Die Beschriftungen in der Zeichnung folgen der Sprache deiner
 Home-Assistant-Instanz – auf Deutsch also „Vorlauf“, „Rücklauf“, „Warmwasser“.
+Die Karte und der Editor unterstützen Deutsch, Englisch, Französisch, Italienisch, Niederländisch, Polnisch und Tschechisch.
+
+In der [Live-Demo](https://xerolux.github.io/heatpump-flow-card/) kannst du die [Heizkurve](Controls-de) mit simulierten Werten ausprobieren. Wähle „dual“ und klicke im Heizkreis „Radiators“ auf das Kurvensymbol neben dem Statuspunkt.
+
 Beispiele, Entitäts-IDs und Screenshots in dieser Dokumentation sind englisch,
 weil Englisch die Standardsprache des Projekts ist; jeder `name:` überschreibt
 die Beschriftung ohnehin.
