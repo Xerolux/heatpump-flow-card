@@ -6387,15 +6387,279 @@ function normalizeConfig(raw) {
 }
 
 /* =========================================================================
- * Change detection
+ * Presets: a plant wired up from what its integration publishes
  * =========================================================================
- * A busy dashboard pushes a fresh hass object onto every card whenever *any*
- * entity on the instance changes. Redrawing the whole scheme for that is
- * wasted work, so the card remembers which entities it reads and compares a
- * cheap signature over them: only a change in a state, in one of the
- * attributes that shape the drawing or the controls, or in an attribute a
- * field was pointed at triggers an update pass.
+ * An integration names its entities the same way on every installation,
+ * except for the device name in front: `sensor.<device>_outdoor_temperature`
+ * or, in German, `sensor.<gerät>_aussentemperatur`. A preset is a table of
+ * what the card's fields are called there - by the end of the entity id, so
+ * the device name does not matter - and `preset: idm` fills a card from
+ * whatever of it the instance has. Whatever the YAML says still wins, field
+ * by field, so a preset is a starting point and never a correction.
  */
+
+/** The circuit letters an integration addresses, lower-case. */
+const PRESET_CIRCUITS = "abcdefg";
+
+/**
+ * The IDM heat pump integration (Xerolux/idm-heatpump-hass), both of its
+ * naming schemes: the English one and the controller's own German words.
+ * A rule is `domain:suffix`; an entity matches when its id is a `domain` and
+ * ends in `_<suffix>`. In a suffix, `prefix` stands for the device name and
+ * `circuit` for the letter of the circuit; a rule whose suffix is just
+ * `prefix` names the device's own entity of that domain.
+ */
+const PRESETS = {
+  idm: {
+    heatpump: {
+      entity: ["select:system_mode", "select:systembetriebsart"],
+      mode: ["select:system_mode", "select:systembetriebsart"],
+      status: ["sensor:active_mode", "sensor:warmepumpen_betriebsart"],
+      state_entity: ["binary_sensor:kompressor"],
+      power: ["sensor:current_heating_power", "sensor:leistung"],
+      cop: ["sensor:calculated_cop", "sensor:cop"],
+      compressor: ["sensor:compressor_status_1"],
+      flow_temp: ["sensor:hp_flow_temperature", "sensor:vorlauftemperatur_warmesenke_b125"],
+      return_temp: ["sensor:hp_return_temperature", "sensor:rucklauftemperatur_warmesenke_b124"],
+      intermediate_flow_temp: ["sensor:vorlauftemperatur_zwischenkreis_web"],
+      intermediate_return_temp: ["sensor:rucklauftemperatur_zwischenkreis_web"],
+      outside_temp: ["sensor:outdoor_temperature", "sensor:aussentemperatur"],
+      aux_heat: ["binary_sensor:zweiter_warmeerzeuger_web"],
+      aux_heat_power: ["sensor:e_heizstab_leistung"],
+      alarm: ["binary_sensor:hp_sum_alarm"],
+      message: ["sensor:internal_message"],
+      reason: ["sensor:demand_reason_web"],
+      smart_grid: ["sensor:smart_grid_status"],
+      cycles_today: ["sensor:analysis_heat_pump_cycles_today"],
+      defrosts_today: ["sensor:analysis_defrost_starts_today"],
+      ref_discharge_temp: ["sensor:ref_discharge_temp"],
+      ref_condenser_temp: ["sensor:ref_condenser_temp"],
+      ref_liquid_temp: ["sensor:ref_liquid_temp"],
+      ref_suction_temp: ["sensor:ref_suction_temp"],
+      ref_condenser_pressure: ["sensor:ref_condenser_pressure"],
+      ref_suction_pressure: ["sensor:ref_suction_pressure"],
+      ref_condensation_temp: ["sensor:condenser_temperature"],
+      ref_evaporation_temp: ["sensor:evaporation_temperature"],
+    },
+    buffer: {
+      top: ["sensor:storage_tank_temperature", "sensor:speichersensor_s1_oben"],
+      bottom: ["sensor:cold_storage_temperature", "sensor:speichersensor_s4_unten"],
+    },
+    dhw: {
+      entity: ["water_heater:prefix"],
+      mode: ["water_heater:prefix"],
+      status: ["sensor:active_mode"],
+      temp: ["sensor:dhw_temp_top"],
+      top: ["sensor:dhw_temp_top"],
+      bottom: ["sensor:dhw_temp_bottom"],
+      target_temp: ["number:dhw_setpoint"],
+      circulation: ["binary_sensor:circulation_pump_status"],
+      flow_rate: ["sensor:hotwater_station_flow_web"],
+      boost: ["switch:demand_onetime_dhw"],
+    },
+    pv: {
+      power: ["sensor:pv_surplus"],
+    },
+    // the circuits, by letter: `circuit_a` in the English scheme, `hk_a` in
+    // the controller's words
+    circuit: {
+      entity: ["climate:prefix_circuit"],
+      mode: ["select:circuit_mode", "climate:prefix_circuit"],
+      flow_temp: ["sensor:circuit_flow_temp", "sensor:vorlauftemperatur_hk"],
+      return_temp: ["sensor:circuit_return_temp", "sensor:rucklauftemperatur_hk"],
+      room_temp: ["sensor:circuit_room_temp", "sensor:raumtemperatur_hk"],
+      target_temp: ["number:circuit_room_setpoint_heat_normal"],
+      pump: ["binary_sensor:circuit_pump", "binary_sensor:heizkreispumpe_hk"],
+      valve: ["sensor:circuit_mixer", "sensor:mischer_hk"],
+    },
+  },
+};
+
+/**
+ * The entity of a rule: the one entity in the instance that is of the rule's
+ * domain and ends in its suffix - or, for the rules that name the device
+ * itself, the device's own entity. Where several match, the shortest id wins:
+ * an integration's own entity is the plain one, a template built on it is
+ * longer.
+ */
+function presetEntity(hass, rules, prefix, letter) {
+  if (!rules || !hass || !hass.states) return undefined;
+  const ids = Object.keys(hass.states);
+  for (const rule of rules) {
+    const at = rule.indexOf(":");
+    const domain = rule.slice(0, at);
+    let suffix = rule.slice(at + 1);
+    if (suffix === "prefix") {
+      const id = `${domain}.${prefix}`;
+      if (prefix && hass.states[id]) return id;
+      continue;
+    }
+    // the English scheme words a circuit `circuit_a`, the controller's `hk_a`
+    const namesDevice = suffix.includes("prefix");
+    suffix = suffix
+      .replace(/circuit(?=_|$)/g, `circuit_${letter}`)
+      .replace(/_hk(?=$|_)/g, `_hk_${letter}`)
+      .replace("prefix", prefix);
+    const local = (id) => id.slice(domain.length + 1);
+    // Behind the one device the preset goes by, the entity is named exactly;
+    // a rule with the device name in it names the whole id after the domain.
+    // Without a device to go by, any is taken - the shortest, an
+    // integration's own rather than a template built on it.
+    const exact = namesDevice ? suffix : prefix ? `${prefix}_${suffix}` : null;
+    const hits = ids.filter((id) => {
+      if (!id.startsWith(`${domain}.`)) return false;
+      if (exact) return local(id) === exact;
+      return local(id).endsWith(`_${suffix}`);
+    });
+    if (hits.length) return hits.sort((a, b) => a.length - b.length)[0];
+  }
+  return undefined;
+}
+
+/**
+ * The device name an integration gave its entities: the part in front of a
+ * few telling suffixes, counted over the instance - the most common one, so a
+ * template sensor built on another name does not mislead.
+ */
+function presetPrefix(hass, preset) {
+  const counts = new Map();
+  const keys = Object.keys((hass && hass.states) || {});
+  for (const [field, rules] of Object.entries(preset.heatpump || {})) {
+    if (!["outside_temp", "power", "flow_temp", "cop"].includes(field)) continue;
+    for (const rule of rules) {
+      const [domain, suffix] = rule.split(":");
+      for (const id of keys) {
+        if (!id.startsWith(`${domain}.`)) continue;
+        const local = id.slice(domain.length + 1);
+        if (!local.endsWith(`_${suffix}`)) continue;
+        const prefix = local.slice(0, local.length - suffix.length - 1);
+        if (prefix) counts.set(prefix, (counts.get(prefix) || 0) + 1);
+      }
+    }
+  }
+  let best = null;
+  for (const [prefix, count] of counts) {
+    if (!best || count > best[1]) best = [prefix, count];
+  }
+  return best ? best[0] : null;
+}
+
+/**
+ * What a preset finds on the instance, as a configuration: a section only
+ * where at least one of its fields matched, a circuit for every letter the
+ * integration addresses with something of its own.
+ */
+function resolvePreset(name, hass) {
+  const preset = PRESETS[name];
+  if (!preset || !hass || !hass.states) return null;
+  const prefix = presetPrefix(hass, preset);
+  const section = (rules, letter) => {
+    const out = {};
+    for (const [field, list] of Object.entries(rules)) {
+      const entity = presetEntity(hass, list, prefix, letter);
+      if (entity) out[field] = entity;
+    }
+    return Object.keys(out).length ? out : null;
+  };
+  const resolved = {};
+  for (const key of ["heatpump", "buffer", "dhw", "pv"]) {
+    const found = section(preset[key]);
+    if (found) resolved[key] = found;
+  }
+  const circuits = [];
+  for (const letter of PRESET_CIRCUITS) {
+    const found = section(preset.circuit, letter);
+    if (!found) continue;
+    // a circuit needs something of its own beyond the mode's wording
+    const own = ["pump", "flow_temp", "return_temp", "room_temp", "target_temp", "entity"].some(
+      (field) => found[field]
+    );
+    if (!own) continue;
+    found.type = "underfloor";
+    found.name = `Heating circuit ${letter.toUpperCase()}`;
+    circuits.push(found);
+  }
+  if (circuits.length) resolved.circuits = circuits;
+  return resolved;
+}
+
+/** A preset's configuration under the YAML's: what the YAML says wins, field by field. */
+function mergePreset(resolved, raw) {
+  const merged = { ...resolved, ...raw };
+  for (const key of ["heatpump", "buffer", "dhw", "pv", "solar", "wood_stove"]) {
+    if (resolved[key] && raw[key] && typeof raw[key] === "object") {
+      merged[key] = { ...resolved[key], ...raw[key] };
+    }
+  }
+  return merged;
+}
+
+/* =========================================================================
+ * Diagnostic report
+ * =========================================================================
+ * What a report needs to see a card the way its user does: the card's version
+ * and layout, every field with the entity it reads and what that entity says
+ * right now, and what is missing or unavailable. Entity ids only - no names,
+ * no history, no tokens - so it can be pasted into an issue as it is.
+ */
+function buildDiagnosticReport(config, hass, extra) {
+  const lines = [];
+  const states = (hass && hass.states) || {};
+  const version = (hass && hass.config && hass.config.version) || "unknown";
+  const more = extra || {};
+  lines.push(`heatpump-flow-card v${CARD_VERSION} - diagnostic report`);
+  lines.push(`Home Assistant ${version}; language ${more.language || "unknown"}`);
+  lines.push(`Layout: ${config.layout}${more.viewBox ? `, drawing ${more.viewBox}` : ""}`);
+  lines.push(
+    `Sections: ${["buffer", "dhw", "pv", "solar", "wood_stove"].map((key) => `${key} ${config[key] ? "on" : "off"}`).join(", ")}; circuits ${config.circuits.length}`
+  );
+  if (config.dhw) {
+    const valve = config.dhw.changeover_valve && config.dhw.changeover_valve.entity;
+    lines.push(
+      `Hot water: source ${config.dhw.source || "buffer"}, type ${config.dhw.type || "tank"}; changeover valve ${valve || "none"}`
+    );
+  }
+  if (config.buffer && config.buffer.combined) lines.push("Buffer: a combined storage");
+  if (config.buffer && config.buffer.separator) lines.push("Buffer: a hydraulic separator");
+  lines.push(`Timeline: ${config.timeline ? "on" : "off"}`);
+  const describe = (field) => {
+    if (!field) return null;
+    const entity = typeof field === "string" ? field : field.entity;
+    if (!entity) return `(${Object.keys(field).join(", ")})`;
+    const st = states[entity];
+    if (!st) return `${entity} (not found)`;
+    if (st.state === "unavailable" || st.state === "unknown") return `${entity} (${st.state})`;
+    const unit = st.attributes && st.attributes.unit_of_measurement ? ` ${st.attributes.unit_of_measurement}` : "";
+    return `${entity} (${st.state}${unit})`;
+  };
+  const problems = [];
+  // what a section says in words rather than in entities
+  const words = new Set([
+    "name", "type", "source", "combined", "separator", "fan", "ref_circuit",
+    "power_threshold", "tap_action", "hold_action",
+  ]);
+  const list = (title, section) => {
+    lines.push(`${title}:`);
+    for (const [field, value] of Object.entries(section)) {
+      if (words.has(field)) continue;
+      if (typeof value !== "string" && !(value && typeof value === "object" && value.entity)) continue;
+      const text = describe(value);
+      if (/not found|unavailable|unknown/.test(text || "")) problems.push(`${title}.${field}: ${text}`);
+      lines.push(`  ${field}: ${text}`);
+    }
+  };
+  for (const key of ["heatpump", "buffer", "dhw", "pv", "solar", "wood_stove"]) {
+    if (config[key]) list(key, config[key]);
+  }
+  config.circuits.forEach((circuit, index) => {
+    list(`circuit ${index + 1} (${circuit.type || "radiator"}${circuit.name ? `, ${circuit.name}` : ""})`, circuit);
+  });
+  lines.push(problems.length ? `Problems (${problems.length}):` : "Problems: none");
+  for (const problem of problems) lines.push(`  - ${problem}`);
+  lines.push(`Browser: ${more.userAgent || "unknown"}`);
+  return lines.join("\n");
+}
+
 
 const WATCHED_ATTRIBUTES = [
   "unit_of_measurement",
@@ -6460,6 +6724,48 @@ function collectField(field, entities, attributes) {
   }
 }
 
+/**
+ * Text into the clipboard; true once it got there. The browser's own API needs
+ * a secure context and the page's focus, so a dashboard opened over plain
+ * http - or from a dialog the browser does not trust - falls back to a hidden
+ * field, the way pages copied before that API existed.
+ */
+async function copyText(text) {
+  try {
+    if (typeof navigator !== "undefined" && navigator.clipboard && navigator.clipboard.writeText) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch (err) {
+    // not granted: the field below may still be allowed to
+  }
+  try {
+    const field = document.createElement("textarea");
+    field.value = text;
+    field.setAttribute("readonly", "");
+    field.style.position = "fixed";
+    field.style.top = "0";
+    field.style.opacity = "0";
+    document.body.appendChild(field);
+    field.select();
+    const copied = document.execCommand("copy");
+    field.remove();
+    return Boolean(copied);
+  } catch (err) {
+    return false;
+  }
+}
+
+/* =========================================================================
+ * Change detection
+ * =========================================================================
+ * A busy dashboard pushes a fresh hass object onto every card whenever *any*
+ * entity on the instance changes. Redrawing the whole scheme for that is
+ * wasted work, so the card remembers which entities it reads and compares a
+ * cheap signature over them: only a change in a state, in one of the
+ * attributes that shape the drawing or the controls, or in an attribute a
+ * field was pointed at triggers an update pass.
+ */
 /**
  * What the card reads of its configuration: every entity, and per entity the
  * attributes fields were pointed at by name.
@@ -8507,7 +8813,7 @@ class HeatpumpFlowCard extends HTMLElement {
 
   setConfig(config) {
     this._rawConfig = config;
-    this._config = normalizeConfig(config);
+    this._config = this._normalize(config);
     this._watched = collectWatched(this._config);
     this._signature = null;
     this._scene = null;
@@ -8590,7 +8896,37 @@ class HeatpumpFlowCard extends HTMLElement {
     this._observer.observe(this._scene.svg);
   }
 
+  /**
+   * The configuration as the card reads it: a preset's findings under the
+   * YAML, where the YAML wins field by field. Resolved against the instance
+   * that is set, so it comes out plain before the first push.
+   */
+  _normalize(config) {
+    const resolved = config && config.preset && this._hass ? resolvePreset(config.preset, this._hass) : null;
+    return normalizeConfig(resolved ? mergePreset(resolved, config) : config);
+  }
+
+  /** The diagnostic report of this card, as text for an issue. */
+  diagnosticReport() {
+    return buildDiagnosticReport(this._config, this._hass, {
+      language: this._language,
+      viewBox: this._scene ? this._scene.svg.getAttribute("viewBox") : "",
+      userAgent: typeof navigator !== "undefined" ? navigator.userAgent : "",
+    });
+  }
+
   _render() {
+    // A preset is read against the instance: what it finds may have grown
+    // since the card was configured, so it is resolved again whenever the
+    // card is drawn anew.
+    if (this._rawConfig && this._rawConfig.preset) {
+      const config = this._normalize(this._rawConfig);
+      if (config !== this._config) {
+        this._config = config;
+        this._watched = collectWatched(config);
+        this._signature = null;
+      }
+    }
     this.closeZoom();
     this.closeControl();
     if (this._observer) {
