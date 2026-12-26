@@ -35,7 +35,7 @@ const arg = (name, fallback) => {
 const layouts = [
   "wood-stove", "extras", "dhw-dual", "pv-dual", "circuits", "advanced", "compact", "single",
   "cooling", "dual", "full", "electrics", "energy-flow", "energy-hub", "narrow", "intermediate",
-  "dhw-from-heatpump", "dhw-station",
+  "dhw-from-heatpump", "dhw-station", "combined-storage",
 ];
 // Every language the card speaks: its words are not the same length.
 const languages = ["en", "de", "fr", "it", "nl", "pl"];
@@ -288,6 +288,25 @@ const stressConfig = (name) => {
     };
     return config;
   }
+  // a combined storage (#64) with an inner tank, three hot-water layers, an
+  // element in each zone and a circulation loop, on the one-column scene,
+  // long names all round
+  if (name === "combined-narrow") {
+    const config = copy(c["combined-storage"]);
+    config.layout = "narrow";
+    config.heatpump = { ...config.heatpump, name: "Kaskadenanlage mit integrierter Hydraulikweiche" };
+    config.buffer.name = "Speicher Heizungswasser Süd";
+    config.dhw = {
+      ...config.dhw,
+      name: "Frischwasserstation im Keller",
+      type: "tank_in_tank",
+      middle: "sensor.dhw_temperature",
+      circulation: "binary_sensor.dhw_circulation_pump",
+      heater: { entity: "switch.tank_heater", name: "Booster" },
+      heater_power: "sensor.tank_heater_power",
+    };
+    return config;
+  }
   // hot water without a tank (#64): a fresh-water station with every field the
   // panel has, on the one-column plant with a buffer, long names all round
   if (name === "dhw-station-everything") {
@@ -391,6 +410,7 @@ const STRESS = [
   "dhw-layers",
   "dhw-layers-narrow",
   "dhw-direct",
+  "combined-narrow",
   "dhw-station-everything",
   "full-bus",
   "many-rooms",

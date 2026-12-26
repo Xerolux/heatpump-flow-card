@@ -481,6 +481,37 @@ window.previewConfigs["dhw-from-heatpump"] = {
   circuits: [radiators, underfloor],
 };
 
+// A combined (layered) storage (#64): one tank whose top zone holds the hot
+// water and whose lower zone is the heating buffer - the heat pump charges
+// the top, the circuits draw from below the line, and the hot-water panel
+// shows what leaves the zone.
+window.previewConfigs["combined-storage"] = {
+  type: "custom:heatpump-flow-card",
+  layout: "dhw-dual",
+  title: "One tank for hot water and heating",
+  heatpump: { ...heatpump, status: "sensor.hp_status_heating" },
+  buffer: {
+    name: "Combined storage",
+    top: "sensor.heating_flow_temperature",
+    middle: "sensor.buffer_middle",
+    bottom: "sensor.buffer_bottom",
+    charge: "sensor.buffer_charge",
+    combined: true,
+    heater: { entity: "switch.tank_heater", name: "Backup heater" },
+    heater_power: "sensor.tank_heater_power",
+  },
+  dhw: {
+    name: "Hot water",
+    temp: "sensor.dhw_temperature",
+    top: "sensor.dhw_top_temperature",
+    bottom: "sensor.dhw_bottom_temperature",
+    target_temp: "number.dhw_setpoint",
+    pump: "binary_sensor.dhw_pump",
+    flow_rate: "sensor.dhw_flow_rate",
+  },
+  circuits: [radiators, underfloor],
+};
+
 // Hot water without a tank of its own (#64): a fresh-water station heats the
 // drinking water on demand, so the panel draws a heat exchanger in the tank's
 // place - here fed from the buffer, the way a station usually takes its heat.
