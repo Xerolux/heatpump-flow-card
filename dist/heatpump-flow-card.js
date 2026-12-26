@@ -9343,6 +9343,13 @@ if (!customElements.get(CARD_TAG)) {
 const EDITOR_TEXTS = {
   en: {
     title: "Card title",
+    preset: "Preset",
+    preset_none: "None — every entity by hand",
+    preset_hint: "Fills the fields from what the integration publishes on this instance; the form shows the result and saves it as plain entities. What you set yourself wins.",
+    presets_idm: "IDM heat pump (Navigator, AERO, iPump)",
+    diag_copy: "Copy diagnostic report",
+    diag_copied: "Copied — the report is in the clipboard, ready for an issue.",
+    diag_failed: "The clipboard is not available here; the report is in the browser console instead.",
     layout: "Layout",
     animation: "Animate the flow",
     temperature_colors: "Colour pipes by temperature",
@@ -9485,6 +9492,13 @@ const EDITOR_TEXTS = {
   },
   de: {
     title: "Kartentitel",
+    preset: "Vorbelegung",
+    preset_none: "Keine — jede Entität von Hand",
+    preset_hint: "Füllt die Felder mit dem, was die Integration auf dieser Instanz veröffentlicht; das Formular zeigt das Ergebnis und speichert es als normale Entitäten. Was Sie selbst setzen, gewinnt.",
+    presets_idm: "IDM-Wärmepumpe (Navigator, AERO, iPump)",
+    diag_copy: "Diagnosebericht kopieren",
+    diag_copied: "Kopiert — der Bericht liegt in der Zwischenablage, fertig für ein Issue.",
+    diag_failed: "Die Zwischenablage ist hier nicht verfügbar; der Bericht steht stattdessen in der Browser-Konsole.",
     layout: "Layout",
     animation: "Fluss animieren",
     temperature_colors: "Rohre nach Temperatur einfärben",
@@ -9627,6 +9641,13 @@ const EDITOR_TEXTS = {
   },
   fr: {
     title: "Titre de la carte",
+    preset: "Préréglage",
+    preset_none: "Aucun — chaque entité à la main",
+    preset_hint: "Remplit les champs avec ce que l'intégration publie sur cette instance ; le formulaire montre le résultat et l'enregistre comme entités simples. Ce que vous réglez vous-même l'emporte.",
+    presets_idm: "Pompe à chaleur IDM (Navigator, AERO, iPump)",
+    diag_copy: "Copier le rapport de diagnostic",
+    diag_copied: "Copié — le rapport est dans le presse-papiers, prêt pour un ticket.",
+    diag_failed: "Le presse-papiers n'est pas disponible ici ; le rapport est dans la console du navigateur.",
     layout: "Disposition",
     animation: "Animer le flux",
     temperature_colors: "Couleurs des tuyaux selon la température",
@@ -9769,6 +9790,13 @@ const EDITOR_TEXTS = {
   },
   it: {
     title: "Titolo della carta",
+    preset: "Preset",
+    preset_none: "Nessuno — ogni entità a mano",
+    preset_hint: "Compila i campi con ciò che l'integrazione pubblica su questa istanza; il modulo mostra il risultato e lo salva come entità semplici. Ciò che imposti tu vince.",
+    presets_idm: "Pompa di calore IDM (Navigator, AERO, iPump)",
+    diag_copy: "Copia il rapporto diagnostico",
+    diag_copied: "Copiato — il rapporto è negli appunti, pronto per una segnalazione.",
+    diag_failed: "Gli appunti non sono disponibili qui; il rapporto è nella console del browser.",
     layout: "Layout",
     animation: "Anima il flusso",
     temperature_colors: "Colora le tubazioni secondo la temperatura",
@@ -9911,6 +9939,13 @@ const EDITOR_TEXTS = {
   },
   nl: {
     title: "Kaarttitel",
+    preset: "Voorinstelling",
+    preset_none: "Geen — elke entiteit met de hand",
+    preset_hint: "Vult de velden met wat de integratie op deze instantie publiceert; het formulier toont het resultaat en slaat het op als gewone entiteiten. Wat je zelf invult wint.",
+    presets_idm: "IDM-warmtepomp (Navigator, AERO, iPump)",
+    diag_copy: "Diagnostisch rapport kopiëren",
+    diag_copied: "Gekopieerd — het rapport staat op het klembord, klaar voor een issue.",
+    diag_failed: "Het klembord is hier niet beschikbaar; het rapport staat in de console van de browser.",
     layout: "Layout",
     animation: "Animatie van de stroom",
     temperature_colors: "Kleur leidingen op temperatuur",
@@ -10053,6 +10088,13 @@ const EDITOR_TEXTS = {
   },
   pl: {
     title: "Tytuł karty",
+    preset: "Szablon",
+    preset_none: "Brak — każda encja ręcznie",
+    preset_hint: "Wypełnia pola tym, co integracja publikuje na tej instancji; formularz pokazuje wynik i zapisuje go jako zwykłe encje. To, co ustawisz sam, wygrywa.",
+    presets_idm: "Pompa ciepła IDM (Navigator, AERO, iPump)",
+    diag_copy: "Kopiuj raport diagnostyczny",
+    diag_copied: "Skopiowano — raport jest w schowku, gotowy na zgłoszenie.",
+    diag_failed: "Schowek nie jest tu dostępny; raport jest w konsoli przeglądarki.",
     layout: "Układ",
     animation: "Animuj przepływ",
     temperature_colors: "Koloruj rury według temperatury",
@@ -10322,12 +10364,18 @@ class HeatpumpFlowCardEditor extends HTMLElement {
     if (!this.shadowRoot) return;
     if (!this._form) {
       const style = document.createElement("style");
-      style.textContent = ".hpfc-editor { display: block; }";
+      style.textContent =
+        ".hpfc-editor { display: block; }" +
+        ".hpfc-diag { display: flex; align-items: center; gap: 12px; margin: 8px 0 0; padding: 12px 0 4px; border-top: 1px solid var(--divider-color, #e0e0e0); }" +
+        ".hpfc-diag-button { font: inherit; font-size: 14px; color: var(--primary-text-color, #212121); background: var(--card-background-color, #fff); border: 1px solid var(--divider-color, #e0e0e0); border-radius: 8px; padding: 6px 14px; cursor: pointer; }" +
+        ".hpfc-diag-button:hover { border-color: var(--primary-color, #03a9f4); }" +
+        ".hpfc-diag-note { font-size: 12px; color: var(--secondary-text-color, #727272); }";
       this.shadowRoot.appendChild(style);
       this._form = document.createElement("ha-form");
       this._form.className = "hpfc-editor";
       this._form.addEventListener("value-changed", (event) => this._valueChanged(event));
       this.shadowRoot.appendChild(this._form);
+      this._diag = null;
     }
     const texts = this._texts;
     this._form.hass = this._hass;
@@ -10342,6 +10390,47 @@ class HeatpumpFlowCardEditor extends HTMLElement {
     }
     this._form.data = data;
     this._form.schema = this._schemaObject;
+    this._renderDiagnostics(texts);
+  }
+
+  /**
+   * The diagnostic report, one button under the form: what the card reads,
+   * with every entity and what it says, and what is missing - text for an
+   * issue, copied to the clipboard.
+   */
+  _renderDiagnostics(texts) {
+    if (!this._diag) {
+      this._diag = document.createElement("div");
+      this._diag.className = "hpfc-diag";
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "hpfc-diag-button";
+      button.addEventListener("click", () => this._copyDiagnostics());
+      const note = document.createElement("span");
+      note.className = "hpfc-diag-note";
+      this._diag.appendChild(button);
+      this._diag.appendChild(note);
+      this._diagButton = button;
+      this._diagNote = note;
+      this.shadowRoot.appendChild(this._diag);
+    }
+    this._diagButton.textContent = texts.diag_copy;
+    const state = this._diagState || "";
+    this._diagNote.textContent = state === "copied" ? texts.diag_copied : state === "failed" ? texts.diag_failed : "";
+  }
+
+  async _copyDiagnostics() {
+    const report = buildDiagnosticReport(normalizeConfig(this._config), this._hass, {
+      language: this._editorLanguage,
+      userAgent: typeof navigator !== "undefined" ? navigator.userAgent : "",
+    });
+    const copied = await copyText(report);
+    if (!copied) {
+      // eslint-disable-next-line no-console
+      console.info("heatpump-flow-card diagnostic report\n" + report);
+    }
+    this._diagState = copied ? "copied" : "failed";
+    this._renderDiagnostics(this._texts);
   }
 
   /** What the form's shape depends on: on what is set at all, never on a value. */
@@ -10457,6 +10546,19 @@ class HeatpumpFlowCardEditor extends HTMLElement {
     const schema = [
       { name: "title", selector: { text: {} } },
       {
+        name: "preset",
+        selector: {
+          select: {
+            mode: "dropdown",
+            options: [
+              { value: "", label: texts.preset_none },
+              ...Object.keys(PRESETS).map((value) => ({ value, label: texts[`presets_${value}`] || value })),
+            ],
+          },
+        },
+        description: texts.preset_hint,
+      },
+      {
         name: "layout",
         selector: {
           select: {
@@ -10569,8 +10671,15 @@ class HeatpumpFlowCardEditor extends HTMLElement {
     this._roomExtras = new Map();
     const layout = LAYOUT_PRESETS[config.layout] ? config.layout : "dual";
     const preset = LAYOUT_PRESETS[layout];
+    // An integration preset is read against the instance here and now: the
+    // form shows what it found under what the YAML says, and saves that as
+    // plain entities - the preset itself is a one-time filler.
+    const chosen = config.preset && PRESETS[config.preset] ? config.preset : "";
+    const found = chosen && this._hass ? resolvePreset(chosen, this._hass) : null;
+    if (found) config = mergePreset(found, config);
     const data = {
       title: config.title || "",
+      preset: chosen,
       layout,
       animation: config.animation !== false,
       temperature_colors: config.temperature_colors !== false,
@@ -10690,6 +10799,7 @@ class HeatpumpFlowCardEditor extends HTMLElement {
     // Home Assistant's own `view_layout` and `grid_options` - survives the editor.
     const owned = [
       "title",
+      "preset",
       "layout",
       "animation",
       "temperature_colors",
@@ -10709,6 +10819,9 @@ class HeatpumpFlowCardEditor extends HTMLElement {
     const config = { ...this._config };
     for (const key of owned) delete config[key];
     config.type = config.type || "custom:heatpump-flow-card";
+    // A preset chosen in the form is read against the instance and folded
+    // under what the form says; the saved card knows plain entities only.
+    const found = data.preset && PRESETS[data.preset] && this._hass ? resolvePreset(data.preset, this._hass) : null;
     if (data.title) config.title = data.title;
     config.layout = data.layout || "dual";
     if (data.animation === false) config.animation = false;
@@ -10796,6 +10909,16 @@ class HeatpumpFlowCardEditor extends HTMLElement {
     }
     // A card that came without circuits, by its own word, keeps that word.
     config.circuits = !circuits.length && this._config && this._config.circuits === false ? false : circuits;
+    if (found) {
+      for (const key of ["heatpump", "buffer", "dhw", "pv"]) {
+        if (!found[key]) continue;
+        config[key] = {
+          ...found[key],
+          ...(config[key] && typeof config[key] === "object" ? config[key] : {}),
+        };
+      }
+      if (found.circuits && !circuits.length) config.circuits = found.circuits;
+    }
     return config;
   }
 
@@ -10817,8 +10940,14 @@ class HeatpumpFlowCardEditor extends HTMLElement {
 
   _valueChanged(event) {
     event.stopPropagation();
-    const data = event.detail.value;
+    let data = event.detail.value;
     if (!data) return;
+    const chosen = data.preset || "";
+    if (chosen !== (this._config.preset || "")) {
+      // A preset fills the form the moment it is chosen - and clears what it
+      // filled the moment it is taken away; everything else stays as it was.
+      data = this._toData({ ...this._config, preset: chosen || undefined });
+    }
     const config = this._toConfig(data);
     this._config = config;
     fireEvent(this, "config-changed", { config });
