@@ -1839,6 +1839,9 @@ const TEXTS = {
     flow_rate: "Flow rate",
     buffer: "Buffer tank",
     combined: "Combined storage",
+    separator: "Hydraulic separator",
+    defrost_in: "Defrost in",
+    minutes_short: "min",
     heating_zone: "Heating",
     dhw: "Hot water",
     pv: "Photovoltaics",
@@ -1922,6 +1925,9 @@ const TEXTS = {
     flow_rate: "Durchfluss",
     buffer: "Pufferspeicher",
     combined: "Kombispeicher",
+    separator: "Hydraulikweiche",
+    defrost_in: "Abtauen in",
+    minutes_short: "Min.",
     heating_zone: "Heizung",
     dhw: "Warmwasser",
     pv: "Photovoltaik",
@@ -2004,6 +2010,9 @@ const TEXTS = {
     flow_rate: "Débit",
     buffer: "Ballon tampon",
     combined: "Ballon combiné",
+    separator: "Séparateur hydraulique",
+    defrost_in: "Dégivrage dans",
+    minutes_short: "min",
     heating_zone: "Chauffage",
     dhw: "Eau chaude",
     pv: "Photovoltaïque",
@@ -2086,6 +2095,9 @@ const TEXTS = {
     flow_rate: "Portata",
     buffer: "Puffer",
     combined: "Puffer combinato",
+    separator: "Separatore idraulico",
+    defrost_in: "Sbrinamento tra",
+    minutes_short: "min",
     heating_zone: "Riscaldamento",
     dhw: "Acqua calda",
     pv: "Fotovoltaico",
@@ -2168,6 +2180,9 @@ const TEXTS = {
     flow_rate: "Debiet",
     buffer: "Buffer",
     combined: "Gecombineerd vat",
+    separator: "Hydraulische scheider",
+    defrost_in: "Ontdooien over",
+    minutes_short: "min",
     heating_zone: "Verwarming",
     dhw: "Warm water",
     pv: "Zon-PV",
@@ -2250,6 +2265,9 @@ const TEXTS = {
     flow_rate: "Przepływ",
     buffer: "Zasobnik buforowy",
     combined: "Zasobnik łączony",
+    separator: "Separator hydrauliczny",
+    defrost_in: "Odmrażanie za",
+    minutes_short: "min",
     heating_zone: "Ogrzewanie",
     dhw: "Ciepła woda",
     pv: "Fotowoltaika",
@@ -2506,6 +2524,7 @@ function statusChipLabels(cfg, texts) {
   if (cfg.smart_grid) labels.push(texts.smart_grid);
   if (cfg.cycles_today) labels.push(texts.starts_today);
   if (cfg.defrosts_today) labels.push(texts.defrosts_today);
+  if (cfg.defrost_in) labels.push(texts.defrost_in);
   if (cfg.energy_thermal) labels.push(texts.energy_thermal);
   if (cfg.energy_electric) labels.push(texts.energy_electric);
   if (cfg.spf && cfg.spf.thermal && cfg.spf.electric) labels.push(texts.spf);
@@ -2562,6 +2581,7 @@ function drawStatusStrip(scene, box, cfg, options) {
   if (cfg.smart_grid) items.push({ kind: "sg", field: cfg.smart_grid, label: texts.smart_grid });
   if (cfg.cycles_today) items.push({ kind: "cycles", field: cfg.cycles_today, label: texts.starts_today });
   if (cfg.defrosts_today) items.push({ kind: "defrosts", field: cfg.defrosts_today, label: texts.defrosts_today });
+  if (cfg.defrost_in) items.push({ kind: "defrost_in", field: cfg.defrost_in, label: texts.defrost_in });
 
   // The statistics chips: the day's energies, the seasonal performance factor,
   // and the outside temperature's range. Each asks the recorder its question
@@ -2691,6 +2711,15 @@ function drawStatusStrip(scene, box, cfg, options) {
               : "";
           label = wording || texts.fault;
         }
+      } else if (item.kind === "defrost_in") {
+        // Minutes until the next defrost: a plain count gets its unit, and a
+        // controller that gives no number hides the chip.
+        const minutes = numberValue(hass, item.field);
+        show = minutes !== null;
+        const value = displayValue(hass, item.field, "");
+        label = show
+          ? `${item.label}: ${unitOf(hass, item.field) ? value : `${value} ${textsFor(hass).minutes_short}`}`
+          : "";
       } else if (item.statKey) {
         // A statistics chip says what the recorder answered, or nothing at all.
         const apply = statAnswers.get(item.statKey);
@@ -3748,6 +3777,40 @@ function drawTap(scene, group, box) {
   );
   group.appendChild(tap);
   return { x: x + 32, y: y + 36 };
+}
+
+/**
+ * The diverting valve between heating and hot water, drawn where the hot
+ * water's lane leaves the heat pump's pipe for its tank (#58): a three-way
+ * symbol on the lane - in from the heat pump, on to the tank, down to the
+ * buffer - whose needle says where the heat pump's water goes while a
+ * `changeover_valve` does: along the lane to the tank, or back towards the
+ * buffer. Without a valve that answers, the needle rests out of sight.
+ * `turn` is how far the needle swings for heating: a quarter on a lane that
+ * runs sideways, half on one that runs upright.
+ */
+function drawDiverterValve(scene, x, y, field, options) {
+  const opts = options || {};
+  const group = svgEl("g", {
+    class: "hpfc-node hpfc-diverter",
+    transform: `translate(${x} ${y})${opts.upright ? " rotate(-90)" : ""}`,
+  });
+  scene.root.appendChild(group);
+  group.appendChild(svgEl("circle", { cx: 0, cy: 0, r: 9, class: "hpfc-diverter-body" }));
+  group.appendChild(svgEl("path", { d: "M -9 0 H 9 M 0 0 V 9", class: "hpfc-diverter-ports" }));
+  const needle = svgEl("path", {
+    d: "M -2 0 H 6 M 3.5 -2.5 L 6 0 L 3.5 2.5",
+    class: "hpfc-diverter-needle",
+  });
+  group.appendChild(needle);
+  if (field && field.entity) {
+    scene.add(() => {
+      const onHotWater = routedValveOnHotWater(scene, scene.hass(), field);
+      needle.classList.toggle("hpfc-known", onHotWater !== null);
+      needle.style.transform = onHotWater === false ? `rotate(${opts.upright ? 180 : 90}deg)` : "";
+    });
+  }
+  return group;
 }
 
 /**
@@ -5753,6 +5816,7 @@ const SECTION_FIELDS = {
     "aux_heat",
     "aux_heat_power",
     "defrost",
+    "defrost_in",
     "cooling",
     "passive_cooling",
     "flow_rate",
@@ -6030,6 +6094,10 @@ function normalizeConfig(raw) {
     // whose top zone holds the hot water and whose lower zone is the heating
     // buffer (#64). The `dhw` section then describes the top zone.
     if (key === "buffer" && source.combined === true) config.buffer.combined = true;
+    // A hydraulic separator stands where the buffer would and is no storage:
+    // `buffer: { separator: true }` draws a slim vessel that only decouples
+    // the heat pump from the circuits.
+    if (key === "buffer" && source.separator === true) config.buffer.separator = true;
   }
 
   let circuits = raw.circuits;
@@ -6254,6 +6322,19 @@ function dhwFromHeatpump(config) {
 const DHW_LANE_GAP = 14;
 
 /**
+ * A hydraulic separator in the buffer's place: a slim vessel that decouples
+ * the heat pump's loop from the heating circuits and stores nothing. It has
+ * no layers and no charge, only the heat pump's flow at its top and its
+ * return at its bottom; a combined storage wins where both are said.
+ */
+function separatorTank(config) {
+  return Boolean(config.buffer) && config.buffer.separator === true && !config.buffer.combined;
+}
+
+/** How slim a hydraulic separator is drawn, in the buffer's column. */
+const SEPARATOR_WIDTH = 44;
+
+/**
  * A combined (layered) storage: one tank whose top zone holds the hot water
  * and whose lower zone is the heating buffer (#64). The `dhw` section then
  * describes the top zone - its sensors, its target, its controls - and the
@@ -6437,6 +6518,12 @@ function buildNarrowScene(card, config) {
   const hpX = G.pad;
   const hpY = rowTop + Math.max(0, (topH - hpHeight) / 2);
   const bufY = combined ? rowTop + 2 + Math.max(0, (topH - bufH) / 2) : hpY + 2;
+  // A hydraulic separator is a slim vessel in the buffer's column: whatever
+  // connects to the tank connects to its edges, the column keeps its width.
+  const separator = separatorTank(config);
+  const tankW = separator ? SEPARATOR_WIDTH : G.buffer.w;
+  const tankX = config.buffer ? bufX + (G.buffer.w - tankW) / 2 : null;
+  const tankRight = config.buffer ? tankX + tankW : null;
   const returnRailX = flowRailX + 30;
   const width = returnRailX + G.pad + 4;
 
@@ -6580,23 +6667,39 @@ function buildNarrowScene(card, config) {
           },
         ]
       : undefined;
-    drawTank(scene, { x: bufX, y: bufY, w: G.buffer.w, h: bufH }, config.buffer, {
+    drawTank(scene, { x: tankX, y: bufY, w: tankW, h: bufH }, config.buffer, {
       zones,
-      heater: config.buffer.heater,
-      heaterPower: config.buffer.heater_power,
-      heaterTemp: config.buffer.heater_temp,
-      heaterMode: config.buffer.heater_mode,
+      heater: separator ? undefined : config.buffer.heater,
+      heaterPower: separator ? undefined : config.buffer.heater_power,
+      heaterTemp: separator ? undefined : config.buffer.heater_temp,
+      heaterMode: separator ? undefined : config.buffer.heater_mode,
       heaterLabel: texts.heater,
-      title: combined ? config.buffer.name || texts.combined : config.buffer.name || texts.buffer,
+      radius: separator ? 20 : undefined,
+      title: combined
+        ? config.buffer.name || texts.combined
+        : separator
+          ? config.buffer.name || texts.separator
+          : config.buffer.name || texts.buffer,
       // a centred title may reach a little past the narrow tank - unless the
       // pipe from a combined storage's zone rises right beside it
       titleWidth: combined ? G.buffer.w + 4 : G.buffer.w + 24,
-      subtitle: config.buffer.charge ? { label: texts.charge, field: config.buffer.charge } : null,
+      subtitle:
+        !separator && config.buffer.charge
+          ? { label: texts.charge, field: config.buffer.charge }
+          : null,
       coil: false,
-      charging: feedsBuffer,
+      // a separator stores nothing and never shimmers
+      charging: separator ? undefined : feedsBuffer,
       entity: config.buffer.entity,
       tap_action: config.buffer.tap_action,
-      layers: used.map((key) => ({ label: texts[key], field: config.buffer[key] })),
+      // its water is the heat pump's: the flow comes in at the top, the
+      // return leaves at the bottom - and neither is a layer to read
+      layers: separator
+        ? [
+            { field: config.heatpump.intermediate_flow_temp || config.heatpump.flow_temp, pill: false },
+            { field: config.heatpump.intermediate_return_temp || config.heatpump.return_temp, pill: false },
+          ]
+        : used.map((key) => ({ label: texts[key], field: config.buffer[key] })),
     });
   }
 
@@ -6624,7 +6727,7 @@ function buildNarrowScene(card, config) {
   const bufferReturnY = config.buffer ? bufY + bufH - 56 : hpReturnY;
   // The heating circuits of a combined storage draw from its heating zone.
   const zones = combined
-    ? combinedZones({ x: bufX, y: bufY, w: G.buffer.w, h: bufH }, config.buffer.charge ? 44 : 26)
+    ? combinedZones({ x: tankX, y: bufY, w: tankW, h: bufH }, config.buffer.charge ? 44 : 26)
     : null;
   const railFlowY = zones ? Math.max(bufferFlowY, zones.splitY + 24) : bufferFlowY;
   const mid = hpRight + 30;
@@ -6636,7 +6739,7 @@ function buildNarrowScene(card, config) {
         [hpRight, hpFlowY],
         [mid, hpFlowY],
         [mid, bufferFlowY],
-        [bufX, bufferFlowY],
+        [tankX, bufferFlowY],
       ],
       role: "flow",
       from: split.flow ? config.heatpump.intermediate_flow_temp : config.heatpump.flow_temp,
@@ -6645,7 +6748,7 @@ function buildNarrowScene(card, config) {
     });
     drawPipe(scene, {
       points: [
-        [bufX, bufferReturnY],
+        [tankX, bufferReturnY],
         [mid + 26, bufferReturnY],
         [mid + 26, hpReturnY],
         [hpRight, hpReturnY],
@@ -6687,7 +6790,7 @@ function buildNarrowScene(card, config) {
     scene,
     config,
     { x: hpRight + 28, flowY: hpFlowY, returnY: hpReturnY },
-    { x: bufX + G.buffer.w + 32, flowY: railFlowY, returnY: bufferReturnY }
+    { x: tankRight + 32, flowY: railFlowY, returnY: bufferReturnY }
   );
 
   // Hot water out of a combined storage's top zone (#64): the one pipe that
@@ -6695,7 +6798,6 @@ function buildNarrowScene(card, config) {
   // tank and the distributor has room for one; a station's return or the
   // circulation loop are not drawn here.
   if (combined) {
-    const tankRight = bufX + G.buffer.w;
     const zoneFlowY = zones.top.y + zones.top.h * 0.4;
     const zoneDrawn = (hass) => {
       if (
@@ -6715,8 +6817,8 @@ function buildNarrowScene(card, config) {
     drawPipe(scene, {
       points: [
         [tankRight, zoneFlowY],
-        [tankRight + 14, zoneFlowY],
-        [tankRight + 14, dhwY + dhwHeight],
+        [tankRight + (G.buffer.w - tankW) / 2 + 14, zoneFlowY],
+        [tankRight + (G.buffer.w - tankW) / 2 + 14, dhwY + dhwHeight],
       ],
       role: "flow",
       part: "flow-dhw",
@@ -6755,6 +6857,9 @@ function buildNarrowScene(card, config) {
       to: split.return ? config.heatpump.intermediate_return_temp : config.heatpump.return_temp,
       active: directDhwRunning,
     });
+    // The valve that switches these pipes stands upright on the rising flow,
+    // in the clear between the panel above and the heat pump's badges below.
+    drawDiverterValve(scene, mid, hpY + 12, config.dhw.changeover_valve, { upright: true });
   }
 
   // The distribution rails run down the right edge and hand each consumer
@@ -6762,7 +6867,7 @@ function buildNarrowScene(card, config) {
   // stretch per consumer - a stretch only moves while a consumer further
   // down is actually drawing (#42).
   if (stack.length) {
-    const source = config.buffer ? bufX + G.buffer.w : hpRight;
+    const source = config.buffer ? tankRight : hpRight;
     const railFlow = config.buffer ? config.buffer.top : config.heatpump.flow_temp;
     const railReturn = config.buffer ? config.buffer.bottom : config.heatpump.return_temp;
     if (config.buffer) {
@@ -6899,6 +7004,12 @@ function buildScene(card) {
   }
   const rightX = x;
   const width = rightX + consumerWidth + G.pad;
+  // A hydraulic separator is a slim vessel in the buffer's column: whatever
+  // connects to the tank connects to its edges, the column keeps its width.
+  const separator = separatorTank(config);
+  const tankW = separator ? SEPARATOR_WIDTH : G.buffer.w;
+  const tankX = config.buffer ? bufX + (G.buffer.w - tankW) / 2 : null;
+  const tankRight = config.buffer ? tankX + tankW : null;
 
   // ---- vertical placement ---------------------------------------------
   const consumers = [];
@@ -7062,8 +7173,12 @@ function buildScene(card) {
     const keys = ["top", "middle", "bottom"];
     const configured = keys.filter((key) => config.buffer[key]);
     const used = configured.length ? configured : keys;
-    const tankBox = { x: bufX, y: bufY, w: G.buffer.w, h: bufH };
-    const tankTitle = combined ? config.buffer.name || texts.combined : config.buffer.name || texts.buffer;
+    const tankBox = { x: tankX, y: bufY, w: tankW, h: bufH };
+    const tankTitle = combined
+      ? config.buffer.name || texts.combined
+      : separator
+        ? config.buffer.name || texts.separator
+        : config.buffer.name || texts.buffer;
     // A combined storage is one outline around two zones: the hot water on
     // top, named and pillowed by the `dhw` section, the heating water below,
     // as the buffer always was (#64).
@@ -7093,11 +7208,12 @@ function buildScene(card) {
       : undefined;
     drawTank(scene, tankBox, config.buffer, {
       zones,
-      heater: config.buffer.heater,
-      heaterPower: config.buffer.heater_power,
-      heaterTemp: config.buffer.heater_temp,
-      heaterMode: config.buffer.heater_mode,
+      heater: separator ? undefined : config.buffer.heater,
+      heaterPower: separator ? undefined : config.buffer.heater_power,
+      heaterTemp: separator ? undefined : config.buffer.heater_temp,
+      heaterMode: separator ? undefined : config.buffer.heater_mode,
       heaterLabel: texts.heater,
+      radius: separator ? 20 : undefined,
       title: tankTitle,
       // the hot-water flow badge sits beside the tank: the title keeps to the
       // tank itself there, and may reach a little past it everywhere else -
@@ -7109,17 +7225,36 @@ function buildScene(card) {
         : !directDhw && config.dhw && config.dhw.flow_rate && config.dhw.flow_rate.entity
           ? G.buffer.w
           : G.buffer.w + 24,
-      subtitle: config.buffer.charge ? { label: texts.charge, field: config.buffer.charge } : null,
+      subtitle:
+        !separator && config.buffer.charge
+          ? { label: texts.charge, field: config.buffer.charge }
+          : null,
       coil: Boolean(config.solar),
       // Every source that feeds the tank shimmers it - the stove and the
-      // collectors as much as the heat pump.
-      charging: (hass) =>
-        [feedsBuffer, woodStove && woodStove.running, solar && solar.running].some(
-          (running) => running && running(hass)
-        ),
+      // collectors as much as the heat pump. A separator stores nothing and
+      // never shimmers.
+      charging: separator
+        ? undefined
+        : (hass) =>
+            [feedsBuffer, woodStove && woodStove.running, solar && solar.running].some(
+              (running) => running && running(hass)
+            ),
       entity: config.buffer.entity,
       tap_action: config.buffer.tap_action,
-      layers: used.map((key) => ({ label: texts[key], field: config.buffer[key] })),
+      // A separator's water is the heat pump's: the flow comes in at the top,
+      // the return leaves at the bottom - and neither is a layer to read.
+      layers: separator
+        ? [
+            {
+              field: config.heatpump.intermediate_flow_temp || config.heatpump.flow_temp,
+              pill: false,
+            },
+            {
+              field: config.heatpump.intermediate_return_temp || config.heatpump.return_temp,
+              pill: false,
+            },
+          ]
+        : used.map((key) => ({ label: texts[key], field: config.buffer[key] })),
     });
   }
 
@@ -7150,7 +7285,7 @@ function buildScene(card) {
   // the line: the distributor leaves the tank there, while the heat pump
   // keeps charging into the hot-water zone on top.
   const zones = combined
-    ? combinedZones({ x: bufX, y: bufY, w: G.buffer.w, h: bufH }, config.buffer.charge ? 44 : 26)
+    ? combinedZones({ x: tankX, y: bufY, w: tankW, h: bufH }, config.buffer.charge ? 44 : 26)
     : null;
   const railFlowY = zones ? Math.max(bufferFlowY, zones.splitY + 24) : bufferFlowY;
   // The channel the heat pump's pipes take to the tank: flow on the left,
@@ -7164,7 +7299,7 @@ function buildScene(card) {
         [hpRight, hpFlowY],
         [mid, hpFlowY],
         [mid, bufferFlowY],
-        [bufX, bufferFlowY],
+        [tankX, bufferFlowY],
       ],
       role: "flow",
       from: split.flow ? config.heatpump.intermediate_flow_temp : config.heatpump.flow_temp,
@@ -7173,7 +7308,7 @@ function buildScene(card) {
     });
     drawPipe(scene, {
       points: [
-        [bufX, bufferReturnY],
+        [tankX, bufferReturnY],
         [mid + 26, bufferReturnY],
         [mid + 26, hpReturnY],
         [hpRight, hpReturnY],
@@ -7229,7 +7364,7 @@ function buildScene(card) {
         [hpRight, woodStoveFlowY],
         [wsMid, woodStoveFlowY],
         [wsMid, bufferWsFlowY],
-        [bufX, bufferWsFlowY],
+        [tankX, bufferWsFlowY],
       ],
       role: "flow",
       from: config.wood_stove.flow_temp,
@@ -7238,7 +7373,7 @@ function buildScene(card) {
     });
     drawPipe(scene, {
       points: [
-        [bufX, bufferWsReturnY],
+        [tankX, bufferWsReturnY],
         [wsMid + 24, bufferWsReturnY],
         [wsMid + 24, woodStoveReturnY],
         [hpRight, woodStoveReturnY],
@@ -7265,14 +7400,14 @@ function buildScene(card) {
     scene,
     config,
     { x: hpRight + 28, flowY: hpFlowY, returnY: hpReturnY },
-    { x: bufX + G.buffer.w + 32, flowY: railFlowY, returnY: bufferReturnY }
+    { x: tankRight + 32, flowY: railFlowY, returnY: bufferReturnY }
   );
 
   // distribution spines and branches
   if (config.buffer && railConsumers.length) {
     drawPipe(scene, {
       points: [
-        [bufX + G.buffer.w, railFlowY],
+        [tankRight, railFlowY],
         [flowRailX, railFlowY],
       ],
       role: "flow",
@@ -7283,7 +7418,7 @@ function buildScene(card) {
     drawPipe(scene, {
       points: [
         [returnRailX, bufferReturnY],
-        [bufX + G.buffer.w, bufferReturnY],
+        [tankRight, bufferReturnY],
       ],
       role: "return",
       part: "return-trunk",
@@ -7367,7 +7502,6 @@ function buildScene(card) {
       // to the panel, where the drinking water leaves the tank. A station on
       // the storage has its loop - and the return comes back into the zone -
       // and so has a hot-water circulation; a tank-in-tank gives one pipe.
-      const tankRight = bufX + G.buffer.w;
       const zoneFlowY = zones.top.y + zones.top.h * 0.4;
       const zoneReturnY = zones.top.y + zones.top.h * 0.68;
       // A station's loop moves while the station works; water out of the
@@ -7386,8 +7520,8 @@ function buildScene(card) {
       drawPipe(scene, {
         points: [
           [tankRight, zoneFlowY],
-          [tankRight + 20, zoneFlowY],
-          [tankRight + 20, item.inletY],
+          [tankRight + (G.buffer.w - tankW) / 2 + 20, zoneFlowY],
+          [tankRight + (G.buffer.w - tankW) / 2 + 20, item.inletY],
           [rightX, item.inletY],
         ],
         role: "flow",
@@ -7400,8 +7534,8 @@ function buildScene(card) {
         drawPipe(scene, {
           points: [
             [rightX, item.outletY],
-            [tankRight + 49, item.outletY],
-            [tankRight + 49, zoneReturnY],
+            [tankRight + (G.buffer.w - tankW) / 2 + 49, item.outletY],
+            [tankRight + (G.buffer.w - tankW) / 2 + 49, zoneReturnY],
             [tankRight, zoneReturnY],
           ],
           role: "return",
@@ -7442,6 +7576,8 @@ function buildScene(card) {
         to: split.return ? config.heatpump.intermediate_return_temp : config.heatpump.return_temp,
         active: item.running,
       });
+      // The valve that switches this lane is drawn on it, clear of its corner.
+      drawDiverterValve(scene, mid + 40, item.inletY, config.dhw.changeover_valve);
     } else {
       drawPipe(scene, {
         points: [
@@ -7487,7 +7623,7 @@ function buildScene(card) {
   // solar thermal circuit
   if (solar && config.buffer) {
     const collectorBottom = solar.box.y + solar.box.h;
-    const tankCenter = bufX + G.buffer.w / 2;
+    const tankCenter = tankX + tankW / 2;
     drawPipe(scene, {
       points: [
         [srcX + G.solar.w - 42, collectorBottom],
@@ -7913,6 +8049,21 @@ ha-card.hpfc-has-title { padding-top: 4px; }
   stroke-width: 2.5px;
   stroke-linejoin: round;
 }
+/* the diverting valve on the hot water's lane; its needle turns while the
+ * changeover valve says where the heat pump's water goes */
+.hpfc-diverter-body { fill: var(--hpfc-surface); stroke: var(--hpfc-stroke); stroke-width: 1.5; }
+.hpfc-diverter-ports { fill: none; stroke: var(--hpfc-muted); stroke-width: 1.6; stroke-linecap: round; }
+.hpfc-diverter-needle {
+  fill: none;
+  stroke: var(--hpfc-text);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transform-origin: 0 0;
+  transition: transform 0.6s ease, opacity 0.5s ease;
+  opacity: 0;
+}
+.hpfc-diverter-needle.hpfc-known { opacity: 1; }
 /* the tap that stands in for a hot-water tank kept inside a storage */
 .hpfc-tap-body { fill: none; stroke: var(--hpfc-text); stroke-width: 4; stroke-linecap: round; stroke-linejoin: round; }
 /* the plates of a heat exchanger standing in for a hot-water tank; they
