@@ -94,6 +94,14 @@ buffer:
   combined: true
 ```
 
+Hat Ihre Anlage gar keinen Puffer, sondern eine Hydraulikweiche zwischen den
+Kreisen, zeichnet `separator: true` das schlanke Gefäß statt eines Tanks:
+
+```yaml
+buffer:
+  separator: true
+```
+
 ## Die Tagesenergie ist viel zu hoch
 
 Bis 1.15.0 summierten die Chips mit `today: true` und die `spf` die laufenden

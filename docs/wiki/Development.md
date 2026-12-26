@@ -53,8 +53,11 @@ configuration without losing YAML-only options.
 npm run check:overlaps   # nothing sits on anything, in any language or theme
 ```
 
-The overlap check renders all eighteen demo layouts in the six languages and both
-themes, plus twelve stress configurations it mounts itself — long names, every heat
+The workflow repeats the whole check nightly, so that a browser whose text
+metrics moved under a card that did not change is seen before a release.
+
+The overlap check renders all twenty demo layouts in the six languages and both
+themes, plus thirteen stress configurations it mounts itself — long names, every heat
 pump readout at once, seven circuits, circuits without any optional field, a
 hot-water panel with every field, three hot-water layers with an element in a
 wide panel and in the one-column scene with a buffer, hot water charged from the

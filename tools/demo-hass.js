@@ -508,6 +508,14 @@ for (const [id, state, unit, name] of [
   };
 }
 
+// Minutes until the heat pump next defrosts, the way a controller counts
+// them down - a plain number, so the card adds the unit.
+window.demoStates["sensor.hp_defrost_in"] = {
+  entity_id: "sensor.hp_defrost_in",
+  state: "38",
+  attributes: { friendly_name: "Next defrost in" },
+};
+
 // A combined storage while it heats the rooms: the changeover wording for
 // heating, so that the circuits are the ones served (#64).
 window.demoStates["sensor.hp_status_heating"] = {

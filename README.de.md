@@ -128,6 +128,12 @@ verlässt**
 
 ![Kombispeicher](docs/images/combined-storage.png)
 
+**Hydraulikweiche (#64) – kein Speicher, ein schlankes Gefäß zwischen dem
+Kreis der Wärmepumpe und den Heizkreisen; das Umschaltventil auf der
+Warmwasserbahn**
+
+![Hydraulikweiche](docs/images/hydraulic-separator.png)
+
 **`pv-dual` – mit Photovoltaik, ohne Solarthermie**
 
 ![pv-dual](docs/images/pv-dual.png)
@@ -408,6 +414,7 @@ Designgröße würde die Zeichnung nur größer, nicht lesbarer – auf einem 4K
 | `thermal_power` | Thermische Leistung, eigenes Readout – ein Wärmemengenzähler oder `{ calculate: true, power: sensor.wp_leistung, cop: sensor.cop }` rechnet sie aus Aufnahme mal COP (#41) |
 | `alarm`, `message` | Eine Störung rahmt das Panel rot; der Meldungstext des Reglers landet in der Statusleiste unter der Anlage |
 | `reason`, `smart_grid`, `cycles_today`, `defrosts_today` | Statusleiste unter der Anlage: warum sie läuft, der SG-Ready-Status, die Verdichter- und Abtaustarts des Tages |
+| `defrost_in` | Minuten bis zum nächsten Abtauen, als Status-Chip: „Abtauen in: 38 Min.“. Eine nackte Zahl bekommt ihre Einheit; meldet der Regler keine, verschwindet der Chip |
 | `cop` (Langform) | `{ calculate: true, thermal_power: sensor.heizleistung, power: sensor.wp_leistung }` rechnet die Arbeitszahl direkt in der Karte aus zwei Zählern; `decimals` optional (Standard 2). Ein einfacher COP-Sensor bleibt unterstützt |
 | `sparkline` (Langform) | `sparkline: true` (oder `{ hours: n }`, 1–168) zeichnet hinter jeden Zahlenwert seine jüngste Historie als leise Kurve — die Stundenscheiben des Recorders, solange die fehlen eine Minute-für-Minute-Aufzeichnung der Karte. Eine berechnete Arbeitszahl teilt ihre beiden Serien Scheibe für Scheibe, eine berechnete Heizleistung multipliziert ihre beiden |
 | `eer` | Das Kühl-Pendant zur Arbeitszahl — ein einfacher Sensor, oder `{ calculate: true, power: …, thermal_power: … }` aus zwei Zählern |
@@ -425,8 +432,15 @@ zuletzt der Zustand von `entity` ausgewertet.
 
 ### `buffer`
 
-`name`, `entity`, `combined`, `top`, `middle`, `bottom`, `charge`, `heater`,
-`heater_power`, `heater_temp`, `heater_mode`
+`name`, `entity`, `combined`, `separator`, `top`, `middle`, `bottom`, `charge`,
+`heater`, `heater_power`, `heater_temp`, `heater_mode`
+
+`separator: true` ist eine Hydraulikweiche statt eines Speichers: ein schlankes
+Gefäß, das nur den Kreis der Wärmepumpe von den Heizkreisen entkoppelt (#64).
+Keine Schichten, kein Ladezustand – seine Farbe ist der Vorlauf der Wärmepumpe
+oben, ihr Rücklauf unten –, und alles, was zum Tank führt, führt zu seinen
+Kanten. Mit `dhw.source: heatpump` wird das Umschaltventil auf der
+Warmwasserbahn gezeichnet, seine Nadel folgt `changeover_valve`.
 
 Der Speicher wird mit einem Verlauf zwischen den Schichttemperaturen gefüllt.
 `charge` erscheint unter dem Namen. Mit `buffer: false` speist die Wärmepumpe
@@ -668,7 +682,7 @@ ihrem Celsius-Pendant gefärbt.
   Karte im Browser, ganz ohne Home Assistant
 * **[Wiki](https://github.com/Xerolux/heatpump-flow-card/wiki)** – Installation,
   alle Optionen, Bedienung, Problemlösung, Entwicklung
-* **[Beispiele](examples)** – achtzehn fertige Konfigurationen, darunter ein
+* **[Beispiele](examples)** – neunzehn fertige Konfigurationen, darunter ein
   komplettes Dashboard
 
 ## Entwicklung
