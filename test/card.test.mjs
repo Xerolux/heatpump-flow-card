@@ -2978,6 +2978,7 @@ test("every built-in language draws its own words", async () => {
     it: "Potenza",
     nl: "Vermogen",
     pl: "Moc",
+    cs: "Výkon",
     es: "Power",
   };
   const results = await page.evaluate(async (expected) => {
@@ -3429,6 +3430,7 @@ test("no language is left with another one's wording", async () => {
     it: ["Spento", "Automatico", "Riscaldamento", "Raffreddamento"],
     nl: ["Uit", "Automatisch", "Verwarmen", "Koelen"],
     pl: ["Wył.", "Automatyczny", "Grzanie", "Chłodzenie"],
+    cs: ["Vypnuto", "Automaticky", "Topení", "Chlazení"],
   };
   const expected = {
     en: ["Compressor", "Devices", "Energy hub", "Narrow · one column", "Automatic"],
@@ -3437,6 +3439,7 @@ test("no language is left with another one's wording", async () => {
     it: ["Compressore", "Dispositivi", "Hub energetico", "Stretto · una colonna", "Automatico"],
     nl: ["Compressor", "Apparaten", "Energiehub", "Smal · één kolom", "Automatisch"],
     pl: ["Sprężarka", "Urządzenia", "Hub energii", "Wąski · jedna kolumna", "Automatyczny"],
+    cs: ["Kompresor", "Spotřebiče", "Energetický uzel", "Úzké · jeden sloupec", "Automaticky"],
   };
   const result = await page.evaluate((languages) => {
     const out = {};

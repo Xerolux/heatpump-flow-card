@@ -65,7 +65,7 @@ die Live-Werte genau dort dar, wo sie hingehören.
 * **Nichts ist Pflicht.** Fehlt ein Sensor, bleibt die Stelle einfach leer,
   statt dass die Karte kaputtgeht.
 * Deutsche und englische Beschriftung – seit 1.15.0 zusätzlich Französisch,
-  Italienisch, Niederländisch und Polnisch, mit Englisch als Rückfall für alles,
+  Italienisch, Niederländisch, Polnisch und Tschechisch, mit Englisch als Rückfall für alles,
   was eine Übersetzung noch nicht erreicht hat –, helles und dunkles Theme, und
   `prefers-reduced-motion` wird respektiert.
 
