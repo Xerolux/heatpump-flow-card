@@ -9012,6 +9012,8 @@ const EDITOR_TEXTS = {
     temperature_colors: "Colour pipes by temperature",
     controls: "Operate entities from the card",
     zoom: "Button to enlarge the card",
+    timeline: "The last 24 hours on the card",
+    timeline_on: "A strip under the plant: what it did minute by minute - heating, hot water, defrost, cooling or standby - kept in this browser while the dashboard is open.",
     flow_speed: "Flow speed",
     electrics_style: "Energy bus style",
     style_tiles: "Tiles (classic)",
@@ -9152,6 +9154,8 @@ const EDITOR_TEXTS = {
     temperature_colors: "Rohre nach Temperatur einfärben",
     controls: "Entitäten direkt in der Karte bedienen",
     zoom: "Schaltfläche zum Vergrößern",
+    timeline: "Die letzten 24 Stunden auf der Karte",
+    timeline_on: "Ein Streifen unter der Anlage: was sie Minute für Minute tat – Heizen, Warmwasser, Abtauen, Kühlen oder Bereitschaft –, in diesem Browser festgehalten, solange das Dashboard offen ist.",
     flow_speed: "Fließgeschwindigkeit",
     electrics_style: "Stil des Strombusses",
     style_tiles: "Kacheln (klassisch)",
@@ -9292,6 +9296,8 @@ const EDITOR_TEXTS = {
     temperature_colors: "Couleurs des tuyaux selon la température",
     controls: "Piloter les entités depuis la carte",
     zoom: "Bouton pour agrandir la carte",
+    timeline: "Les 24 dernières heures sur la carte",
+    timeline_on: "Une bande sous l'installation : ce qu'elle a fait minute par minute – chauffage, eau chaude, dégivrage, refroidissement ou veille –, gardée dans ce navigateur tant que le tableau de bord est ouvert.",
     flow_speed: "Vitesse du flux",
     electrics_style: "Style du bus d'énergie",
     style_tiles: "Tuiles (classique)",
@@ -9432,6 +9438,8 @@ const EDITOR_TEXTS = {
     temperature_colors: "Colora le tubazioni secondo la temperatura",
     controls: "Comanda le entità dalla carta",
     zoom: "Pulsante per ingrandire la carta",
+    timeline: "Le ultime 24 ore sulla scheda",
+    timeline_on: "Una striscia sotto l'impianto: cosa ha fatto minuto per minuto – riscaldamento, acqua calda, sbrinamento, raffrescamento o standby –, tenuta in questo browser finché il pannello è aperto.",
     flow_speed: "Velocità del flusso",
     electrics_style: "Stile del bus energetico",
     style_tiles: "Riquadri (classico)",
@@ -9572,6 +9580,8 @@ const EDITOR_TEXTS = {
     temperature_colors: "Kleur leidingen op temperatuur",
     controls: "Bedien entiteiten vanaf de kaart",
     zoom: "Knop om de kaart te vergroten",
+    timeline: "De afgelopen 24 uur op de kaart",
+    timeline_on: "Een strook onder de installatie: wat hij minuut voor minuut deed – verwarmen, warm water, ontdooien, koelen of stand-by –, in deze browser bewaard zolang het dashboard open is.",
     flow_speed: "Stroomsnelheid",
     electrics_style: "Stijl van de energiebus",
     style_tiles: "Tegels (klassiek)",
@@ -9712,6 +9722,8 @@ const EDITOR_TEXTS = {
     temperature_colors: "Koloruj rury według temperatury",
     controls: "Steruj encjami z karty",
     zoom: "Przycisk powiększenia karty",
+    timeline: "Ostatnie 24 godziny na karcie",
+    timeline_on: "Pasek pod instalacją: co robiła minuta po minucie – ogrzewanie, ciepła woda, odmrażanie, chłodzenie czy czuwanie –, przechowywany w tej przeglądarce, dopóki pulpit jest otwarty.",
     flow_speed: "Prędkość przepływu",
     electrics_style: "Styl magistrali energetycznej",
     style_tiles: "Kafelki (klasycznie)",
@@ -10128,6 +10140,7 @@ class HeatpumpFlowCardEditor extends HTMLElement {
           { name: "temperature_colors", selector: { boolean: {} } },
           { name: "controls", selector: { boolean: {} } },
           { name: "zoom", selector: { boolean: {} } },
+          { name: "timeline", selector: { boolean: {} }, description: texts.timeline_on },
         ],
       },
       { name: "flow_speed", selector: { number: { min: 0.1, max: 5, step: 0.1, mode: "slider" } } },
@@ -10227,6 +10240,7 @@ class HeatpumpFlowCardEditor extends HTMLElement {
       temperature_colors: config.temperature_colors !== false,
       controls: config.controls !== false,
       zoom: config.zoom !== false,
+      timeline: config.timeline === true,
       flow_speed: config.flow_speed === undefined ? 1 : config.flow_speed,
       electrics_style: ["flow", "hub"].includes(config.electrics_style) ? config.electrics_style : "tiles",
     };
@@ -10345,6 +10359,7 @@ class HeatpumpFlowCardEditor extends HTMLElement {
       "temperature_colors",
       "controls",
       "zoom",
+      "timeline",
       "flow_speed",
       "electrics_style",
       "heatpump",
@@ -10364,6 +10379,7 @@ class HeatpumpFlowCardEditor extends HTMLElement {
     if (data.temperature_colors === false) config.temperature_colors = false;
     if (data.controls === false) config.controls = false;
     if (data.zoom === false) config.zoom = false;
+    if (data.timeline === true) config.timeline = true;
     if (this._config.dim_inactive === false) config.dim_inactive = false;
     if (this._config.electrics === false) config.electrics = false;
     if (data.flow_speed !== undefined && Number(data.flow_speed) !== 1) {
