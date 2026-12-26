@@ -21,6 +21,22 @@ changes shipped with the next tagged release.
 
 ## [Unreleased]
 
+## [1.27.0] - 2026-12-26
+
+Plants without a buffer but with a hydraulic separator are drawn that way, the changeover valve becomes visible where the hot water branches off, and the next defrost counts down on the card.
+
+### ⚠️ Upgrade notes
+
+- **No configuration changes.** Every existing option works as before, and rolling back to 1.26.0 keeps every configuration working.
+- **Two new optional settings.** `buffer.separator` and `heatpump.defrost_in` — nothing is required, so an existing card is unchanged until you set them.
+
+### ✨ New
+
+- **A hydraulic separator (#64).** `buffer: { separator: true }` draws a slim vessel in the buffer's place: no layers, no charge, no element — the heat pump's flow in at the top, its return out at the bottom, the circuits from its right. The two loops keep their own temperatures where an intermediate circuit is named.
+- **The changeover valve is drawn (#58).** Where the hot water is charged by the heat pump itself, a three-way symbol sits on its lane, its needle following `changeover_valve`: along the lane to the tank on hot water, back towards the buffer on heating. Without a valve that answers, the needle rests out of sight.
+- **The next defrost counts down.** `heatpump.defrost_in` is a status chip, “Defrost in: 38 min”; a bare count gets its unit, a controller that gives no number hides the chip.
+- **A nightly layout check.** The validate workflow repeats the overlap check every night, so a browser whose text metrics moved is seen before a release.
+
 ## [1.26.0] - 2026-12-26
 
 A combined storage is drawn as one tank: the hot water in its top zone, the heating water below — instead of a buffer with a hot-water tank beside it that the plant does not have.
