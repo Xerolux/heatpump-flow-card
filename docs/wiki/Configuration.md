@@ -462,6 +462,8 @@ circuits:
     target_temp: number.circuit_a_setpoint
     pump: binary_sensor.circuit_a_pump
     valve: sensor.circuit_a_mixer
+    heat_curve_slope: number.circuit_a_heat_curve_slope   # optional
+    heat_curve_offset: number.circuit_a_heat_curve_shift  # optional
     rooms:                        # every room on this circuit, listed under the values
       - climate.living_room
       - entity: climate.bathroom
@@ -479,6 +481,7 @@ circuits:
 | `target_bar` | `true` draws a vertical deviation bar between `room_temp` and `target_temp`: the target is the middle, the reading fills downward (blue) or upward (red), and ±2 °C spans the whole height. `{ range: 3 }` widens the span (#53) |
 | `pump` | Circulation pump; also decides whether the circuit flows |
 | `valve` | Mixing valve, printed as a percentage under the symbol |
+| `heat_curve_slope`, `heat_curve_offset` | Optional `number` / `input_number` entities for the circuit's heat curve (ekvitermic curve): slope and parallel shift. When at least one is set, a button appears on the circuit and opens a popover with a slider for each configured value. Min, max, step and unit come from the entity's attributes; the value is written on slider release only. `controls: false` disables it, and `unavailable` / `unknown` states show `–` and cannot be written |
 | `rooms` | Every room on the circuit, listed under the values: a status dot for its demand, its name and its temperature, two rooms to a line. A circuit without a pump of its own runs while one of them calls for heat (#60) |
 
 **Several rooms on one circuit (#60).** Where every thermostat of a floor can

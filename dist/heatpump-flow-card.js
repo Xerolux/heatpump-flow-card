@@ -1274,6 +1274,21 @@ function performAction(node, scene, actionConfig, entityId) {
       }
       return;
     }
+    case "heat-curve": {
+      if (!hass) return;
+      const ids = (config.entities || []).filter(Boolean);
+      const fallback = target || ids[0];
+      if (scene && scene.config && scene.config.controls === false) {
+        if (fallback) fireEvent(node, "hass-more-info", { entityId: fallback });
+        return;
+      }
+      if (scene && scene.card && ids.length) {
+        scene.card.openHeatCurve(ids, node);
+      } else if (fallback) {
+        fireEvent(node, "hass-more-info", { entityId: fallback });
+      }
+      return;
+    }
     case "navigate":
       if (!config.navigation_path) return;
       history.pushState(null, "", config.navigation_path);
@@ -1916,6 +1931,9 @@ const TEXTS = {
     auto: "Automatic",
     off: "Off",
     wood_stove: "Wood stove",
+    heat_curve: "Heat curve",
+    heat_curve_slope: "Heat curve slope",
+    heat_curve_offset: "Heat curve offset",
   },
   de: {
     heatpump: "Wärmepumpe",
@@ -2011,6 +2029,9 @@ const TEXTS = {
     energy_thermal: "Wärme",
     energy_electric: "Strom",
     spf: "JAZ",
+    heat_curve: "Heizkurve",
+    heat_curve_slope: "Heizkurvensteigung",
+    heat_curve_offset: "Heizkurvenverschiebung",
   },
   fr: {
     heatpump: "Pompe à chaleur",
@@ -2105,6 +2126,9 @@ const TEXTS = {
     auto: "Automatique",
     off: "Arrêt",
     wood_stove: "Poêle à bois",
+    heat_curve: "Courbe de chauffe",
+    heat_curve_slope: "Pente de la courbe de chauffe",
+    heat_curve_offset: "Décalage de la courbe de chauffe",
   },
   it: {
     heatpump: "Pompa di calore",
@@ -2199,6 +2223,9 @@ const TEXTS = {
     auto: "Automatico",
     off: "Off",
     wood_stove: "Stufa a legna",
+    heat_curve: "Curva di riscaldamento",
+    heat_curve_slope: "Pendenza della curva",
+    heat_curve_offset: "Offset della curva",
   },
   nl: {
     heatpump: "Warmtepomp",
@@ -2293,6 +2320,9 @@ const TEXTS = {
     auto: "Automatisch",
     off: "Uit",
     wood_stove: "Houtkachel",
+    heat_curve: "Verwarmingscurve",
+    heat_curve_slope: "Helling van de verwarmingscurve",
+    heat_curve_offset: "Verschuiving van de verwarmingscurve",
   },
   pl: {
     heatpump: "Pompa ciepła",
@@ -2387,6 +2417,9 @@ const TEXTS = {
     auto: "Automatyczny",
     off: "Wył.",
     wood_stove: "Piec na drewno",
+    heat_curve: "Krzywa grzania",
+    heat_curve_slope: "Nachylenie krzywej grzania",
+    heat_curve_offset: "Przesunięcie krzywej grzania",
   },
 };
 
@@ -5763,25 +5796,60 @@ function drawCircuit(scene, box, cfg) {
   const texts = textsFor(scene.hass());
   const fallbackName =
     cfg.type === "underfloor" ? texts.underfloor : cfg.type === "radiator" ? texts.radiators : texts.circuit;
+  // An optional heat curve control: slope and/or parallel shift of the
+  // ekvitermic curve, operated together from one popover.
+  const curveEntities = [
+    cfg.heat_curve_slope && cfg.heat_curve_slope.entity,
+    cfg.heat_curve_offset && cfg.heat_curve_offset.entity,
+  ].filter(Boolean);
   const group = drawPanel(scene, box, cfg.name || fallbackName, {
     entity: cfg.entity,
     tap_action: cfg.tap_action,
     hold_action: cfg.hold_action,
-    titleWidth: box.w - (cfg.mode ? 170 : 44),
+    titleWidth: box.w - (cfg.mode ? 170 : 44) - (curveEntities.length ? 28 : 0),
   });
   group.classList.add("hpfc-circuit");
 
   const running = circuitRunning(scene, cfg);
   drawStatusDot(scene, group, box.x + box.w - 16, box.y + 16, (hass) => (running(hass) ? "on" : "off"));
 
-  if (cfg.mode) {
-    drawChip(scene, group, { x: box.x + box.w - 142, y: box.y + 8, w: 114, h: 21 }, cfg.mode, {
-      label: `${cfg.name || fallbackName} – ${texts.mode}`,
-      resolve: (hass) => ({
-        text: modeLabel(hass, cfg.mode, optionLabel(hass, rawValue(hass, cfg.mode) || "")),
-        active: isActive(hass, cfg.mode),
-      }),
+  if (curveEntities.length) {
+    const cx = box.x + box.w - 38;
+    const cy = box.y + 16;
+    const button = svgEl("g", { class: "hpfc-curve-btn" });
+    button.appendChild(svgEl("circle", { cx, cy, r: 9, class: "hpfc-curve-btn-bg" }));
+    button.appendChild(
+      svgEl("path", {
+        class: "hpfc-curve-btn-icon",
+        d: `M ${cx - 5} ${cy + 4} Q ${cx - 1} ${cy + 3} ${cx + 1} ${cy - 1} T ${cx + 5} ${cy - 4}`,
+        fill: "none",
+      })
+    );
+    const tip = svgEl("title");
+    tip.textContent = texts.heat_curve;
+    button.appendChild(tip);
+    group.appendChild(button);
+    attachAction(scene, button, {
+      entity: curveEntities[0],
+      tap_action: { action: "heat-curve", entities: curveEntities },
+      label: `${cfg.name || fallbackName} – ${texts.heat_curve}`,
     });
+  }
+
+  if (cfg.mode) {
+    drawChip(
+      scene,
+      group,
+      { x: box.x + box.w - (curveEntities.length ? 170 : 142), y: box.y + 8, w: 114, h: 21 },
+      cfg.mode,
+      {
+        label: `${cfg.name || fallbackName} – ${texts.mode}`,
+        resolve: (hass) => ({
+          text: modeLabel(hass, cfg.mode, optionLabel(hass, rawValue(hass, cfg.mode) || "")),
+          active: isActive(hass, cfg.mode),
+        }),
+      }
+    );
   }
 
   const columns = [
@@ -6219,6 +6287,8 @@ const SECTION_FIELDS = {
     "humidity",
     "mode",
     "rooms",
+    "heat_curve_slope",
+    "heat_curve_offset",
   ],
 };
 
@@ -8492,6 +8562,16 @@ ha-card.hpfc-has-title { padding-top: 4px; }
 }
 .hpfc-pop-step button:disabled { opacity: 0.4; cursor: default; }
 .hpfc-pop-value { font-size: 16px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.hpfc-pop-slider-row { margin-bottom: 10px; }
+.hpfc-pop-slider-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin-bottom: 4px; }
+.hpfc-pop-slider-label { font-size: 11px; opacity: 0.75; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hpfc-pop-slider {
+  width: 100%;
+  margin: 0;
+  accent-color: var(--primary-color, #03a9f4);
+  cursor: pointer;
+}
+.hpfc-pop-slider:disabled { opacity: 0.4; cursor: default; }
 .hpfc-pop-options { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .hpfc-pop-options button {
   padding: 5px 10px;
@@ -8892,6 +8972,8 @@ svg.hpfc-passive .hpfc-circuit.hpfc-cooling .hpfc-wave { animation-duration: 5.6
 .hpfc-circuit.hpfc-cooling .hpfc-wave { animation-direction: reverse; }
 
 /* pump & valve ---------------------------------------------------------- */
+.hpfc-curve-btn-bg { fill: var(--hpfc-surface); stroke: var(--hpfc-stroke); stroke-width: 1.5; }
+.hpfc-curve-btn-icon { stroke: var(--primary-text-color, #212121); stroke-width: 1.6; stroke-linecap: round; }
 .hpfc-pump-body { fill: var(--hpfc-surface); stroke: var(--hpfc-stroke); stroke-width: 1.5; transition: stroke 0.5s ease; }
 .hpfc-vane { fill: var(--hpfc-muted); transition: fill 0.5s ease; }
 .hpfc-pump .hpfc-spin { animation-play-state: paused; }
@@ -9159,7 +9241,7 @@ class HeatpumpFlowCard extends HTMLElement {
 
   /** Opens the small control panel for an entity, or closes it when it is open. */
   openControl(entityId, anchor) {
-    if (this._control && this._control.entityId === entityId) {
+    if (this._control && !this._control.group && this._control.entityId === entityId) {
       this.closeControl();
       return;
     }
@@ -9167,8 +9249,21 @@ class HeatpumpFlowCard extends HTMLElement {
     this._renderControl();
   }
 
+  /** Opens the heat curve sliders for one circuit's slope/offset entities. */
+  openHeatCurve(entityIds, anchor) {
+    const ids = Array.isArray(entityIds) ? entityIds.filter(Boolean) : [];
+    if (!ids.length) return;
+    if (this._control && this._control.group && this._control.entityId === ids[0]) {
+      this.closeControl();
+      return;
+    }
+    this._control = { entityId: ids[0], anchor, signature: null, group: ids };
+    this._renderControl();
+  }
+
   closeControl() {
     this._control = null;
+    this._sliderDragging = false;
     if (this._popover) {
       this._popover.remove();
       this._popover = null;
@@ -9180,31 +9275,130 @@ class HeatpumpFlowCard extends HTMLElement {
     this.removeEventListener("keydown", this._onKeyDown);
   }
 
+  /** Signature of every entity currently shown in the control popover. */
+  _controlSignature() {
+    if (!this._control || !this._hass) return null;
+    const ids = this._control.group || [this._control.entityId];
+    return ids
+      .map((id) => {
+        const st = this._hass.states ? this._hass.states[id] : undefined;
+        if (!st) return `${id}:missing`;
+        const a = st.attributes || {};
+        return `${st.state}|${a.min}|${a.max}|${a.step}|${a.unit_of_measurement}|${a.temperature}`;
+      })
+      .join(";");
+  }
+
   _refreshControl() {
-    if (!this._control) return;
-    const st = this._hass && this._hass.states ? this._hass.states[this._control.entityId] : undefined;
-    if (!st) {
-      this.closeControl();
-      return;
+    if (!this._control || this._sliderDragging) return;
+    if (!this._control.group) {
+      const st = this._hass && this._hass.states ? this._hass.states[this._control.entityId] : undefined;
+      if (!st) {
+        this.closeControl();
+        return;
+      }
     }
-    const signature = `${st.state}|${st.attributes ? st.attributes.temperature : ""}`;
+    const signature = this._controlSignature();
     if (signature !== this._control.signature) this._renderControl();
+  }
+
+  /** One slider row in the heat curve popover, honouring the entity's attributes. */
+  _renderSlider(hass, id, st, model) {
+    const row = document.createElement("div");
+    row.className = "hpfc-pop-slider-row";
+    const head = document.createElement("div");
+    head.className = "hpfc-pop-slider-head";
+    const label = document.createElement("span");
+    label.className = "hpfc-pop-slider-label";
+    const name = (st && st.attributes && st.attributes.friendly_name) || id;
+    label.textContent = name;
+    const value = document.createElement("span");
+    value.className = "hpfc-pop-value";
+    head.appendChild(label);
+    head.appendChild(value);
+    row.appendChild(head);
+
+    const slider = document.createElement("input");
+    slider.type = "range";
+    slider.className = "hpfc-pop-slider";
+    slider.setAttribute("aria-label", name);
+    row.appendChild(slider);
+
+    const stepper = model && model.kind === "stepper" ? model.stepper : null;
+    const domain = domainOf(id);
+    const usable = Boolean(
+      stepper &&
+        (domain === "number" || domain === "input_number") &&
+        stepper.max > stepper.min &&
+        st &&
+        !isMissing(st)
+    );
+    if (!usable) {
+      value.textContent = "–";
+      slider.disabled = true;
+      return row;
+    }
+
+    const decimals = String(stepper.step).includes(".")
+      ? String(stepper.step).split(".")[1].length
+      : 0;
+    const display = (number) => {
+      value.textContent = formatNumber(hass, number, { decimals }) + suffix(stepper.unit);
+    };
+    const snap = (raw) => {
+      const step = stepper.step > 0 ? stepper.step : 1;
+      const snapped = stepper.min + Math.round((raw - stepper.min) / step) * step;
+      return Number(clamp(snapped, stepper.min, stepper.max).toFixed(3));
+    };
+    slider.min = String(stepper.min);
+    slider.max = String(stepper.max);
+    slider.step = String(stepper.step);
+    slider.value = String(stepper.value);
+    display(stepper.value);
+
+    slider.addEventListener("pointerdown", () => {
+      this._sliderDragging = true;
+    });
+    slider.addEventListener("pointerup", () => {
+      this._sliderDragging = false;
+    });
+    slider.addEventListener("pointercancel", () => {
+      this._sliderDragging = false;
+    });
+    // Drag gives live feedback; the service is called only on release.
+    slider.addEventListener("input", () => {
+      display(snap(Number(slider.value)));
+    });
+    slider.addEventListener("change", () => {
+      this._sliderDragging = false;
+      const number = snap(Number(slider.value));
+      display(number);
+      stepper.value = number;
+      this._hass.callService(stepper.service[0], stepper.service[1], {
+        entity_id: id,
+        [stepper.field]: number,
+      });
+    });
+    return row;
   }
 
   _renderControl() {
     if (!this._control || !this._stage || !this._hass) return;
     const hass = this._hass;
-    const model = controlModel(hass, this._control.entityId);
-    if (!model || model.kind === "none") {
-      this.closeControl();
-      return;
+    const group = this._control.group;
+    const models = (group || [this._control.entityId]).map((id) => ({
+      id,
+      st: hass.states ? hass.states[id] : undefined,
+      model: controlModel(hass, id),
+    }));
+    if (!group) {
+      const first = models[0];
+      if (!first.model || first.model.kind === "none" || !first.st) {
+        this.closeControl();
+        return;
+      }
     }
-    const st = hass.states ? hass.states[this._control.entityId] : undefined;
-    if (!st) {
-      this.closeControl();
-      return;
-    }
-    this._control.signature = `${st.state}|${st.attributes ? st.attributes.temperature : ""}`;
+    this._control.signature = this._controlSignature();
 
     if (!this._backdrop) {
       this._backdrop = document.createElement("div");
@@ -9224,58 +9418,65 @@ class HeatpumpFlowCard extends HTMLElement {
     pop.innerHTML = "";
     const title = document.createElement("div");
     title.className = "hpfc-pop-title";
-    title.textContent = model.title;
+    title.textContent = group ? textsFor(hass).heat_curve : models[0].model.title;
     pop.appendChild(title);
 
-    if (model.stepper) {
-      const stepper = model.stepper;
-      const row = document.createElement("div");
-      row.className = "hpfc-pop-step";
-      const decimals = String(stepper.step).includes(".")
-        ? String(stepper.step).split(".")[1].length
-        : 0;
-      const value = document.createElement("span");
-      value.className = "hpfc-pop-value";
-      let decrease;
-      let increase;
-      const refresh = () => {
-        value.textContent =
-          formatNumber(hass, stepper.value, { decimals }) + suffix(stepper.unit);
-        decrease.disabled = stepper.value <= stepper.min;
-        increase.disabled = stepper.value >= stepper.max;
-      };
-      const makeButton = (label, direction) => {
-        const button = document.createElement("button");
-        button.type = "button";
-        button.textContent = label;
-        button.setAttribute("aria-label", `${model.title} ${label}`);
-        button.addEventListener("click", () => {
-          applyStep(this._hass, model, direction);
-          refresh();
-        });
-        return button;
-      };
-      decrease = makeButton("\u2212", -1);
-      increase = makeButton("+", 1);
-      refresh();
-      row.appendChild(decrease);
-      row.appendChild(value);
-      row.appendChild(increase);
-      pop.appendChild(row);
-    }
-
-    if (model.options && model.options.length) {
-      const list = document.createElement("div");
-      list.className = "hpfc-pop-options";
-      for (const option of model.options) {
-        const button = document.createElement("button");
-        button.type = "button";
-        button.textContent = option.label;
-        if (option.active) button.classList.add("hpfc-on");
-        button.addEventListener("click", () => applyOption(this._hass, model, option.value));
-        list.appendChild(button);
+    if (group) {
+      for (const entry of models) {
+        pop.appendChild(this._renderSlider(hass, entry.id, entry.st, entry.model));
       }
-      pop.appendChild(list);
+    } else {
+      const model = models[0].model;
+      if (model.stepper) {
+        const stepper = model.stepper;
+        const row = document.createElement("div");
+        row.className = "hpfc-pop-step";
+        const decimals = String(stepper.step).includes(".")
+          ? String(stepper.step).split(".")[1].length
+          : 0;
+        const value = document.createElement("span");
+        value.className = "hpfc-pop-value";
+        let decrease;
+        let increase;
+        const refresh = () => {
+          value.textContent =
+            formatNumber(hass, stepper.value, { decimals }) + suffix(stepper.unit);
+          decrease.disabled = stepper.value <= stepper.min;
+          increase.disabled = stepper.value >= stepper.max;
+        };
+        const makeButton = (label, direction) => {
+          const button = document.createElement("button");
+          button.type = "button";
+          button.textContent = label;
+          button.setAttribute("aria-label", `${model.title} ${label}`);
+          button.addEventListener("click", () => {
+            applyStep(this._hass, model, direction);
+            refresh();
+          });
+          return button;
+        };
+        decrease = makeButton("\u2212", -1);
+        increase = makeButton("+", 1);
+        refresh();
+        row.appendChild(decrease);
+        row.appendChild(value);
+        row.appendChild(increase);
+        pop.appendChild(row);
+      }
+
+      if (model.options && model.options.length) {
+        const list = document.createElement("div");
+        list.className = "hpfc-pop-options";
+        for (const option of model.options) {
+          const button = document.createElement("button");
+          button.type = "button";
+          button.textContent = option.label;
+          if (option.active) button.classList.add("hpfc-on");
+          button.addEventListener("click", () => applyOption(this._hass, model, option.value));
+          list.appendChild(button);
+        }
+        pop.appendChild(list);
+      }
     }
 
     const more = document.createElement("button");
@@ -9638,6 +9839,9 @@ const EDITOR_TEXTS = {
       pool: "Pool / swimming pool",
       generic: "Generic",
     },
+    heat_curve: "Heat curve",
+    heat_curve_slope: "Heat curve slope (number / input_number)",
+    heat_curve_offset: "Heat curve offset / parallel shift (number / input_number)",
   },
   de: {
     title: "Kartentitel",
@@ -9795,6 +9999,9 @@ const EDITOR_TEXTS = {
       pool: "Pool / Schwimmbad",
       generic: "Allgemein",
     },
+    heat_curve: "Heizkurve",
+    heat_curve_slope: "Heizkurvensteigung (number / input_number)",
+    heat_curve_offset: "Heizkurvenverschiebung / Parallelverschiebung (number / input_number)",
   },
   fr: {
     title: "Titre de la carte",
@@ -9952,6 +10159,9 @@ const EDITOR_TEXTS = {
       pool: "Piscine",
       generic: "Générique",
     },
+    heat_curve: "Courbe de chauffe",
+    heat_curve_slope: "Pente de la courbe de chauffe (number / input_number)",
+    heat_curve_offset: "Décalage de la courbe de chauffe (number / input_number)",
   },
   it: {
     title: "Titolo della carta",
@@ -10109,6 +10319,9 @@ const EDITOR_TEXTS = {
       pool: "Piscina",
       generic: "Generico",
     },
+    heat_curve: "Curva di riscaldamento",
+    heat_curve_slope: "Pendenza della curva (number / input_number)",
+    heat_curve_offset: "Offset della curva (number / input_number)",
   },
   nl: {
     title: "Kaarttitel",
@@ -10266,6 +10479,9 @@ const EDITOR_TEXTS = {
       pool: "Zwembad",
       generic: "Algemeen",
     },
+    heat_curve: "Verwarmingscurve",
+    heat_curve_slope: "Helling van de verwarmingscurve (number / input_number)",
+    heat_curve_offset: "Verschuiving van de verwarmingscurve (number / input_number)",
   },
   pl: {
     title: "Tytuł karty",
@@ -10423,6 +10639,9 @@ const EDITOR_TEXTS = {
       pool: "Basen",
       generic: "Ogólny",
     },
+    heat_curve: "Krzywa grzania",
+    heat_curve_slope: "Nachylenie krzywej grzania (number / input_number)",
+    heat_curve_offset: "Przesunięcie krzywej grzania (number / input_number)",
   },
 };
 
@@ -10496,6 +10715,8 @@ const EDITOR_CIRCUIT_FIELDS = [
   "pump",
   "valve",
   "humidity",
+  "heat_curve_slope",
+  "heat_curve_offset",
 ];
 
 /* The form's own name for a room of a circuit (#60): `room_3_entity`, `room_3_name`. */

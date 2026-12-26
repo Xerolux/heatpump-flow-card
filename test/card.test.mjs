@@ -7859,3 +7859,201 @@ test("the editor names the heat source and keeps the kind", async () => {
   assert.equal(unknown.kind, "heatpump", "an unknown kind reads as the heat pump");
   assert.equal(unknown.saved.kind, undefined);
 });
+
+test("a circuit's heat curve button opens sliders and writes only on release", async () => {
+  const result = await page.evaluate(() => {
+    window.serviceCalls = [];
+    window.demoStates["number.curve_slope"] = {
+      entity_id: "number.curve_slope",
+      state: "1.2",
+      attributes: {
+        friendly_name: "Heat curve slope",
+        unit_of_measurement: "",
+        min: 0.2,
+        max: 3,
+        step: 0.1,
+      },
+    };
+    window.demoStates["input_number.curve_shift"] = {
+      entity_id: "input_number.curve_shift",
+      state: "0",
+      attributes: {
+        friendly_name: "Heat curve shift",
+        unit_of_measurement: "°C",
+        min: -5,
+        max: 5,
+        step: 0.5,
+      },
+    };
+    const card = document.createElement("heatpump-flow-card");
+    card.setConfig({
+      type: "custom:heatpump-flow-card",
+      layout: "single",
+      circuits: [
+        {
+          type: "radiator",
+          heat_curve_slope: "number.curve_slope",
+          heat_curve_offset: "input_number.curve_shift",
+        },
+      ],
+    });
+    card.hass = window.makeHass("en");
+    document.body.appendChild(card);
+    const root = card.shadowRoot;
+    const button = root.querySelector(".hpfc-circuit .hpfc-curve-btn");
+    button.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    const pop = root.querySelector(".hpfc-pop");
+    const sliders = [...pop.querySelectorAll(".hpfc-pop-slider")];
+    const before = {
+      title: pop.querySelector(".hpfc-pop-title").textContent,
+      labels: [...pop.querySelectorAll(".hpfc-pop-slider-label")].map((n) => n.textContent),
+      values: [...pop.querySelectorAll(".hpfc-pop-value")].map((n) => n.textContent),
+      ranges: sliders.map((s) => ({ min: s.min, max: s.max, step: s.step, value: s.value })),
+    };
+    sliders[0].value = "2.0";
+    sliders[0].dispatchEvent(new Event("input", { bubbles: true }));
+    const afterInput = {
+      display: pop.querySelectorAll(".hpfc-pop-value")[0].textContent,
+      calls: window.serviceCalls.slice(),
+    };
+    sliders[0].dispatchEvent(new Event("change", { bubbles: true }));
+    sliders[1].value = "-2.3";
+    sliders[1].dispatchEvent(new Event("change", { bubbles: true }));
+    const afterChange = window.serviceCalls.slice();
+    card.remove();
+    return { before, afterInput, afterChange };
+  });
+  assert.equal(result.before.title, "Heat curve");
+  assert.deepEqual(result.before.labels, ["Heat curve slope", "Heat curve shift"]);
+  assert.deepEqual(result.before.values, ["1.2", "0.0 °C"]);
+  assert.deepEqual(result.before.ranges, [
+    { min: "0.2", max: "3", step: "0.1", value: "1.2" },
+    { min: "-5", max: "5", step: "0.5", value: "0" },
+  ]);
+  assert.equal(result.afterInput.display, "2.0");
+  assert.deepEqual(result.afterInput.calls, [], "dragging alone never calls a service");
+  assert.deepEqual(result.afterChange, [
+    { domain: "number", service: "set_value", data: { entity_id: "number.curve_slope", value: 2 } },
+    { domain: "input_number", service: "set_value", data: { entity_id: "input_number.curve_shift", value: -2.5 } },
+  ]);
+  assert.deepEqual(pageErrors, []);
+});
+
+test("unavailable and unknown heat curve entities are disabled and never written", async () => {
+  const result = await page.evaluate(() => {
+    window.serviceCalls = [];
+    window.demoStates["number.curve_slope"] = {
+      entity_id: "number.curve_slope",
+      state: "unavailable",
+      attributes: { min: 0.2, max: 3, step: 0.1 },
+    };
+    window.demoStates["input_number.curve_shift"] = {
+      entity_id: "input_number.curve_shift",
+      state: "unknown",
+      attributes: { min: -5, max: 5, step: 0.5 },
+    };
+    const card = document.createElement("heatpump-flow-card");
+    card.setConfig({
+      type: "custom:heatpump-flow-card",
+      layout: "single",
+      circuits: [{ heat_curve_slope: "number.curve_slope", heat_curve_offset: "input_number.curve_shift" }],
+    });
+    card.hass = window.makeHass("en");
+    document.body.appendChild(card);
+    card.shadowRoot.querySelector(".hpfc-circuit .hpfc-curve-btn").dispatchEvent(
+      new MouseEvent("click", { bubbles: true })
+    );
+    const pop = card.shadowRoot.querySelector(".hpfc-pop");
+    const sliders = [...pop.querySelectorAll(".hpfc-pop-slider")];
+    sliders.forEach((slider) => slider.dispatchEvent(new Event("change", { bubbles: true })));
+    const out = {
+      disabled: sliders.map((s) => s.disabled),
+      values: [...pop.querySelectorAll(".hpfc-pop-value")].map((n) => n.textContent),
+      calls: window.serviceCalls.slice(),
+    };
+    card.remove();
+    return out;
+  });
+  assert.deepEqual(result.disabled, [true, true]);
+  assert.deepEqual(result.values, ["–", "–"]);
+  assert.deepEqual(result.calls, []);
+  assert.deepEqual(pageErrors, []);
+});
+
+test("the heat curve respects controls: false and stays absent when not configured", async () => {
+  const result = await page.evaluate(() => {
+    window.serviceCalls = [];
+    window.moreInfo = [];
+    window.demoStates["number.curve_slope"] = {
+      entity_id: "number.curve_slope",
+      state: "1.2",
+      attributes: { min: 0.2, max: 3, step: 0.1 },
+    };
+    const config = (controls) => ({
+      type: "custom:heatpump-flow-card",
+      layout: "single",
+      controls,
+      circuits: [{ heat_curve_slope: "number.curve_slope" }],
+    });
+    const make = (cfg) => {
+      const card = document.createElement("heatpump-flow-card");
+      card.setConfig(cfg);
+      card.hass = window.makeHass("en");
+      document.body.appendChild(card);
+      return card;
+    };
+    const locked = make(config(false));
+    locked.shadowRoot.querySelector(".hpfc-circuit .hpfc-curve-btn").dispatchEvent(
+      new MouseEvent("click", { bubbles: true })
+    );
+    const lockedOut = {
+      pop: Boolean(locked.shadowRoot.querySelector(".hpfc-pop")),
+      moreInfo: window.moreInfo.slice(),
+      calls: window.serviceCalls.slice(),
+    };
+    locked.remove();
+
+    const plain = make({ ...config(true), circuits: [{}] });
+    const plainOut = { button: Boolean(plain.shadowRoot.querySelector(".hpfc-curve-btn")) };
+    plain.remove();
+    return { lockedOut, plainOut };
+  });
+  assert.equal(result.lockedOut.pop, false);
+  assert.deepEqual(result.lockedOut.moreInfo, ["number.curve_slope"]);
+  assert.deepEqual(result.lockedOut.calls, []);
+  assert.equal(result.plainOut.button, false, "no button without heat curve entities");
+  assert.deepEqual(pageErrors, []);
+});
+
+test("the editor offers heat curve fields and keeps them on a round-trip", async () => {
+  const result = await page.evaluate(() => {
+    const config = {
+      type: "custom:heatpump-flow-card",
+      layout: "single",
+      circuits: [
+        {
+          type: "radiator",
+          heat_curve_slope: "number.curve_slope",
+          heat_curve_offset: "input_number.curve_shift",
+        },
+      ],
+    };
+    const editor = document.createElement("heatpump-flow-card-editor");
+    document.body.appendChild(editor);
+    editor.setConfig(config);
+    editor.hass = window.makeHass("en");
+    const data = editor._toData(config);
+    const schema = editor._schema(data, editor._texts);
+    const circuit = schema.find((row) => row.name === "circuit_1");
+    const grid = circuit.schema.find((row) => row.type === "grid");
+    const names = grid.schema.map((field) => field.name);
+    const saved = editor._toConfig(data).circuits[0];
+    editor.remove();
+    return { names, labels: editor._texts, saved };
+  });
+  assert.ok(result.names.includes("heat_curve_slope"));
+  assert.ok(result.names.includes("heat_curve_offset"));
+  assert.equal(result.saved.heat_curve_slope, "number.curve_slope");
+  assert.equal(result.saved.heat_curve_offset, "input_number.curve_shift");
+  assert.deepEqual(pageErrors, []);
+});

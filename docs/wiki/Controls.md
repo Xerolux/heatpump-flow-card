@@ -13,6 +13,7 @@ dialog.
 | `select`, `input_select` | Opens the option list |
 | `number`, `input_number` | Opens a plus/minus stepper honouring min, max and step |
 | `climate` | Opens the hvac modes together with the target temperature |
+| `heat_curve_slope` / `heat_curve_offset` on a circuit | Curve button opens sliders for the configured `number` / `input_number` entities; writes on release |
 | `water_heater` | Opens the operation modes together with the target temperature |
 | `cover`, `media_player` | Toggles it |
 | `sensor`, `binary_sensor`, everything else | Opens more-info |
@@ -27,7 +28,10 @@ The panel is a small popover anchored to the element you tapped. Close it with
   bottom operates `mode`.
 * **Heating circuit** — the panel operates `entity`, the chip in the corner
   operates `mode`, the pump symbol operates `pump`, the mixer operates `valve`,
-  and each value operates its own entity.
+  and each value operates its own entity. When `heat_curve_slope` or
+  `heat_curve_offset` is configured, the curve button beside the status dot
+  opens a popover with a slider for each value (see
+  [Configuration](Configuration.md#circuits)).
 * **Hot water** — same, plus an optional `boost` chip for a one-time charge.
 * **Buffer tank** — the tank operates `entity`, each layer pill opens its
   sensor.

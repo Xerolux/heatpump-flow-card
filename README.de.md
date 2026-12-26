@@ -43,6 +43,7 @@ die Live-Werte genau dort dar, wo sie hingehören.
   Kreis D: jedes Panel, jede Pumpe und jedes Rohr zeigt den eigenen Zustand –
   und ein Schienenabschnitt endet dort, wo das Wasser endet: am letzten Kreis,
   der zieht.
+* **Heizkurve griffbereit.** Ein Heizkreis kann Steigung und Parallelverschiebung seiner Heizkurve als Regler in einem Popover anbieten, mit Minimum, Maximum, Schrittweite und Einheit der Entität.
 * **Jeder Raum am Kreis hat seine Zeile.** Teilen sich mehrere Thermostate einen
   Heizkreis, listet der Kreis sie auf: wer von ihnen Wärme anfordert, und wie
   warm jeder Raum ist.
