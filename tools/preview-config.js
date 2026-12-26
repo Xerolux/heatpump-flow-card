@@ -512,6 +512,32 @@ window.previewConfigs["combined-storage"] = {
   circuits: [radiators, underfloor],
 };
 
+// A hydraulic separator where the buffer would be (#64): a slim vessel that
+// only decouples the heat pump's loop from the circuits - here with the two
+// loops' own temperatures (#44), the hot water charged by the heat pump ahead
+// of it through its changeover valve, and the defrost countdown.
+window.previewConfigs["hydraulic-separator"] = {
+  type: "custom:heatpump-flow-card",
+  layout: "dhw-dual",
+  title: "A hydraulic separator between the loops",
+  heatpump: {
+    ...heatpump,
+    name: "iDM AERO ALM 6–15",
+    flow_temp: "sensor.heating_flow_temperature",
+    return_temp: "sensor.heating_return_temperature",
+    intermediate_flow_temp: "sensor.intermediate_flow_temperature",
+    intermediate_return_temp: "sensor.intermediate_return_temperature",
+    defrost_in: "sensor.hp_defrost_in",
+  },
+  buffer: { name: "Hydraulic separator", separator: true },
+  dhw: {
+    ...window.previewConfigs["dhw-dual"].dhw,
+    source: "heatpump",
+    changeover_valve: "sensor.hp_active_mode",
+  },
+  circuits: [radiators, underfloor],
+};
+
 // Hot water without a tank of its own (#64): a fresh-water station heats the
 // drinking water on demand, so the panel draws a heat exchanger in the tank's
 // place - here fed from the buffer, the way a station usually takes its heat.

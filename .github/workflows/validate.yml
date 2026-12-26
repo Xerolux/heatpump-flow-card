@@ -5,7 +5,11 @@ on:
     branches: [main]
   pull_request:
   schedule:
+    # weekly: dependencies and browsers move under a card that did not
     - cron: "0 4 * * 1"
+    # nightly: the drawing is measured again in every language and theme,
+    # so a drift in a browser's text metrics is seen before a release
+    - cron: "17 3 * * *"
   workflow_dispatch:
 
 jobs:

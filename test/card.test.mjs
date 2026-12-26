@@ -7180,3 +7180,142 @@ test("the editor offers the combined storage and keeps it (#64)", async () => {
   assert.equal(result.plainData, false, "a buffer is the default");
   assert.equal(result.plain, false, "and it is not written down");
 });
+
+test("a hydraulic separator is a slim vessel without layers, between the loops (#64)", async () => {
+  await page.goto(`${previewUrl}?layout=hydraulic-separator`);
+  const result = await page.evaluate(() => {
+    const read = (patch, layout, states) => {
+      const card = document.createElement("heatpump-flow-card");
+      const preview = window.previewConfigs["hydraulic-separator"];
+      card.setConfig({ ...preview, ...patch, ...(layout ? { layout } : {}) });
+      document.body.appendChild(card);
+      const hass = window.makeHass("en");
+      card.hass = states ? { ...hass, states: { ...hass.states, ...states } } : hass;
+      const root = card.shadowRoot;
+      const bb = (node) => {
+        const b = node.getBBox();
+        return { x: b.x, y: b.y, w: b.width, h: b.height };
+      };
+      const pipe = (part) => {
+        const group = root.querySelector(`.hpfc-pipe-group[data-part="${part}"]`);
+        const path = group.querySelector(".hpfc-pipe");
+        const start = path.getPointAtLength(0);
+        const end = path.getPointAtLength(path.getTotalLength());
+        return { start: { x: start.x, y: start.y }, end: { x: end.x, y: end.y } };
+      };
+      // the vessel is the tank with a title; the hot water's has none
+      const tank = [...root.querySelectorAll(".hpfc-nodes > .hpfc-tank")].find((node) =>
+        node.querySelector(".hpfc-title")
+      );
+      const title = tank.querySelector(".hpfc-title").textContent;
+      const body = bb(tank.querySelector(".hpfc-tank-fill"));
+      const unparted = [...root.querySelectorAll(".hpfc-pipe-group:not([data-part])")].map((group) => {
+        const path = group.querySelector(".hpfc-pipe");
+        const start = path.getPointAtLength(0);
+        const end = path.getPointAtLength(path.getTotalLength());
+        return { start: { x: start.x, y: start.y }, end: { x: end.x, y: end.y } };
+      });
+      const out = {
+        title,
+        body,
+        pills: tank.querySelectorAll(".hpfc-tank-pill").length,
+        bubbles: tank.querySelectorAll(".hpfc-bubbles").length,
+        toTank: unparted[0],
+        fromTank: unparted[1],
+        trunk: pipe("flow-trunk"),
+        trunkReturn: pipe("return-trunk"),
+        valve: Boolean(root.querySelector(".hpfc-diverter")),
+        valveNeedle: root.querySelector(".hpfc-diverter-needle")
+          ? {
+              known: root.querySelector(".hpfc-diverter-needle").classList.contains("hpfc-known"),
+              turn: root.querySelector(".hpfc-diverter-needle").style.transform,
+            }
+          : null,
+        defrost: [...root.querySelectorAll(".hpfc-status-chip text")].map((node) => node.textContent),
+        flowDhw: pipe("flow-dhw"),
+      };
+      card.remove();
+      return out;
+    };
+    const preview = window.previewConfigs["hydraulic-separator"];
+    return {
+      separator: read({}),
+      narrow: read({}, "narrow"),
+      heating: read({ dhw: { ...preview.dhw, changeover_valve: "sensor.hp_status_heating" } }),
+      wordless: read(
+        { dhw: { ...preview.dhw, changeover_valve: "sensor.hp_active_mode" } },
+        undefined,
+        { "sensor.hp_active_mode": { state: "pending", attributes: {} } }
+      ),
+      noValve: read({ dhw: { ...preview.dhw, changeover_valve: undefined } }),
+      buffer: read({ buffer: {} }),
+    };
+  });
+
+  const near = (a, b, why) => assert.ok(Math.abs(a - b) < 0.6, `${why}: ${a} vs ${b}`);
+  const { separator } = result;
+  // A slim vessel in the buffer's column, named for what it is, without
+  // layers or shimmer - and everything that connects to it at its edges.
+  assert.equal(separator.title, "Hydraulic separator");
+  assert.equal(separator.body.w, 44);
+  assert.equal(separator.pills, 0);
+  assert.equal(separator.bubbles, 0);
+  near(separator.toTank.end.x, separator.body.x, "the heat pump's flow enters the vessel's left edge");
+  near(separator.fromTank.start.x, separator.body.x, "and its return leaves it there");
+  near(separator.trunk.start.x, separator.body.x + separator.body.w, "the distributor leaves its right edge");
+  near(separator.trunkReturn.end.x, separator.body.x + separator.body.w);
+  // The valve on the hot water's lane: heating points it back to the buffer,
+  // hot water towards the tank, a wordless valve leaves it at rest.
+  assert.equal(separator.valve, true);
+  assert.equal(separator.valveNeedle.known, true);
+  assert.equal(separator.valveNeedle.turn, "", "hot water: along the lane to the tank");
+  assert.equal(result.heating.valveNeedle.turn, "rotate(90deg)", "heating: back towards the buffer");
+  assert.equal(result.wordless.valveNeedle.known, false, "a word the card does not know hides the needle");
+  assert.ok(result.narrow.valve, "upright on the rising pipe in one column");
+  assert.equal(result.noValve.valve, true, "the symbol is drawn without a valve too");
+  assert.equal(result.noValve.valveNeedle.known, false);
+  // The defrost countdown says its unit when the controller gives a bare count.
+  assert.deepEqual(separator.defrost, ["Defrost in: 38 min"]);
+  // A buffer in its place is a buffer.
+  assert.notEqual(result.buffer.title, "Hydraulic separator");
+  assert.equal(result.buffer.pills > 0, true);
+  assert.equal(result.buffer.bubbles > 0, true);
+  assert.deepEqual(pageErrors, []);
+});
+
+test("the editor offers the hydraulic separator and the defrost countdown (#64)", async () => {
+  await page.goto(`${previewUrl}?layout=hydraulic-separator`);
+  const result = await page.evaluate(() => {
+    const editor = document.createElement("heatpump-flow-card-editor");
+    const config = {
+      type: "custom:heatpump-flow-card",
+      layout: "dhw-dual",
+      heatpump: { defrost_in: "sensor.hp_defrost_in" },
+      buffer: { separator: true },
+    };
+    editor.setConfig(config);
+    editor.hass = window.makeHass("de");
+    const data = editor._toData(config);
+    const schema = editor._schema(data, editor._texts);
+    const buffer = schema.find((section) => section.name === "buffer");
+    const names = (section) =>
+      section.schema.flatMap((row) => (row.type === "grid" ? row.schema.map((f) => f.name) : [row.name]));
+    const row = buffer.schema.find((section) => section.name === "separator");
+    const plain = editor._toData({ ...config, buffer: {}, heatpump: {} });
+    return {
+      data: data.buffer.separator,
+      roundTrip: editor._toConfig(data),
+      label: row.label,
+      hpFields: names(schema.find((section) => section.name === "heatpump")),
+      plainData: plain.buffer.separator,
+      plain: "separator" in editor._toConfig(plain).buffer,
+    };
+  });
+  assert.equal(result.data, true);
+  assert.equal(result.roundTrip.buffer.separator, true);
+  assert.equal(result.roundTrip.heatpump.defrost_in, "sensor.hp_defrost_in");
+  assert.equal(result.label, "Hydraulikweiche");
+  assert.ok(result.hpFields.includes("defrost_in"), "the heat pump editor is missing defrost_in");
+  assert.equal(result.plainData, false);
+  assert.equal(result.plain, false);
+});

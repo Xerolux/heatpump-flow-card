@@ -35,7 +35,7 @@ const arg = (name, fallback) => {
 const layouts = [
   "wood-stove", "extras", "dhw-dual", "pv-dual", "circuits", "advanced", "compact", "single",
   "cooling", "dual", "full", "electrics", "energy-flow", "energy-hub", "narrow", "intermediate",
-  "dhw-from-heatpump", "dhw-station", "combined-storage",
+  "dhw-from-heatpump", "dhw-station", "combined-storage", "hydraulic-separator",
 ];
 // Every language the card speaks: its words are not the same length.
 const languages = ["en", "de", "fr", "it", "nl", "pl"];
@@ -106,6 +106,7 @@ const detect = () => {
     [".hpfc-device-surface", "device plate"],
     [".hpfc-pump-body", "pump"],
     [".hpfc-valve-body", "valve"],
+    [".hpfc-diverter-body", "diverter"],
     ["circle.hpfc-status", "status dot"],
   ]) {
     for (const node of root.querySelectorAll(selector)) {
