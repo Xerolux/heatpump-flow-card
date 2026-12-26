@@ -7680,3 +7680,182 @@ test("the diagnostic report reaches the clipboard, with or without the browser's
   });
   assert.deepEqual(pageErrors, []);
 });
+
+test("a boiler, a pellet boiler and a district heating exchanger are drawn in the heat pump's place", async () => {
+  await page.goto(`${previewUrl}?layout=dual`);
+  const result = await page.evaluate(() => {
+    const mount = (heatpump, extra) => {
+      const card = document.createElement("heatpump-flow-card");
+      card.setConfig({ type: "custom:heatpump-flow-card", layout: "full", heatpump, ...(extra || {}) });
+      document.body.appendChild(card);
+      card.hass = window.makeHass("de");
+      return card;
+    };
+    const look = (card) => {
+      const root = card.shadowRoot;
+      const hp = root.querySelector(".hpfc-heatpump");
+      const burner = hp.querySelector(".hpfc-burner");
+      return {
+        title: hp.querySelector(".hpfc-title").textContent,
+        fan: Boolean(hp.querySelector(".hpfc-fan")),
+        steam: Boolean(hp.querySelector(".hpfc-steam")),
+        burner: Boolean(burner),
+        lit: burner ? burner.classList.contains("hpfc-on") : null,
+        tray: hp.querySelectorAll(".hpfc-pellet-tray").length,
+        pellets: hp.querySelectorAll(".hpfc-pellet").length,
+        grille: hp.querySelectorAll(".hpfc-grille").length,
+        plates: hp.querySelectorAll(".hpfc-hx-plate").length,
+        ring: hp.querySelectorAll(".hpfc-fan-ring").length,
+        platesLit: Boolean(hp.querySelector(".hpfc-hx.hpfc-on")),
+        bus: {
+          flame: root.querySelectorAll(".hpfc-eglyph-heatpump .hpfc-flame-outer").length,
+          plates: root.querySelectorAll(".hpfc-eglyph-heatpump .hpfc-hx-plate").length,
+          fan: root.querySelectorAll(".hpfc-eglyph-heatpump .hpfc-fan-ring").length,
+        },
+      };
+    };
+    const stop = (card, entity) => {
+      const hass = window.makeHass("de");
+      hass.states = { ...hass.states, [entity]: { state: "off", attributes: {} } };
+      card.hass = hass;
+    };
+    const base = { power: "sensor.boiler_power", flow_temp: "sensor.boiler_flow_temperature" };
+    const bus = { power: "sensor.pv_power", grid_power: "sensor.grid_power" };
+
+    // The heat pump, as before: fan, steam while it runs, no flame.
+    const heatpump = mount({ ...base, state_entity: "binary_sensor.compressor" }, { pv: bus });
+    const pump = { ...look(heatpump), named: heatpump._config.heatpump.kind };
+    heatpump.remove();
+
+    // A boiler: the flame instead of the fan, lit while the burner runs, the
+    // cabinet's grille kept - and no steam, for there is no air side.
+    const boiler = mount({ ...base, kind: "boiler", state_entity: "binary_sensor.burner_running" }, { pv: bus });
+    const lit = look(boiler);
+    stop(boiler, "binary_sensor.burner_running");
+    const out = look(boiler);
+    const report = boiler.diagnosticReport();
+    boiler.remove();
+
+    // A pellet boiler burns from a tray where the grille was.
+    const pellet = mount({ ...base, kind: "pellet", state_entity: "binary_sensor.burner_running" });
+    const tray = look(pellet);
+    pellet.remove();
+
+    // A district heating station: the exchanger in the fan's ring.
+    const district = mount(
+      { ...base, kind: "district", name: "Stadtwerke", state_entity: "binary_sensor.district_station_running" },
+      { pv: bus }
+    );
+    const exchanger = look(district);
+    stop(district, "binary_sensor.district_station_running");
+    const cold = look(district);
+    district.remove();
+
+    // A name of its own wins over the kind's; an unknown kind is the heat pump.
+    const named = mount({ ...base, kind: "pellet", name: "Kessel im Keller" });
+    const namedTitle = look(named).title;
+    named.remove();
+    const other = mount({ ...base, kind: "nuclear", state_entity: "binary_sensor.compressor" });
+    const unknown = look(other);
+    other.remove();
+
+    return { pump, lit, out, tray, exchanger, cold, namedTitle, unknown, report };
+  });
+
+  assert.equal(result.pump.title, "Wärmepumpe");
+  assert.equal(result.pump.fan, true);
+  assert.equal(result.pump.burner, false);
+  assert.equal(result.pump.named, undefined, "the heat pump is not written down");
+  assert.deepEqual(result.pump.bus, { flame: 0, plates: 0, fan: 1 });
+
+  assert.equal(result.lit.title, "Heizkessel", "the panel is named after what makes the heat");
+  assert.equal(result.lit.fan, false);
+  assert.equal(result.lit.burner, true);
+  assert.equal(result.lit.lit, true, "the flame burns while the burner runs");
+  assert.equal(result.out.lit, false, "and goes out with it");
+  assert.equal(result.lit.steam, false, "no air side, no steam");
+  assert.equal(result.lit.grille, 4, "the cabinet keeps its grille");
+  assert.equal(result.lit.tray, 0);
+  assert.deepEqual(result.lit.bus, { flame: 1, plates: 0, fan: 0 }, "the bus shows the boiler's flame");
+
+  assert.equal(result.tray.title, "Pelletkessel");
+  assert.equal(result.tray.tray, 1);
+  assert.equal(result.tray.pellets, 4);
+  assert.equal(result.tray.grille, 0, "the tray stands where the grille was");
+  assert.equal(result.tray.lit, true);
+
+  assert.equal(result.exchanger.title, "Stadtwerke", "a name of its own wins");
+  assert.equal(result.exchanger.plates, 6);
+  assert.equal(result.exchanger.ring, 1, "the exchanger sits in the fan's ring");
+  assert.equal(result.exchanger.fan, false);
+  assert.equal(result.exchanger.platesLit, true);
+  assert.equal(result.cold.platesLit, false, "the plates go dark when the station stops drawing");
+  assert.deepEqual(result.exchanger.bus, { flame: 0, plates: 3, fan: 1 }, "the bus shows the exchanger in its ring");
+
+  assert.equal(result.namedTitle, "Kessel im Keller");
+  assert.equal(result.unknown.fan, true, "an unknown kind is the heat pump");
+
+  assert.match(result.report, /\nHeat source: boiler\n/);
+  assert.deepEqual(pageErrors, []);
+});
+
+test("the editor names the heat source and keeps the kind", async () => {
+  await page.goto(`${previewUrl}?layout=dual`);
+  const result = await page.evaluate(() => {
+    const editor = document.createElement("heatpump-flow-card-editor");
+    editor.hass = window.makeHass("de");
+    const round = (heatpump) => {
+      editor.setConfig({ type: "custom:heatpump-flow-card", heatpump });
+      const data = editor._toData(editor._config);
+      const schema = editor._schema(data, editor._texts);
+      const section = schema.find((row) => row.name === "heatpump");
+      const fields = section.schema.flatMap((row) => (row.type === "grid" ? row.schema.map((field) => field.name) : [row.name]));
+      const kindRow = section.schema.find((row) => row.name === "kind");
+      const saved = editor._toConfig(data).heatpump;
+      return {
+        kind: data.heatpump.kind,
+        saved,
+        title: section.title,
+        icon: section.icon,
+        hasKind: fields.includes("kind"),
+        hasFan: fields.includes("fan"),
+        options: kindRow.selector.select.options.map((option) => option.label),
+      };
+    };
+    return {
+      plain: round({ fan: false }),
+      boiler: round({ kind: "boiler", fan: false }),
+      pellet: round({ kind: "pellet" }),
+      district: round({ kind: "district", power: "sensor.boiler_power" }),
+      unknown: round({ kind: "nuclear" }),
+    };
+  });
+  const { plain, boiler, pellet, district, unknown } = result;
+  // The select always has a value; the heat pump is not written down.
+  assert.equal(plain.kind, "heatpump");
+  assert.equal(plain.saved.fan, false, "the fan stays where it was");
+  assert.equal(plain.saved.kind, undefined);
+  assert.equal(plain.title, "Wärmepumpe");
+  assert.equal(plain.icon, "mdi:heat-pump");
+  assert.equal(plain.hasKind, true, "the kind is always offered");
+  assert.equal(plain.hasFan, true, "and the fan switch with the outdoor unit");
+  assert.deepEqual(plain.options, [
+    "Wärmepumpe",
+    "Heizkessel — Gas, Öl oder Holz",
+    "Pelletkessel",
+    "Fernwärme — ein Wärmetauscher",
+  ]);
+  // A boiler keeps its kind, loses the fan it has not, and names its section.
+  assert.equal(boiler.kind, "boiler");
+  assert.equal(boiler.saved.kind, "boiler");
+  assert.equal(boiler.saved.fan, undefined, "the fan belongs to the outdoor unit alone");
+  assert.equal(boiler.title, "Heizkessel");
+  assert.equal(boiler.icon, "mdi:fire");
+  assert.equal(boiler.hasFan, false);
+  assert.equal(pellet.title, "Pelletkessel");
+  assert.equal(district.title, "Fernwärme");
+  assert.equal(district.icon, "mdi:home-city");
+  assert.equal(district.saved.power, "sensor.boiler_power");
+  assert.equal(unknown.kind, "heatpump", "an unknown kind reads as the heat pump");
+  assert.equal(unknown.saved.kind, undefined);
+});
