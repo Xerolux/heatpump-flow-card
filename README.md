@@ -58,7 +58,7 @@ live values right where they belong on the drawing.
   YAML too — with a diagnostic report for an issue, one button away.
 * **Nothing is mandatory.** Leave a sensor out and the card simply draws that
   spot empty instead of breaking.
-* German and English labels — plus French, Italian, Dutch and Polish since
+* German and English labels — plus French, Italian, Dutch, Polish and Czech since
   1.15.0, with English as the fallback for anything a translation has not
   reached yet — light and dark theme, and it respects
   `prefers-reduced-motion`.
