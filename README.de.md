@@ -122,6 +122,12 @@ und kreuzt über dem Speicher, der Verteiler bleibt den Heizkreisen allein**
 
 ![Warmwasser von der Wärmepumpe](docs/images/dhw-from-heatpump.png)
 
+**Kombispeicher (#64) – ein Tank, dessen obere Zone das Warmwasser hält und
+deren untere Zone der Heizpuffer ist; das Warmwasser-Panel zeigt, was die Zone
+verlässt**
+
+![Kombispeicher](docs/images/combined-storage.png)
+
 **`pv-dual` – mit Photovoltaik, ohne Solarthermie**
 
 ![pv-dual](docs/images/pv-dual.png)
@@ -419,12 +425,21 @@ zuletzt der Zustand von `entity` ausgewertet.
 
 ### `buffer`
 
-`name`, `entity`, `top`, `middle`, `bottom`, `charge`, `heater`, `heater_power`,
-`heater_temp`, `heater_mode`
+`name`, `entity`, `combined`, `top`, `middle`, `bottom`, `charge`, `heater`,
+`heater_power`, `heater_temp`, `heater_mode`
 
 Der Speicher wird mit einem Verlauf zwischen den Schichttemperaturen gefüllt.
 `charge` erscheint unter dem Namen. Mit `buffer: false` speist die Wärmepumpe
 die Heizkreise direkt.
+
+`combined: true` ist ein Kombispeicher: ein Tank, dessen obere Zone das
+Warmwasser hält und dessen untere Zone der Heizpuffer ist (#64). Der Tank wird
+mit zwei Zonen und einer gestrichelten Linie dazwischen gezeichnet – die
+Schichtsensoren des `dhw`-Abschnitts sind die Pillen der oberen Zone, die des
+Puffers die der unteren. Die Wärmepumpe lädt oben, die Heizkreise ziehen unter
+der Linie, und das Warmwasser-Panel zeigt einen Hahn an einem Rohr aus der Zone
+statt eines eigenen Tanks. Ein Heizstab in einer der Zonen nimmt ein Band am
+Grund der Zone.
 
 ### `dhw`
 
@@ -465,7 +480,9 @@ integriertes Modul nach Bedarf erwärmt. Das Panel zeichnet dann an Stelle des
 Speichers einen Plattenwärmetauscher, gefärbt nach seiner Austrittstemperatur
 und leuchtend, solange die Station arbeitet; `temp` ist der Wert, ein
 benannter Schichtsensor wird zum eigenen Wert. `source` entscheidet weiter,
-woher die Station ihre Wärme nimmt.
+woher die Station ihre Wärme nimmt. Bei einem Kombispeicher umreißt
+`type: tank_in_tank` den Innentank, der das Trinkwasser in der Warmwasserzone
+hält.
 
 ### `pv` / `solar`
 
@@ -651,7 +668,7 @@ ihrem Celsius-Pendant gefärbt.
   Karte im Browser, ganz ohne Home Assistant
 * **[Wiki](https://github.com/Xerolux/heatpump-flow-card/wiki)** – Installation,
   alle Optionen, Bedienung, Problemlösung, Entwicklung
-* **[Beispiele](examples)** – siebzehn fertige Konfigurationen, darunter ein
+* **[Beispiele](examples)** – achtzehn fertige Konfigurationen, darunter ein
   komplettes Dashboard
 
 ## Entwicklung

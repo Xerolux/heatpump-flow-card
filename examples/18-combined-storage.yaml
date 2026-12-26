@@ -1,0 +1,61 @@
+# A combined (layered) storage: one tank whose top zone holds the hot water
+# and whose lower zone is the heating buffer (#64). The heat pump charges the
+# top, the heating circuits draw from below the line, and the hot-water panel
+# shows what leaves the zone - a tap instead of a tank.
+#
+#   buffer.combined: true   draws the buffer as two zones. The `dhw` section
+#                           describes the top zone: its layer sensors are the
+#                           zone's pills, its target and pump its readouts.
+#
+# `dhw.source` has nothing to decide here - the hot water is in the tank. A
+# fresh-water station on such a storage (`dhw.type: station`) keeps its heat
+# exchanger in the panel and takes its heat from the zone.
+type: custom:heatpump-flow-card
+layout: dhw-dual
+title: Combined storage
+
+heatpump:
+  name: Heat pump
+  entity: switch.heat_pump
+  state_entity: binary_sensor.compressor
+  power: sensor.hp_power
+  cop: sensor.hp_cop
+  flow_temp: sensor.hp_flow_temperature
+  return_temp: sensor.hp_return_temperature
+  outside_temp: sensor.outside_temperature
+  # The valve that routes the heat pump to the zone or the circuits (#58)
+  changeover_valve: sensor.changeover_valve
+
+buffer:
+  name: Combined storage 750 l
+  combined: true                # the hot water lives in this tank's top zone
+  # the heating zone, below the line
+  top: sensor.buffer_heating_top
+  middle: sensor.buffer_middle
+  bottom: sensor.buffer_bottom
+  charge: sensor.buffer_charge
+  heater: switch.backup_heater  # an element in the heating zone
+  heater_power: sensor.backup_heater_power
+
+dhw:
+  name: Hot water
+  entity: water_heater.hot_water
+  temp: sensor.dhw_temperature
+  top: sensor.dhw_top            # the hot-water zone's layers
+  bottom: sensor.dhw_bottom
+  target_temp: number.dhw_setpoint
+  flow_rate: sensor.dhw_flow_rate
+
+circuits:
+  - name: Radiators
+    type: radiator
+    flow_temp: sensor.circuit_a_flow
+    return_temp: sensor.circuit_a_return
+    room_temp: sensor.living_room_temperature
+    pump: binary_sensor.circuit_a_pump
+  - name: Underfloor heating
+    type: underfloor
+    flow_temp: sensor.circuit_b_flow
+    return_temp: sensor.circuit_b_return
+    room_temp: sensor.bathroom_temperature
+    pump: binary_sensor.circuit_b_pump

@@ -152,6 +152,37 @@ jeder positive Wert).
 Nur `top` und `bottom` konfiguriert → zwei Pillen. Gar nichts → drei leere.
 `buffer: false` verrohrt die Wärmepumpe direkt auf die Heizkreise.
 
+**Kombispeicher (#64).** Ein Schichtspeicher ist ein Tank für beides: Das
+Trinkwasser liegt in seiner oberen Zone – im Innentank oder in einer
+Schlange –, das Heizwasser darunter. `combined: true` zeichnet ihn so: zwei
+Zonen in einer Kontur, getrennt durch eine gestrichelte Linie, jede mit ihrem
+Namen und ihren Pillen.
+
+```yaml
+buffer:
+  combined: true
+  top: sensor.buffer_heating_top       # die Heizzone
+  bottom: sensor.buffer_bottom
+dhw:
+  temp: sensor.dhw_temperature          # die Warmwasserzone
+  top: sensor.dhw_top
+```
+
+Die Wärmepumpe lädt in die obere Zone; die Heizkreise ziehen unter der Linie,
+der Verteiler verlässt den Tank dort. Das Warmwasser-Panel hat hier keinen
+eigenen Tank – es zeigt einen Hahn an dem einen Rohr, das das Warmwasser aus
+der Zone führt, bewegung, solange Wasser gezapft oder die Zirkulation läuft.
+Eine Frischwasserstation am Speicher (`type: station`) behält ihren
+Wärmetauscher im Panel und bekommt ihre Rückführung in die Zone, ebenso eine
+Warmwasser-`circulation`. Der Tank wächst für seine Zonen: nie unter 330
+Einheiten, 400, wo die Warmwasserzone drei Schichten trägt. Ein Heizstab in
+einer der Zonen nimmt ein Band am Grund der Zone, die Pillen den Raum darüber;
+wo sie dort nicht passen, entfällt der Heizstab. `dhw.source` hat nichts zu
+entscheiden – das Warmwasser liegt im Tank. Im `narrow` liegt das Panel über
+der Anlage, an dem einen Rohr, das aus der Zone aufsteigt. Liegt das Trinkwasser
+in einem Innentank in der Zone statt in einer Schlange, umreißt
+`dhw: { type: tank_in_tank }` diesen Tank in der Zone.
+
 ## dhw
 
 `name`, `entity`, `source` (`heatpump` zeichnet den Tank als von der

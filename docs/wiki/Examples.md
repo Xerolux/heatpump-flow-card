@@ -24,6 +24,30 @@ and can be pasted into a manual card editor as they are.
 | `16-several-rooms.yaml` | Every room on one heating circuit: five thermostats listed with their demand and their temperature |
 =======
 | `17-hot-water-from-the-heat-pump.yaml` | A hydraulic station: hot water charged by the heat pump itself, ahead of the buffer, the buffer left to the heating circuits — and, commented, hot water without a tank |
+| `18-combined-storage.yaml` | A combined storage: one tank whose top zone holds the hot water, its lower zone the heating water, an element in the heating zone |
+
+## A combined storage
+
+![A combined storage](https://raw.githubusercontent.com/Xerolux/heatpump-flow-card/main/docs/images/combined-storage.png)
+
+`18-combined-storage.yaml` is a layered storage: the drinking water in the
+tank's top zone, the heating water below it. One switch, and the `dhw` section
+describes the zone:
+
+```yaml
+buffer:
+  combined: true
+  top: sensor.buffer_heating_top      # the heating zone
+  bottom: sensor.buffer_bottom
+  heater: switch.backup_heater        # an element in the heating zone
+dhw:
+  temp: sensor.dhw_temperature        # the hot-water zone
+  top: sensor.dhw_top
+  bottom: sensor.dhw_bottom
+```
+
+The rest of the file is an ordinary `dhw-dual` card with the changeover valve
+of #58 named.
 
 ## Every circuit keeps its own state
 
