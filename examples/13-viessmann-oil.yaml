@@ -12,6 +12,8 @@ layout: dual
 
 heatpump:
   name: Oil boiler
+  # drawn as what it is - a cabinet with a flame, not an outdoor unit (#42)
+  kind: boiler
   # burner contact: decides whether the unit is running
   state_entity: binary_sensor.heizungskeller_viessmann_heizung_brenner
   mode: select.betriebsart_m1

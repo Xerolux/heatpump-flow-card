@@ -50,6 +50,10 @@ die Live-Werte genau dort dar, wo sie hingehören.
   Minute fest, was die Anlage tat – Heizen, Warmwasser, Abtauen, Kühlen,
   Bereitschaft –, im Browser, solange das Dashboard offen ist, und zeichnet
   es als Streifen mit den Stunden und der Zeit je Zustand.
+* **Jeder Wärmeerzeuger.** `heatpump.kind` zeichnet, was die Wärme erzeugt, wo
+  es keine Wärmepumpe ist – die Flamme eines Kessels, einen Pelletkessel mit
+  seiner Schale, einen Fernwärmetauscher –, in jedem Layout, der Rest der Anlage
+  unverändert.
 * **Eine Vorbelegung für die IDM-Wärmepumpe.** `preset: idm` verdrahtet eine
   Karte mit dem, was die Integration veröffentlicht – wie das Gerät auch
   heißt; im visuellen Editor füllt sie das Formular, sobald sie gewählt ist.
@@ -147,6 +151,16 @@ Warmwasserbahn**
 Bereitschaft, Minute für Minute, mit den Uhrzeiten und der Zeit je Zustand**
 
 ![Die letzten 24 Stunden](docs/images/timeline.png)
+
+**Ein Pelletkessel – eine Flamme über einer Schale Pellets statt des
+Außengeräts, brennend, während der Kessel läuft**
+
+![Ein Pelletkessel](docs/images/boiler.png)
+
+**Fernwärme – der Wärmetauscher im Ring des Ventilators; die Leitung des Netzes
+gibt ihre Wärme an die des Hauses ab**
+
+![Fernwärme](docs/images/district-heating.png)
 
 **`pv-dual` – mit Photovoltaik, ohne Solarthermie**
 
@@ -729,7 +743,7 @@ ihrem Celsius-Pendant gefärbt.
   Karte im Browser, ganz ohne Home Assistant
 * **[Wiki](https://github.com/Xerolux/heatpump-flow-card/wiki)** – Installation,
   alle Optionen, Bedienung, Problemlösung, Entwicklung
-* **[Beispiele](examples)** – zwanzig fertige Konfigurationen, darunter ein
+* **[Beispiele](examples)** – einundzwanzig fertige Konfigurationen, darunter ein
   komplettes Dashboard
 
 ## Entwicklung

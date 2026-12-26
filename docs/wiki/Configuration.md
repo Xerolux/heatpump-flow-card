@@ -85,7 +85,8 @@ its clipboard, the report goes to the browser's console instead.
 
 | Option | Description |
 | --- | --- |
-| `name` | Label, defaults to “Heat pump” |
+| `kind` | What makes the heat: `boiler` (gas, oil or wood), `pellet` or `district` — the unit is drawn as what it is and the panel named after it; see below |
+| `name` | Label, defaults to “Heat pump” — or to the kind's own name |
 | `entity` | Tapping the panel operates this entity |
 | `state_entity` | Decides whether the heat pump counts as running |
 | `mode` | Operating mode chip; a `select` or `climate` entity makes it a mode picker |
@@ -174,6 +175,25 @@ watt-hours, so two `W` sensors make a working `spf`.
 `power_threshold` → `compressor` above 0 → the state of `entity` → the text of
 `mode`. The answer decides whether the fan turns and whether the pipes to the
 tank flow.
+
+### Other heat sources
+
+```yaml
+heatpump:
+  kind: boiler    # or pellet, or district
+```
+
+Where the heat comes from something other than a heat pump, the unit is drawn
+as what it is, on every layout: `boiler` is a gas, oil or wood boiler — the
+cabinet with a flame in the fan's place, lit while the unit runs, the grille
+kept —, `pellet` a pellet boiler whose flame burns from a tray of pellets where
+the grille was, `district` a district heating station whose heat exchanger sits
+in the fan's ring, its plates lit while the station draws. There is no air side
+on any of them, so no steam is ever drawn; the fan switch (`fan`) belongs to the
+outdoor unit alone and is not written down beside another kind. The panel's
+default name follows the kind, the energy bus shows the same symbol, and the
+readouts, the pipes, the buffer, the hot water and the circuits stay as they
+are — a `compressor` field relabelled is a good place for a primary flow.
 
 ## buffer
 

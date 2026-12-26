@@ -8,7 +8,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const out = resolve(here, "..", "docs", "images");
 mkdirSync(out, { recursive: true });
 
-const layouts = ["compact", "single", "dual", "dhw-dual", "pv-dual", "full", "cooling", "advanced", "circuits", "extras", "electrics", "energy-flow", "energy-hub", "narrow", "intermediate", "dhw-from-heatpump", "dhw-station", "combined-storage", "hydraulic-separator", "timeline"];
+const layouts = ["compact", "single", "dual", "dhw-dual", "pv-dual", "full", "cooling", "advanced", "circuits", "extras", "electrics", "energy-flow", "energy-hub", "narrow", "intermediate", "dhw-from-heatpump", "dhw-station", "combined-storage", "hydraulic-separator", "timeline", "boiler", "district-heating"];
 const candidate = process.env.CHROMIUM_PATH || "/opt/pw-browsers/chromium";
 const browser = await chromium.launch(existsSync(candidate) ? { executablePath: candidate } : {});
 const errors = [];

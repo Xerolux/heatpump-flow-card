@@ -1,0 +1,36 @@
+# A district heating station instead of a heat pump: the network's loop hands
+# its heat to the house's across a heat exchanger, drawn in the outdoor unit's
+# ring - `heatpump.kind: district`. The readouts, the pipes, the buffer, the
+# hot water and the circuits stay as they are on any plant; the panel is named
+# after its kind where it is not named by hand.
+type: custom:heatpump-flow-card
+title: District heating
+layout: dhw-dual
+
+heatpump:
+  kind: district
+  # the station's pump decides whether it counts as running
+  state_entity: binary_sensor.district_heating_station_pump
+  power: sensor.district_heating_power
+  flow_temp: sensor.district_heating_flow_temperature
+  return_temp: sensor.district_heating_return_temperature
+  # the network's own flow, where a heat pump has its compressor - named for
+  # what it is
+  compressor:
+    entity: sensor.district_heating_primary_flow
+    name: Primary flow
+  mode: select.district_heating_mode
+
+dhw:
+  temp: sensor.dhw_temperature
+  target_temp: number.dhw_setpoint
+  pump: binary_sensor.dhw_pump
+
+circuits:
+  - name: Radiators
+    type: radiator
+    flow_temp: sensor.radiators_flow_temp
+    return_temp: sensor.radiators_return_temp
+    room_temp: sensor.living_room_temperature
+    target_temp: number.living_room_setpoint
+    pump: binary_sensor.radiators_pump

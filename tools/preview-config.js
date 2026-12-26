@@ -458,6 +458,60 @@ window.previewConfigs.timeline = {
   circuits: [radiators, underfloor],
 };
 
+// A pellet boiler in the heat pump's place: a flame over a tray of pellets,
+// lit while the burner runs. The readouts, the pipes and the circuits stay as
+// they are; the panel is named after what makes the heat.
+window.previewConfigs.boiler = {
+  type: "custom:heatpump-flow-card",
+  layout: "dhw-dual",
+  title: "Pellet boiler",
+  heatpump: {
+    kind: "pellet",
+    state_entity: "binary_sensor.burner_running",
+    power: "sensor.boiler_power",
+    flow_temp: "sensor.boiler_flow_temperature",
+    return_temp: "sensor.boiler_return_temperature",
+    outside_temp: "sensor.outside_temperature",
+  },
+  buffer,
+  dhw: {
+    name: "Hot water",
+    entity: "switch.hot_water",
+    temp: "sensor.dhw_temperature",
+    target_temp: "number.dhw_setpoint",
+    pump: "binary_sensor.dhw_pump",
+    flow_rate: "sensor.dhw_flow_rate",
+  },
+  circuits: [radiators, underfloor],
+};
+
+// A district heating station: a heat exchanger in the outdoor unit's ring,
+// the network's loop handing its heat to the house's across the plates. The
+// primary flow stands in the readout the compressor would have.
+window.previewConfigs["district-heating"] = {
+  type: "custom:heatpump-flow-card",
+  layout: "dhw-dual",
+  title: "District heating",
+  heatpump: {
+    kind: "district",
+    state_entity: "binary_sensor.district_station_running",
+    power: "sensor.district_power",
+    flow_temp: "sensor.district_flow_temperature",
+    return_temp: "sensor.district_return_temperature",
+    compressor: { entity: "sensor.district_primary_temperature", name: "Primary" },
+  },
+  buffer,
+  dhw: {
+    name: "Hot water",
+    entity: "switch.hot_water",
+    temp: "sensor.dhw_temperature",
+    target_temp: "number.dhw_setpoint",
+    pump: "binary_sensor.dhw_pump",
+    flow_rate: "sensor.dhw_flow_rate",
+  },
+  circuits: [radiators],
+};
+
 // The room-vs-target deviation bar (#53): one circuit below its target, one
 // above, so the bar fills blue and red in the same card.
 window.previewConfigs.deviation = {

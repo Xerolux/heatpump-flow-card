@@ -91,7 +91,8 @@ Bericht stattdessen in die Browser-Konsole.
 
 | Option | Beschreibung |
 | --- | --- |
-| `name` | Beschriftung, Standard „Wärmepumpe“ |
+| `kind` | Was die Wärme erzeugt: `boiler` (Gas, Öl oder Holz), `pellet` oder `district` – die Einheit wird gezeichnet, was sie ist, und das Panel danach benannt; siehe unten |
+| `name` | Beschriftung, Standard „Wärmepumpe“ – oder der Name der Art |
 | `entity` | Klick auf das Panel bedient diese Entität |
 | `state_entity` | Entscheidet, ob die Wärmepumpe als laufend gilt |
 | `mode` | Betriebsart-Chip; `select` oder `climate` macht daraus eine Auswahl |
@@ -182,6 +183,26 @@ eine brauchbare `spf`.
 `power_threshold` → `compressor` über 0 → Zustand von `entity` → Text von
 `mode`. Davon hängt ab, ob der Ventilator dreht und die Rohre zum Speicher
 fließen.
+
+### Andere Wärmeerzeuger
+
+```yaml
+heatpump:
+  kind: boiler    # oder pellet, oder district
+```
+
+Wo die Wärme nicht aus einer Wärmepumpe kommt, wird die Einheit gezeichnet, was
+sie ist, in jedem Layout: `boiler` ist ein Gas-, Öl- oder Holzkessel – der
+Schrank mit einer Flamme statt des Ventilators, brennend, während er läuft, mit
+seinem Gitter –, `pellet` ein Pelletkessel, dessen Flamme aus einer Schale
+Pellets brennt, wo sonst das Gitter ist, `district` eine Fernwärmeübergabestation,
+deren Wärmetauscher im Ring des Ventilators sitzt, seine Platten leuchtend,
+solange sie entnimmt. Keiner von ihnen hat eine Luftseite, also wird nie
+Dampf gezeichnet; der Ventilator-Schalter (`fan`) gehört allein zum Außengerät
+und wird neben einer anderen Art nicht aufgeschrieben. Der Standardname des
+Panels folgt der Art, der Strombus zeigt dasselbe Symbol, und die Werte, die
+Rohre, der Pufferspeicher, das Warmwasser und die Heizkreise bleiben, wie sie
+sind – ein umbenanntes `compressor`-Feld ist ein guter Platz für den Primärvorlauf.
 
 ## buffer
 

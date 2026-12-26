@@ -18,7 +18,7 @@ and can be pasted into a manual card editor as they are.
 | `10-energy-bus.yaml` | The electrical side: battery, grid, wallbox, house and the element on one bus |
 | `11-energy-bus-flow-wood-stove.yaml` | The energy bus in the light flow style, with a wood stove beside the heat pump |
 | `12-energy-hub.yaml` | The hub style: PV, grid, battery and the devices joined by curved connections |
-| `13-viessmann-oil.yaml` | A Viessmann oil boiler instead of a heat pump, without a buffer tank — vendor neutral |
+| `13-viessmann-oil.yaml` | A Viessmann oil boiler instead of a heat pump, drawn as a boiler, without a buffer tank — vendor neutral |
 | `14-history.yaml` | Sparklines behind the readouts, the day's energy chips and the seasonal performance factor |
 | `15-intermediate-circuit.yaml` | A hydraulic separation: the heat pump's intermediate circuit and the heating circuit behind it, four temperatures around the tank |
 | `16-several-rooms.yaml` | Every room on one heating circuit: five thermostats listed with their demand and their temperature |
@@ -27,6 +27,7 @@ and can be pasted into a manual card editor as they are.
 | `18-combined-storage.yaml` | A combined storage: one tank whose top zone holds the hot water, its lower zone the heating water, an element in the heating zone |
 | `19-hydraulic-separator.yaml` | A hydraulic separator instead of a buffer: the two loops with temperatures of their own, the hot water charged ahead of it, the defrost countdown |
 | `20-preset-idm.yaml` | Wired up by a preset: `preset: idm` reads what the IDM integration publishes, whatever the device is called — and what the YAML says still wins |
+| `21-district-heating.yaml` | A district heating station instead of a heat pump: the exchanger in the outdoor unit's ring, the network's flow among the readouts |
 
 ## A combined storage
 
@@ -87,6 +88,33 @@ heatpump:
   state_entity: binary_sensor.compressor
   status: sensor.hp_status
 ```
+
+## A boiler or a district heating station
+
+`heatpump.kind` says what makes the heat where it is not a heat pump, and the
+unit is drawn as what it is: `boiler` a gas, oil or wood boiler — a cabinet with
+a flame, lit while the burner runs —, `pellet` a pellet boiler with its tray of
+pellets, `district` a district heating station whose heat exchanger sits in the
+outdoor unit's ring. The panel is named after its kind, the readouts, the pipes,
+the buffer, the hot water and the circuits stay as they are, and the energy bus
+shows the same symbol. `13-viessmann-oil.yaml` is an oil boiler drawn that way;
+`21-district-heating.yaml` a district heating station:
+
+```yaml
+heatpump:
+  kind: district
+  state_entity: binary_sensor.district_heating_station_pump
+  power: sensor.district_heating_power
+  flow_temp: sensor.district_heating_flow_temperature
+  return_temp: sensor.district_heating_return_temperature
+  compressor:                 # the network's own flow, where the compressor would be
+    entity: sensor.district_heating_primary_flow
+    name: Primary flow
+```
+
+![A pellet boiler](https://raw.githubusercontent.com/Xerolux/heatpump-flow-card/main/docs/images/boiler.png)
+
+![District heating](https://raw.githubusercontent.com/Xerolux/heatpump-flow-card/main/docs/images/district-heating.png)
 
 ## Every circuit keeps its own state
 

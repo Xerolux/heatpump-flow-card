@@ -21,6 +21,22 @@ changes shipped with the next tagged release.
 
 ## [Unreleased]
 
+## [1.29.0] - 2026-12-26
+
+A plant without a heat pump is drawn the way it is built: a boiler, a pellet boiler or a district heating station takes the outdoor unit's place, and the panel is named after what it is.
+
+### ⚠️ Upgrade notes
+
+- **No configuration changes.** Every existing option works as before, and rolling back to 1.28.0 keeps every configuration working.
+- **One new optional setting.** `heatpump.kind` — nothing is required, so an existing card is unchanged until you set it.
+
+### ✨ New
+
+- **A boiler where there is no heat pump.** `heatpump: { kind: boiler }` draws a gas, oil or wood boiler in the outdoor unit's place — a cabinet with a flame, lit while the burner runs. `pellet` burns from a tray of pellets; `district` a heat exchanger in the fan's ring, lit while it draws.
+- **Named after what it is.** The panel's default name follows the kind — boiler, pellet boiler, district heating — the energy bus shows the same symbol, and a name of your own still wins. The readouts, the pipes, the buffer, the hot water and the circuits stay as they are; no steam, for none has an air side.
+- **The choice in the visual editor.** *Heat source* at the top of the heat pump's section, which is named after the choice; the fan switch belongs to the outdoor unit alone.
+- **Two demo layouts and an example.** The live demo shows a pellet boiler and a district heating station; `21-district-heating.yaml` is the latter, and the oil boiler of `13-viessmann-oil.yaml` is now drawn as a boiler.
+
 ## [1.28.0] - 2026-12-26
 
 The card can look back and set itself up: a minute-by-minute record of the last 24 hours under the plant, a preset that wires a card from what the IDM integration publishes, and a diagnostic report for an issue.

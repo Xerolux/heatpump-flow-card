@@ -48,6 +48,9 @@ live values right where they belong on the drawing.
   record of what the plant did — heating, hot water, defrost, cooling,
   standby — in the browser while the dashboard is open, and draws it as a
   strip with the hours and the time each state took.
+* **Any heat source.** `heatpump.kind` draws what makes the heat where it is
+  not a heat pump — a boiler's flame, a pellet boiler with its tray, a district
+  heating exchanger — on every layout, the rest of the plant unchanged.
 * **A preset for the IDM heat pump.** `preset: idm` wires a card up from what
   the integration publishes, whatever the device is called — in the visual
   editor it fills the form the moment it is chosen.
@@ -142,6 +145,16 @@ pump's loop and the circuits; the changeover valve on the hot water's lane**
 minute by minute, with the wall-clock hours and the time each state took**
 
 ![the last 24 hours](docs/images/timeline.png)
+
+**A pellet boiler — a flame over a tray of pellets in the outdoor unit's place,
+lit while the burner runs**
+
+![a pellet boiler](docs/images/boiler.png)
+
+**District heating — the exchanger in the fan's ring, the network's loop handing
+its heat to the house's**
+
+![district heating](docs/images/district-heating.png)
 
 **`pv-dual` — with photovoltaics, without solar thermal**
 
@@ -709,7 +722,7 @@ Celsius equivalent.
   in your browser, no Home Assistant needed
 * **[Wiki](https://github.com/Xerolux/heatpump-flow-card/wiki)** — installation,
   every option, controls, troubleshooting, development
-* **[Examples](examples)** — twenty ready-made configurations, including a
+* **[Examples](examples)** — twenty-one ready-made configurations, including a
   whole dashboard view
 
 ## Development

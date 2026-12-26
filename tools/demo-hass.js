@@ -195,6 +195,54 @@ window.demoStates["sensor.wood_stove_return_temperature"] = {
   state: "52.1",
   attributes: { friendly_name: "Wood stove return", unit_of_measurement: "°C", device_class: "temperature" },
 };
+// A pellet boiler and a district heating station: heat sources in the heat
+// pump's place, with the readings any of them reports. A boiler has no COP
+// and no compressor; a district heating station has a primary loop instead.
+window.demoStates["binary_sensor.burner_running"] = {
+  entity_id: "binary_sensor.burner_running",
+  state: "on",
+  attributes: { friendly_name: "Burner" },
+};
+window.demoStates["sensor.boiler_power"] = {
+  entity_id: "sensor.boiler_power",
+  state: "12600",
+  attributes: { friendly_name: "Boiler output", unit_of_measurement: "W" },
+};
+window.demoStates["sensor.boiler_flow_temperature"] = {
+  entity_id: "sensor.boiler_flow_temperature",
+  state: "64.2",
+  attributes: { friendly_name: "Boiler flow", unit_of_measurement: "°C", device_class: "temperature" },
+};
+window.demoStates["sensor.boiler_return_temperature"] = {
+  entity_id: "sensor.boiler_return_temperature",
+  state: "51.7",
+  attributes: { friendly_name: "Boiler return", unit_of_measurement: "°C", device_class: "temperature" },
+};
+window.demoStates["binary_sensor.district_station_running"] = {
+  entity_id: "binary_sensor.district_station_running",
+  state: "on",
+  attributes: { friendly_name: "District heating station" },
+};
+window.demoStates["sensor.district_power"] = {
+  entity_id: "sensor.district_power",
+  state: "9800",
+  attributes: { friendly_name: "District heating output", unit_of_measurement: "W" },
+};
+window.demoStates["sensor.district_flow_temperature"] = {
+  entity_id: "sensor.district_flow_temperature",
+  state: "66.9",
+  attributes: { friendly_name: "District heating flow", unit_of_measurement: "°C", device_class: "temperature" },
+};
+window.demoStates["sensor.district_return_temperature"] = {
+  entity_id: "sensor.district_return_temperature",
+  state: "49.4",
+  attributes: { friendly_name: "District heating return", unit_of_measurement: "°C", device_class: "temperature" },
+};
+window.demoStates["sensor.district_primary_temperature"] = {
+  entity_id: "sensor.district_primary_temperature",
+  state: "81.3",
+  attributes: { friendly_name: "Primary flow", unit_of_measurement: "°C", device_class: "temperature" },
+};
 window.demoStates["switch.tank_heater"] = {
   entity_id: "switch.tank_heater",
   state: "on",
