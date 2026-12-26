@@ -21,6 +21,14 @@ changes shipped with the next tagged release.
 
 ## [Unreleased]
 
+### ⚠️ Upgrade notes
+
+- **No configuration changes.** Existing heat curve controls continue to work.
+
+### 🐛 Bugfixes
+
+- Heating-curve sliders cancel a pending write and refresh if the entity disappears, becomes unavailable, or changes its limits, step or unit during a drag.
+
 ## [1.30.0] - 2026-12-26
 
 Adjust the heating curve from each circuit and use the card in Czech. Thanks to @H0u0uinKy0um4 for both contributions (#72 and #73).

@@ -7947,6 +7947,78 @@ test("a circuit's heat curve button opens sliders and writes only on release", a
   assert.deepEqual(pageErrors, []);
 });
 
+test("heat curve sliders ignore a stale drag when the entity changes before release", async () => {
+  const result = await page.evaluate(() => {
+    const id = "number.curve_slope";
+    const attributes = { min: 0.2, max: 3, step: 0.1, unit_of_measurement: "" };
+    const initial = { entity_id: id, state: "1.2", attributes };
+    const cases = [
+      { name: "unavailable", entity: { ...initial, state: "unavailable" } },
+      { name: "removed", entity: null },
+      { name: "maximum", entity: { ...initial, attributes: { ...attributes, max: 1.5 } } },
+      { name: "minimum", entity: { ...initial, attributes: { ...attributes, min: 2.5 } } },
+      { name: "step", entity: { ...initial, attributes: { ...attributes, step: 0.3 } } },
+      { name: "unit", entity: { ...initial, attributes: { ...attributes, unit_of_measurement: "°C" } } },
+    ];
+    const makeHass = (entity) => {
+      const hass = window.makeHass("en");
+      const states = { ...hass.states };
+      if (entity) states[id] = entity;
+      else delete states[id];
+      return { ...hass, states };
+    };
+    return cases.map(({ name, entity }) => {
+      window.serviceCalls = [];
+      const card = document.createElement("heatpump-flow-card");
+      card.setConfig({
+        type: "custom:heatpump-flow-card",
+        layout: "single",
+        circuits: [{ heat_curve_slope: id }],
+      });
+      card.hass = makeHass(initial);
+      document.body.appendChild(card);
+      const root = card.shadowRoot;
+      root.querySelector(".hpfc-circuit .hpfc-curve-btn").dispatchEvent(
+        new MouseEvent("click", { bubbles: true })
+      );
+      const slider = root.querySelector(".hpfc-pop-slider");
+      slider.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+      slider.value = "2";
+      slider.dispatchEvent(new Event("input", { bubbles: true }));
+      card.hass = makeHass(entity);
+      const dragStillOpen = slider === root.querySelector(".hpfc-pop-slider");
+      slider.dispatchEvent(new PointerEvent("pointerup", { bubbles: true }));
+      slider.dispatchEvent(new Event("change", { bubbles: true }));
+      const refreshed = root.querySelector(".hpfc-pop-slider");
+      const out = {
+        name,
+        dragStillOpen,
+        replaced: refreshed !== slider,
+        disabled: refreshed.disabled,
+        min: refreshed.min,
+        max: refreshed.max,
+        step: refreshed.step,
+        value: root.querySelector(".hpfc-pop-value").textContent,
+        calls: window.serviceCalls.slice(),
+      };
+      card.remove();
+      return out;
+    });
+  });
+  for (const row of result) {
+    assert.equal(row.dragStillOpen, true, row.name);
+    assert.deepEqual(row.calls, [], row.name + " must not send a stale service call");
+    assert.equal(row.replaced, true, row.name + " must refresh the slider");
+    assert.equal(row.disabled, ["unavailable", "removed"].includes(row.name), row.name);
+    if (row.disabled) assert.equal(row.value, "–", row.name);
+  }
+  assert.equal(result.find((row) => row.name === "maximum").max, "1.5");
+  assert.equal(result.find((row) => row.name === "minimum").min, "2.5");
+  assert.equal(result.find((row) => row.name === "step").step, "0.3");
+  assert.match(result.find((row) => row.name === "unit").value, /°C$/);
+  assert.deepEqual(pageErrors, []);
+});
+
 test("unavailable and unknown heat curve entities are disabled and never written", async () => {
   const result = await page.evaluate(() => {
     window.serviceCalls = [];

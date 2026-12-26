@@ -9483,6 +9483,18 @@ class HeatpumpFlowCard extends HTMLElement {
     });
     slider.addEventListener("change", () => {
       this._sliderDragging = false;
+      // HA can push a new state during the drag. Do not write a value
+      // selected against an unavailable entity or outdated slider limits.
+      const liveState = this._hass?.states?.[id];
+      const live = controlModel(this._hass, id)?.stepper;
+      if (
+        isMissing(liveState) ||
+        !live ||
+        ["min", "max", "step", "unit"].some((key) => live[key] !== stepper[key])
+      ) {
+        this._refreshControl();
+        return;
+      }
       const number = snap(Number(slider.value));
       display(number);
       stepper.value = number;
