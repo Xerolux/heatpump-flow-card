@@ -9518,6 +9518,14 @@ const EDITOR_TEXTS = {
     dhw_type_tank_in_tank: "An inner tank in the combined storage",
     circuit_count: "Heating circuits",
     heatpump: "Heat pump",
+    boiler: "Boiler",
+    pellet_boiler: "Pellet boiler",
+    district_heat: "District heating",
+    hp_kind: "Heat source",
+    hp_kind_heatpump: "Heat pump",
+    hp_kind_boiler: "Boiler — gas, oil or wood",
+    hp_kind_pellet: "Pellet boiler",
+    hp_kind_district: "District heating — a heat exchanger",
     wood_stove: "Wood stove",
     buffer: "Buffer tank",
     buffer_combined: "Combined storage",
@@ -9667,6 +9675,14 @@ const EDITOR_TEXTS = {
     dhw_type_tank_in_tank: "Ein Tank im Kombispeicher",
     circuit_count: "Heizkreise",
     heatpump: "Wärmepumpe",
+    boiler: "Heizkessel",
+    pellet_boiler: "Pelletkessel",
+    district_heat: "Fernwärme",
+    hp_kind: "Wärmeerzeuger",
+    hp_kind_heatpump: "Wärmepumpe",
+    hp_kind_boiler: "Heizkessel — Gas, Öl oder Holz",
+    hp_kind_pellet: "Pelletkessel",
+    hp_kind_district: "Fernwärme — ein Wärmetauscher",
     wood_stove: "Holzofen",
     buffer: "Pufferspeicher",
     buffer_combined: "Kombispeicher",
@@ -9816,6 +9832,14 @@ const EDITOR_TEXTS = {
     dhw_type_tank_in_tank: "Un ballon intérieur dans le ballon combiné",
     circuit_count: "Circuits de chauffage",
     heatpump: "Pompe à chaleur",
+    boiler: "Chaudière",
+    pellet_boiler: "Chaudière à granulés",
+    district_heat: "Réseau de chaleur",
+    hp_kind: "Source de chaleur",
+    hp_kind_heatpump: "Pompe à chaleur",
+    hp_kind_boiler: "Chaudière — gaz, fioul ou bois",
+    hp_kind_pellet: "Chaudière à granulés",
+    hp_kind_district: "Réseau de chaleur — un échangeur",
     wood_stove: "Poêle à bois",
     buffer: "Ballon tampon",
     buffer_combined: "Ballon combiné",
@@ -9965,6 +9989,14 @@ const EDITOR_TEXTS = {
     dhw_type_tank_in_tank: "Un serbatoio interno nel puffer combinato",
     circuit_count: "Circuiti di riscaldamento",
     heatpump: "Pompa di calore",
+    boiler: "Caldaia",
+    pellet_boiler: "Caldaia a pellet",
+    district_heat: "Teleriscaldamento",
+    hp_kind: "Generatore di calore",
+    hp_kind_heatpump: "Pompa di calore",
+    hp_kind_boiler: "Caldaia — gas, olio o legna",
+    hp_kind_pellet: "Caldaia a pellet",
+    hp_kind_district: "Teleriscaldamento — uno scambiatore",
     wood_stove: "Stufa a legna",
     buffer: "Puffer",
     buffer_combined: "Puffer combinato",
@@ -10114,6 +10146,14 @@ const EDITOR_TEXTS = {
     dhw_type_tank_in_tank: "Een binnenvat in het gecombineerde vat",
     circuit_count: "Verwarmingskringen",
     heatpump: "Warmtepomp",
+    boiler: "CV-ketel",
+    pellet_boiler: "Pelletketel",
+    district_heat: "Stadsverwarming",
+    hp_kind: "Warmtebron",
+    hp_kind_heatpump: "Warmtepomp",
+    hp_kind_boiler: "CV-ketel — gas, olie of hout",
+    hp_kind_pellet: "Pelletketel",
+    hp_kind_district: "Stadsverwarming — een warmtewisselaar",
     wood_stove: "Houtkachel",
     buffer: "Buffervat",
     buffer_combined: "Gecombineerd vat",
@@ -10263,6 +10303,14 @@ const EDITOR_TEXTS = {
     dhw_type_tank_in_tank: "Wewnętrzny zasobnik w zasobniku łączonym",
     circuit_count: "Obiegi grzewcze",
     heatpump: "Pompa ciepła",
+    boiler: "Kocioł",
+    pellet_boiler: "Kocioł na pelet",
+    district_heat: "Sieć cieplna",
+    hp_kind: "Źródło ciepła",
+    hp_kind_heatpump: "Pompa ciepła",
+    hp_kind_boiler: "Kocioł — gaz, olej lub drewno",
+    hp_kind_pellet: "Kocioł na pelet",
+    hp_kind_district: "Sieć cieplna — wymiennik ciepła",
     wood_stove: "Piec na drewno",
     buffer: "Zasobnik buforowy",
     buffer_combined: "Zasobnik łączony",
@@ -10455,6 +10503,9 @@ const ROOM_FORM_KEY = /^room_\d+_(entity|name)$/;
 
 const SECTION_ICONS = {
   heatpump: "mdi:heat-pump",
+  boiler: "mdi:fire",
+  pellet: "mdi:fire",
+  district: "mdi:home-city",
   buffer: "mdi:storage-tank",
   dhw: "mdi:water-boiler",
   pv: "mdi:solar-power-variant",
@@ -10583,6 +10634,7 @@ class HeatpumpFlowCardEditor extends HTMLElement {
         (field) => typeof data.heatpump[field] === "string" && data.heatpump[field]
       ),
       fan: data.heatpump.fan !== undefined,
+      kind: data.heatpump.kind,
       shows: ["buffer", "dhw", "pv", "solar", "wood_stove"].map((key) => Boolean(data[`show_${key}`])),
       preserved: Object.keys(this._preserved).sort(),
       circuits: data.circuit_count || 0,
@@ -10615,8 +10667,29 @@ class HeatpumpFlowCardEditor extends HTMLElement {
       }
       // The fan switch only appears once the configuration says something
       // about it, so an untouched card keeps its untouched round-trip.
-      if (key === "heatpump" && data.heatpump && data.heatpump.fan !== undefined) {
+      // ... and only on the heat pump's outdoor unit: a boiler or a district
+      // heating exchanger has no fan to switch off.
+      if (key === "heatpump" && data.heatpump && data.heatpump.kind === "heatpump" && data.heatpump.fan !== undefined) {
         rows.splice(2, 0, { name: "fan", selector: { boolean: {} } });
+      }
+      // What makes the heat: the outdoor unit, a boiler's flame, a pellet
+      // boiler's, or the exchanger of a district heating network.
+      if (key === "heatpump") {
+        rows.splice(2, 0, {
+          name: "kind",
+          label: texts.hp_kind,
+          selector: {
+            select: {
+              mode: "dropdown",
+              options: [
+                { value: "heatpump", label: texts.hp_kind_heatpump },
+                { value: "boiler", label: texts.hp_kind_boiler },
+                { value: "pellet", label: texts.hp_kind_pellet },
+                { value: "district", label: texts.hp_kind_district },
+              ],
+            },
+          },
+        });
       }
       // A combined storage (#64): one tank whose top zone holds the hot water.
       // Or a hydraulic separator in the buffer's place, decoupling the loops.
@@ -10739,8 +10812,9 @@ class HeatpumpFlowCardEditor extends HTMLElement {
       {
         name: "heatpump",
         type: "expandable",
-        title: texts.heatpump,
-        icon: SECTION_ICONS.heatpump,
+        // the section is named after what makes the heat
+        title: texts[heatSourceText({ heatpump: data.heatpump })],
+        icon: SECTION_ICONS[heatSourceKind({ heatpump: data.heatpump })],
         schema: sectionSchema("heatpump", EDITOR_SECTIONS.heatpump),
       },
     ];
@@ -10859,6 +10933,8 @@ class HeatpumpFlowCardEditor extends HTMLElement {
       data.heatpump.ref_circuit = data.heatpump.ref_circuit !== false;
     }
     if (data.heatpump.fan !== undefined) data.heatpump.fan = data.heatpump.fan !== false;
+    // What makes the heat is always shown, so it always has a value.
+    data.heatpump.kind = heatSourceKind(config);
     for (const key of ["buffer", "dhw", "pv", "solar", "wood_stove"]) {
       const raw = config[key];
       data[`show_${key}`] =
@@ -11009,6 +11085,10 @@ class HeatpumpFlowCardEditor extends HTMLElement {
     }
     if (config.heatpump.ref_circuit !== false) delete config.heatpump.ref_circuit;
     if (config.heatpump.fan !== false) delete config.heatpump.fan;
+    // The kind is only written down where it is not the heat pump, and the
+    // fan belongs to the outdoor unit alone.
+    if (heatSourceKind(config) === "heatpump") delete config.heatpump.kind;
+    else delete config.heatpump.fan;
     for (const key of ["buffer", "dhw", "pv", "solar", "wood_stove"]) {
       if (!data[`show_${key}`]) {
         if (preset.sections.includes(key)) config[key] = false;
