@@ -1824,6 +1824,9 @@ function drawPipe(scene, options) {
 const TEXTS = {
   en: {
     heatpump: "Heat pump",
+    boiler: "Boiler",
+    pellet_boiler: "Pellet boiler",
+    district_heat: "District heating",
     power: "Power",
     intermediate: "Intermediate circuit",
     compressor: "Compressor",
@@ -1916,6 +1919,9 @@ const TEXTS = {
   },
   de: {
     heatpump: "Wärmepumpe",
+    boiler: "Heizkessel",
+    pellet_boiler: "Pelletkessel",
+    district_heat: "Fernwärme",
     power: "Leistung",
     intermediate: "Zwischenkreis",
     compressor: "Kompressor",
@@ -2008,6 +2014,9 @@ const TEXTS = {
   },
   fr: {
     heatpump: "Pompe à chaleur",
+    boiler: "Chaudière",
+    pellet_boiler: "Chaudière à granulés",
+    district_heat: "Réseau de chaleur",
     power: "Puissance",
     intermediate: "Circuit intermédiaire",
     compressor: "Compresseur",
@@ -2099,6 +2108,9 @@ const TEXTS = {
   },
   it: {
     heatpump: "Pompa di calore",
+    boiler: "Caldaia",
+    pellet_boiler: "Caldaia a pellet",
+    district_heat: "Teleriscaldamento",
     power: "Potenza",
     intermediate: "Circuito intermedio",
     compressor: "Compressore",
@@ -2190,6 +2202,9 @@ const TEXTS = {
   },
   nl: {
     heatpump: "Warmtepomp",
+    boiler: "CV-ketel",
+    pellet_boiler: "Pelletketel",
+    district_heat: "Stadsverwarming",
     power: "Vermogen",
     intermediate: "Tussencircuit",
     compressor: "Compressor",
@@ -2281,6 +2296,9 @@ const TEXTS = {
   },
   pl: {
     heatpump: "Pompa ciepła",
+    boiler: "Kocioł",
+    pellet_boiler: "Kocioł na pelet",
+    district_heat: "Sieć cieplna",
     power: "Moc",
     intermediate: "Obieg pośredni",
     compressor: "Sprężarka",
@@ -3481,11 +3499,46 @@ function heatPumpReadoutCount(cfg) {
   return [cfg.power, cfg.thermal_power, cfg.cop, cfg.eer, cfg.outside_temp, cfg.compressor, cfg.fan_speed].filter(Boolean).length;
 }
 
+/**
+ * A boiler's burner: the stove's two-tone flame in a cabinet, lit while the
+ * boiler runs. A pellet boiler burns from a tray of pellets at the bottom,
+ * where the fan unit has its grille.
+ */
+function drawBurner(scene, unit, cx, pellets, running) {
+  const burner = svgEl("g", { class: "hpfc-burner" });
+  const cy = unit.y + 30;
+  burner.appendChild(
+    svgEl("path", {
+      class: "hpfc-flame-outer",
+      d: `M ${cx} ${cy - 22} c 10 10 14 18 14 26 a 14 14 0 1 1 -28 0 c 0 -8 4 -16 14 -26 Z`,
+    })
+  );
+  burner.appendChild(
+    svgEl("path", {
+      class: "hpfc-flame-inner",
+      d: `M ${cx} ${cy - 8} c 5 6 7 10 7 14 a 7 7 0 1 1 -14 0 c 0 -4 2 -8 7 -14 Z`,
+    })
+  );
+  if (pellets) {
+    burner.appendChild(
+      svgEl("rect", { x: unit.x + 22, y: unit.y + unit.h - 22, width: unit.w - 44, height: 11, rx: 3, class: "hpfc-pellet-tray" })
+    );
+    for (let i = 0; i < 4; i++) {
+      burner.appendChild(
+        svgEl("circle", { cx: unit.x + 31 + i * 6, cy: unit.y + unit.h - 16.5, r: 2.2, class: "hpfc-pellet" })
+      );
+    }
+  }
+  scene.add(() => burner.classList.toggle("hpfc-on", Boolean(running(scene.hass()))));
+  return burner;
+}
+
 function drawHeatPump(scene, box, cfg) {
   const texts = textsFor(scene.hass());
   // The refrigerant circuit sits below the mode chip; everything above keeps its place.
   const baseH = box.h - refCircuitHeight(cfg);
-  const group = drawPanel(scene, box, cfg.name || texts.heatpump, {
+  const kind = heatSourceKind({ heatpump: cfg });
+  const group = drawPanel(scene, box, cfg.name || texts[heatSourceText({ heatpump: cfg })], {
     entity: cfg.entity,
     tap_action: cfg.tap_action,
     hold_action: cfg.hold_action,
@@ -3509,20 +3562,48 @@ function drawHeatPump(scene, box, cfg) {
   group.appendChild(
     svgEl("rect", { x: unit.x, y: unit.y, width: unit.w, height: unit.h, rx: 12, class: "hpfc-hp-body" })
   );
-  for (let i = 0; i < 4; i++) {
-    group.appendChild(
-      svgEl("line", {
-        x1: unit.x + 10,
-        x2: unit.x + unit.w - 10,
-        y1: unit.y + unit.h - 26 + i * 6,
-        y2: unit.y + unit.h - 26 + i * 6,
-        class: "hpfc-grille",
-      })
-    );
+  // A pellet boiler burns from a tray of pellets where the fan unit has its
+  // grille; the tray is drawn with the burner below.
+  if (kind !== "pellet") {
+    for (let i = 0; i < 4; i++) {
+      group.appendChild(
+        svgEl("line", {
+          x1: unit.x + 10,
+          x2: unit.x + unit.w - 10,
+          y1: unit.y + unit.h - 26 + i * 6,
+          y2: unit.y + unit.h - 26 + i * 6,
+          class: "hpfc-grille",
+        })
+      );
+    }
   }
   const fanCenter = { x: unit.x + unit.w / 2, y: unit.y + 32 };
   let fan = null;
-  if (cfg.fan === false) {
+  if (kind === "boiler" || kind === "pellet") {
+    // A burner instead of the outdoor unit: the stove's flame in the cabinet,
+    // lit while the boiler runs. No air side, so no steam over it.
+    group.appendChild(drawBurner(scene, unit, fanCenter.x, kind === "pellet", (hass) => heatPumpRunning(hass, cfg)));
+  } else if (kind === "district") {
+    // A heat exchanger in the outdoor unit's ring: the network's loop hands
+    // its heat to the house's across the plates, which light up while the
+    // station draws.
+    const exchanger = svgEl("g", { class: "hpfc-hx" });
+    exchanger.appendChild(svgEl("circle", { cx: fanCenter.x, cy: fanCenter.y, r: 27, class: "hpfc-fan-ring" }));
+    for (let dx = -16.5; dx <= 17; dx += 6.6) {
+      const reach = Math.sqrt(23 * 23 - dx * dx);
+      exchanger.appendChild(
+        svgEl("line", {
+          x1: fanCenter.x + dx,
+          y1: fanCenter.y - reach,
+          x2: fanCenter.x + dx,
+          y2: fanCenter.y + reach,
+          class: "hpfc-hx-plate",
+        })
+      );
+    }
+    group.appendChild(exchanger);
+    scene.add(() => exchanger.classList.toggle("hpfc-on", heatPumpRunning(scene.hass(), cfg)));
+  } else if (cfg.fan === false) {
     // two brine ports, fed by the primary loop
     const portY = fanCenter.y + 6;
     group.appendChild(
@@ -4424,7 +4505,8 @@ function electricNodes(config) {
       key: "heatpump",
       kind: "sink",
       field: config.heatpump.power,
-      text: "heatpump",
+      text: heatSourceText(config),
+      source: heatSourceKind(config),
       name: config.heatpump.name,
     },
     { key: "heater", kind: "sink", field: tankHeater, text: "heater" },
@@ -4603,6 +4685,26 @@ function electricGlyph(node, x, y) {
           `L ${x + 6} ${y + 9}`,
       })
     );
+  } else if (node.key === "heatpump" && (node.source === "boiler" || node.source === "pellet")) {
+    // a boiler on the bus: its flame, small
+    g.appendChild(
+      svgEl("path", {
+        class: "hpfc-flame-outer",
+        d: `M ${x + 9} ${y - 11} c 5 5 7 9 7 13 a 7 7 0 1 1 -14 0 c 0 -4 2 -8 7 -13 Z`,
+      })
+    );
+    g.appendChild(
+      svgEl("path", {
+        class: "hpfc-flame-inner",
+        d: `M ${x + 9} ${y - 4} c 2.5 3 3.5 5 3.5 7 a 3.5 3.5 0 1 1 -7 0 c 0 -2 1.5 -4 3.5 -7 Z`,
+      })
+    );
+  } else if (node.key === "heatpump" && node.source === "district") {
+    g.appendChild(svgEl("circle", { class: "hpfc-fan-ring", cx: x + 9, cy: y, r: 9 }));
+    for (let dx = -5; dx <= 5; dx += 5) {
+      const reach = Math.sqrt(36 - dx * dx);
+      g.appendChild(svgEl("line", { x1: x + 9 + dx, y1: y - reach, x2: x + 9 + dx, y2: y + reach, class: "hpfc-hx-plate" }));
+    }
   } else {
     g.appendChild(svgEl("circle", { class: "hpfc-fan-ring", cx: x + 9, cy: y, r: 9 }));
     g.appendChild(svgEl("circle", { class: "hpfc-hub", cx: x + 9, cy: y, r: 2.5 }));
@@ -6143,6 +6245,24 @@ const FIELD_ALIASES = {
 const PASSTHROUGH_KEYS = ["name", "entity", "type", "tap_action", "hold_action", "power_threshold", "threshold", "fan", "target_bar"];
 
 /**
+ * What makes the heat where there is no heat pump: a boiler's flame - gas,
+ * oil or wood -, a pellet boiler's, or the heat exchanger of a district
+ * heating network. Anything else draws the heat pump's outdoor unit.
+ */
+const HEAT_SOURCE_KINDS = ["boiler", "pellet", "district"];
+
+/** The kind a configuration names, the heat pump where it names none. */
+function heatSourceKind(config) {
+  const kind = config && config.heatpump && config.heatpump.kind;
+  return HEAT_SOURCE_KINDS.includes(kind) ? kind : "heatpump";
+}
+
+/** The text under which a heat source is named: its kind, or the heat pump. */
+function heatSourceText(config) {
+  return { heatpump: "heatpump", boiler: "boiler", pellet: "pellet_boiler", district: "district_heat" }[heatSourceKind(config)];
+}
+
+/**
  * A climate or water_heater entity carries its temperatures in attributes, so
  * `target_temp: climate.hc_a` should show the setpoint rather than "heat".
  */
@@ -6325,6 +6445,11 @@ function normalizeConfig(raw) {
   if (raw.heatpump && raw.heatpump.ref_circuit === false) {
     config.heatpump.ref_circuit = false;
   }
+  // What makes the heat. `heatpump: { kind: boiler }` is a gas, oil or wood
+  // boiler in the heat pump's place, `pellet` a pellet boiler, `district` the
+  // heat exchanger of a district heating network: the unit is drawn
+  // accordingly, and everything else - readouts, pipes, circuits - stays.
+  if (raw.heatpump && HEAT_SOURCE_KINDS.includes(raw.heatpump.kind)) config.heatpump.kind = raw.heatpump.kind;
 
   for (const key of ["pv", "solar", "buffer", "dhw", "wood_stove"]) {
     if (!sectionEnabled(raw, key, preset)) continue;
@@ -6622,6 +6747,10 @@ function buildDiagnosticReport(config, hass, extra) {
   if (config.buffer && config.buffer.combined) lines.push("Buffer: a combined storage");
   if (config.buffer && config.buffer.separator) lines.push("Buffer: a hydraulic separator");
   lines.push(`Timeline: ${config.timeline ? "on" : "off"}`);
+  const sourceKind = heatSourceKind(config);
+  lines.push(
+    `Heat source: ${sourceKind === "pellet" ? "pellet boiler" : sourceKind === "district" ? "district heating" : sourceKind}`
+  );
   const describe = (field) => {
     if (!field) return null;
     const entity = typeof field === "string" ? field : field.entity;
@@ -8507,6 +8636,17 @@ ha-card.hpfc-has-title { padding-top: 4px; }
 .hpfc-flame-outer, .hpfc-flame-inner { fill: var(--hpfc-muted); transition: fill 0.5s ease; }
 .hpfc-woodstove.hpfc-on .hpfc-flame-outer { fill: #fb923c; }
 .hpfc-woodstove.hpfc-on .hpfc-flame-inner { fill: #fde68a; animation: hpfc-glow 1.6s ease-in-out infinite; }
+/* a boiler's burner in the heat pump's cabinet, lit while the boiler runs,
+ * and the tray of pellets it burns from */
+.hpfc-burner.hpfc-on .hpfc-flame-outer { fill: #fb923c; }
+.hpfc-burner.hpfc-on .hpfc-flame-inner { fill: #fde68a; animation: hpfc-glow 1.6s ease-in-out infinite; }
+.hpfc-pellet-tray { fill: var(--hpfc-surface); stroke: var(--hpfc-stroke); stroke-width: 1.4; }
+.hpfc-pellet { fill: var(--hpfc-muted); transition: fill 0.5s ease; }
+.hpfc-burner.hpfc-on .hpfc-pellet { fill: #d9a066; }
+/* the plates of a district heating exchanger in the outdoor unit's ring;
+ * they light up while the station draws */
+.hpfc-hx-plate { stroke: var(--hpfc-muted); stroke-width: 1.6; stroke-linecap: round; transition: stroke 0.5s ease; }
+.hpfc-hx.hpfc-on .hpfc-hx-plate { stroke: #fb923c; animation: hpfc-glow 1.6s ease-in-out infinite; }
 @keyframes hpfc-glow { 0%, 100% { opacity: 0.65; } 50% { opacity: 1; } }
 
 /* electric element in a tank */
@@ -8772,6 +8912,7 @@ svg.hpfc-passive .hpfc-circuit.hpfc-cooling .hpfc-wave { animation-duration: 5.6
   .hpfc-spin, .hpfc-dots, .hpfc-heatwave, .hpfc-sun, .hpfc-flowing rect,
   .hpfc-bubbles circle, .hpfc-drops circle, .hpfc-steam path, .hpfc-plates.hpfc-on .hpfc-plate,
   .hpfc-aux.hpfc-on .hpfc-coil, .hpfc-woodstove.hpfc-on .hpfc-flame-inner,
+  .hpfc-burner.hpfc-on .hpfc-flame-inner, .hpfc-hx.hpfc-on .hpfc-hx-plate,
   .hpfc-heater.hpfc-on .hpfc-heater-rod { animation: none !important; }
 }
 `;
