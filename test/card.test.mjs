@@ -7005,7 +7005,178 @@ test("the editor offers how the hot water is made and keeps a station (#64)", as
   assert.equal(result.roundTrip.type, "station");
   assert.equal(result.roundTrip.temp, "sensor.dhw_temperature");
   assert.equal(result.label, "Warmwasserbereitung");
-  assert.deepEqual(result.options, ["Speicher", "Frischwasserstation, ohne Speicher"]);
+  assert.deepEqual(result.options, [
+    "Speicher",
+    "Frischwasserstation, ohne Speicher",
+    "Ein Tank im Kombispeicher",
+  ]);
   assert.equal(result.plainData, "tank", "a tank is the default");
+  assert.equal(result.plain, false, "and it is not written down");
+});
+
+/** One mounted combined-storage card, with the zones, pipes and pills read. */
+const MOUNT_COMBINED_CARD = (config, layout) => {
+  const card = document.createElement("heatpump-flow-card");
+  card.setConfig({ ...config, layout: layout || config.layout });
+  document.body.appendChild(card);
+  card.hass = window.makeHass("en");
+  const root = card.shadowRoot;
+  const box = (node) => {
+    const b = node.getBBox();
+    return { x: b.x, y: b.y, w: b.width, h: b.height };
+  };
+  const pipe = (part) => {
+    const group = root.querySelector(`.hpfc-pipe-group[data-part="${part}"]`);
+    if (!group) return null;
+    const path = group.querySelector(".hpfc-pipe");
+    const start = path.getPointAtLength(0);
+    const end = path.getPointAtLength(path.getTotalLength());
+    return { start: { x: start.x, y: start.y }, end: { x: end.x, y: end.y } };
+  };
+  const tank = root.querySelector(".hpfc-nodes > .hpfc-combined");
+  const panel = root.querySelector('.hpfc-dhw[data-part="dhw"]');
+  const out = { combined: Boolean(tank && panel) };
+  if (out.combined) {
+    const line = box(tank.querySelector(".hpfc-zone-line"));
+    const pills = [...tank.querySelectorAll(".hpfc-tank-pill")].map((pill) => box(pill.querySelector("rect")));
+    Object.assign(out, {
+      zones: [...tank.querySelectorAll(".hpfc-zone-label")].map((node) => node.textContent),
+      line: line.y,
+      fill: box(tank.querySelector(".hpfc-tank-fill")),
+      pillsAbove: pills.filter((pill) => pill.y + pill.h / 2 < line.y).length,
+      pillsBelow: pills.filter((pill) => pill.y + pill.h / 2 > line.y).length,
+      otherTanks: root.querySelectorAll(".hpfc-nodes > .hpfc-tank:not(.hpfc-combined)").length,
+      exchanger: Boolean(root.querySelector(".hpfc-nodes > .hpfc-exchanger")),
+      innerTank: Boolean(tank.querySelector(".hpfc-inner-tank")),
+      tap: Boolean(panel.querySelector(".hpfc-tap")),
+      panel: box(panel.querySelector(".hpfc-panel")),
+      flowDhw: pipe("flow-dhw"),
+      returnDhw: pipe("return-dhw"),
+      trunk: pipe("flow-trunk"),
+      hp: box(root.querySelector(".hpfc-heatpump .hpfc-panel")),
+      readouts: [...panel.querySelectorAll(".hpfc-readout .hpfc-label")].map((node) => node.textContent),
+    });
+  }
+  return { out, dispose: () => card.remove() };
+};
+const MOUNT_COMBINED_CARD_SOURCE = `(${MOUNT_COMBINED_CARD})`;
+
+test("a combined storage is one tank with the hot water in its top zone (#64)", async () => {
+  await page.goto(`${previewUrl}?layout=combined-storage`);
+  const result = await page.evaluate((mount) => {
+    const mountCombinedCard = (0, eval)(mount);
+    const preview = window.previewConfigs["combined-storage"];
+    const read = (patch) => {
+      const view = mountCombinedCard({ ...preview, ...patch });
+      const out = view.out;
+      view.dispose();
+      return out;
+    };
+    return {
+      combined: read({}),
+      station: read({ dhw: { ...preview.dhw, type: "station", top: undefined, bottom: undefined } }),
+      circulation: read({ dhw: { ...preview.dhw, circulation: "binary_sensor.dhw_circulation_pump" } }),
+      innerTank: read({ dhw: { ...preview.dhw, type: "tank_in_tank" } }),
+      narrow: mountRead(mountCombinedCard, preview, "narrow"),
+      plain: read({ buffer: { ...preview.buffer, combined: undefined } }),
+      withoutHotWater: read({ dhw: false }),
+    };
+
+    function mountRead(mountCard, config, layout) {
+      const view = mountCard(config, layout);
+      const out = view.out;
+      view.dispose();
+      return out;
+    }
+  }, MOUNT_COMBINED_CARD_SOURCE);
+
+  const near = (a, b, why) => assert.ok(Math.abs(a - b) < 0.6, `${why}: ${a} vs ${b}`);
+  const { combined } = result;
+  const topZoneBottom = combined.line;
+  // One outline, two zones: the hot water on top, named by the hot-water
+  // section, the heating water below; the pills of each in its zone.
+  assert.deepEqual(combined.zones, ["Hot water", "Heating"]);
+  assert.ok(combined.line > combined.fill.y && combined.line < combined.fill.y + combined.fill.h);
+  assert.equal(combined.pillsAbove, 2, "two hot-water layers in the top zone");
+  assert.equal(combined.pillsBelow, 3, "three heating layers below the line");
+  assert.equal(combined.otherTanks, 0, "no second tank: the hot water is in this one");
+  assert.equal(combined.exchanger, false);
+  assert.equal(combined.innerTank, false, "a coil or layer zone has no inner tank");
+  assert.equal(combined.tap, true, "the panel shows the tap that empties the zone");
+  assert.deepEqual(combined.readouts, ["Now", "Target", "Pump"], "the layers sit in the tank, not in the panel");
+  // One pipe from the zone to the panel; the panel leads the column.
+  near(combined.flowDhw.start.x, combined.fill.x + combined.fill.w, "the pipe leaves the tank's right edge");
+  assert.ok(combined.flowDhw.start.y < topZoneBottom, "out of the hot-water zone");
+  near(combined.flowDhw.end.y, combined.panel.y + 40, "into the panel's inlet");
+  assert.equal(combined.flowDhw.end.x, combined.panel.x);
+  assert.equal(combined.returnDhw, null, "drinking water is no loop");
+  assert.equal(combined.panel.y, 14, "the hot-water panel sits at the very top");
+  // The distributor leaves the tank from the heating zone, below the line.
+  assert.ok(combined.trunk.start.y > topZoneBottom, "the circuits draw from below the line");
+  near(combined.trunk.start.x, combined.fill.x + combined.fill.w);
+  // The heat pump is centred beside the taller tank.
+  assert.ok(combined.hp.y > 14);
+
+  // A station on the storage keeps its exchanger and gets its loop back.
+  assert.equal(result.station.exchanger, true);
+  assert.equal(result.station.tap, false);
+  assert.ok(result.station.returnDhw, "the station's return");
+  near(result.station.returnDhw.end.x, result.station.fill.x + result.station.fill.w);
+  assert.ok(result.station.returnDhw.end.y < result.station.line, "back into the top zone");
+  // And a hot-water circulation is a loop as well.
+  assert.ok(result.circulation.returnDhw, "the circulation's return");
+  // The drinking water in an inner tank: outlined in the zone, the same panel.
+  assert.equal(result.innerTank.innerTank, true);
+  assert.equal(result.innerTank.tap, true);
+  assert.equal(result.innerTank.pillsAbove, 2, "the pills sit inside the inner tank");
+
+  // One column: the panel above the plant, the pipe rising from the zone.
+  const narrow = result.narrow;
+  assert.ok(narrow.panel.y + narrow.panel.h < narrow.hp.y, "the panel sits above the plant");
+  near(narrow.flowDhw.end.y, narrow.panel.y + narrow.panel.h, "into the panel's bottom edge");
+  assert.ok(narrow.flowDhw.start.y < narrow.line, "from the hot-water zone");
+  assert.equal(narrow.returnDhw, null, "one pipe in the narrow strip beside the tank");
+
+  // Without the switch it is a buffer and a tank as before; without hot
+  // water there is no zone to describe.
+  for (const key of ["plain", "withoutHotWater"]) {
+    assert.equal(result[key].combined, false, key);
+  }
+  assert.deepEqual(pageErrors, []);
+});
+
+test("the editor offers the combined storage and keeps it (#64)", async () => {
+  await page.goto(`${previewUrl}?layout=combined-storage`);
+  const result = await page.evaluate(() => {
+    const editor = document.createElement("heatpump-flow-card-editor");
+    const config = {
+      type: "custom:heatpump-flow-card",
+      layout: "dhw-dual",
+      buffer: { top: "sensor.buffer_top", combined: true },
+      dhw: { temp: "sensor.dhw_temperature" },
+    };
+    editor.setConfig(config);
+    editor.hass = window.makeHass("de");
+    const data = editor._toData(config);
+    const row = editor
+      ._schema(data, editor._texts)
+      .find((section) => section.name === "buffer")
+      .schema.find((section) => section.name === "combined");
+    const plain = editor._toData({ ...config, buffer: { top: "sensor.buffer_top" } });
+    return {
+      data: data.buffer.combined,
+      roundTrip: editor._toConfig(data).buffer,
+      label: row.label,
+      selector: row.selector,
+      plainData: plain.buffer.combined,
+      plain: "combined" in editor._toConfig(plain).buffer,
+    };
+  });
+  assert.equal(result.data, true);
+  assert.equal(result.roundTrip.combined, true);
+  assert.equal(result.roundTrip.top, "sensor.buffer_top");
+  assert.equal(result.label, "Kombispeicher");
+  assert.deepEqual(result.selector, { boolean: {} });
+  assert.equal(result.plainData, false, "a buffer is the default");
   assert.equal(result.plain, false, "and it is not written down");
 });

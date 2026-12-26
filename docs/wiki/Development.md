@@ -59,7 +59,8 @@ pump readout at once, seven circuits, circuits without any optional field, a
 hot-water panel with every field, three hot-water layers with an element in a
 wide panel and in the one-column scene with a buffer, hot water charged from the
 heat pump above the one-column plant, a fresh-water station with every field,
-the fullest bus, and a circuit's rooms —
+a combined storage with three layers, an element in each zone and a circulation
+loop, the fullest bus, and a circuit's rooms —
 five under a deviation bar on a dense panel, and eight one to a line in the
 one-column scene. It measures texts, plates
 (badges, tank pills, chips, the aux plate), icons (pump, valve, status dot) and

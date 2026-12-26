@@ -84,6 +84,14 @@ dhw:
   type: station
 ```
 
+If your buffer holds the hot water too — a combined storage — `combined: true`
+draws the one tank with both zones instead of a buffer and a separate tank:
+
+```yaml
+buffer:
+  combined: true
+```
+
 ## The day's energy is far too high
 
 Up to 1.15.0 the `today: true` chips and the `spf` added the recorder's running

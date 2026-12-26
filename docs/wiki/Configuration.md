@@ -124,6 +124,7 @@ tank flow.
 | `entity` | Tapping the tank operates this entity |
 | `top`, `middle`, `bottom` | Layer temperatures — they fill the tank with a gradient and print as pills |
 | `charge` | Charge level, printed under the name |
+| `combined` | `true` is a combined (layered) storage: one tank whose top zone holds the hot water and whose lower zone is the heating buffer. The `dhw` section describes the top zone — its layer sensors are its pills, its name its label — and the hot-water panel shows a tap on a pipe out of the zone instead of a tank (#64) |
 
 While the tank charges, a subtle shimmer rises through it — the tank tells
 the same story as the pipes that feed it.
@@ -147,6 +148,36 @@ Configure only `top` and `bottom` and the tank shows two pills; configure none
 and it shows three empty ones. `buffer: false` wires the heat pump straight to
 the circuits.
 
+**A combined storage (#64).** A layered storage is one tank for both: the
+drinking water lives in its top zone — in an inner tank or a coil — and the
+heating water below it. `combined: true` draws it that way: two zones in one
+outline, divided by a dashed line, each with its label and its pills.
+
+```yaml
+buffer:
+  combined: true
+  top: sensor.buffer_heating_top       # the heating zone
+  bottom: sensor.buffer_bottom
+dhw:
+  temp: sensor.dhw_temperature          # the hot-water zone
+  top: sensor.dhw_top
+```
+
+The heat pump charges into the top zone; the heating circuits draw from below
+the line, so the distributor leaves the tank there. The hot-water panel has no
+tank of its own here — it shows a tap on the one pipe that carries the hot
+water out of the zone, moving while someone draws or the circulation runs. A
+fresh-water station on the storage (`type: station`) keeps its exchanger in the
+panel and gets its loop back into the zone, as does a hot-water `circulation`.
+The tank grows for its zones: never below 330 units, 400 where the hot-water
+zone carries three layers. An element of either zone takes a band at the
+zone's bottom and the pills keep the room above it; where they would not fit
+there, the element is left out. `dhw.source` has nothing to decide — the hot
+water is in the tank. In `narrow` the panel sits above the plant, on the one
+pipe that rises from the zone. Where the drinking water sits in an inner tank
+inside the zone rather than in a coil, `dhw: { type: tank_in_tank }` outlines
+that tank in the zone.
+
 ## dhw
 
 | Option | Description |
@@ -154,7 +185,7 @@ the circuits.
 | `name` | Label, defaults to “Hot water” |
 | `entity` | Tapping the panel operates this entity |
 | `source` | `heatpump` draws the tank as charged by the heat pump itself, ahead of the buffer — the way a hydraulic station with a diverting valve builds it. The tank then hangs off the heat pump's pipes instead of the buffer's distributor, which is left to the heating circuits. Default `buffer`; only meaningful while a buffer tank is shown (#64) |
-| `type` | `station` is hot water without a tank of its own: drinking water heated on demand by a fresh-water station, or by a module integrated in the heat pump or the buffer. The panel draws a plate heat exchanger in the tank's place, coloured by its outlet temperature and lit while the station works; `temp` is the reading, and a stratification sensor named becomes a readout of its own. Default `tank` (#64) |
+| `type` | How the hot water is made. `station` is hot water without a tank of its own: drinking water heated on demand by a fresh-water station, or by a module integrated in the heat pump or the buffer — the panel draws a plate heat exchanger in the tank's place, coloured by its outlet temperature and lit while the station works; `temp` is the reading, and a stratification sensor named becomes a readout of its own. `tank_in_tank`, with a combined storage, outlines the inner tank that holds the drinking water inside the hot-water zone. Default `tank` (#64) |
 | `temp` | Current water temperature |
 | `top`, `middle`, `bottom` | Layer temperatures, like on the buffer tank — the tank widens and fills with a gradient between them, one pill per configured layer |
 | `target_temp` | Setpoint — tap it for a stepper |

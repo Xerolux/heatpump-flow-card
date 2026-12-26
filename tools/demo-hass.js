@@ -508,6 +508,14 @@ for (const [id, state, unit, name] of [
   };
 }
 
+// A combined storage while it heats the rooms: the changeover wording for
+// heating, so that the circuits are the ones served (#64).
+window.demoStates["sensor.hp_status_heating"] = {
+  entity_id: "sensor.hp_status_heating",
+  state: "heating",
+  attributes: { friendly_name: "Operating state" },
+};
+
 // A tank that is already hotter than its target: enabled, but not charging.
 window.demoStates["water_heater.dhw"] = {
   entity_id: "water_heater.dhw",

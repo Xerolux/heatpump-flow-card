@@ -99,6 +99,27 @@ dhw:
 
 ![hot water on demand, without a tank](https://raw.githubusercontent.com/Xerolux/heatpump-flow-card/main/docs/images/dhw-station.png)
 
+## A combined storage
+
+Not a layout of its own either, but one switch in any layout that has both a
+buffer tank and hot water: `buffer: { combined: true }` draws one tank whose
+top zone holds the hot water and whose lower zone is the heating buffer — the
+heat pump charges the top, the circuits draw from below the line, and the
+hot-water panel shows a tap on a pipe out of the zone.
+
+```yaml
+layout: dhw-dual
+buffer:
+  combined: true
+  top: sensor.buffer_heating_top
+  bottom: sensor.buffer_bottom
+dhw:
+  temp: sensor.dhw_temperature
+  top: sensor.dhw_top
+```
+
+![a combined storage](https://raw.githubusercontent.com/Xerolux/heatpump-flow-card/main/docs/images/combined-storage.png)
+
 ## Mixing and matching
 
 ```yaml

@@ -120,6 +120,12 @@ above the tank, and the distributor is left to the heating circuits**
 
 ![hot water from the heat pump](docs/images/dhw-from-heatpump.png)
 
+**A combined storage (#64) — one tank whose top zone holds the hot water and
+whose lower zone is the heating buffer; the hot-water panel shows what leaves
+the zone**
+
+![combined storage](docs/images/combined-storage.png)
+
 **`pv-dual` — with photovoltaics, without solar thermal**
 
 ![pv-dual](docs/images/pv-dual.png)
@@ -408,12 +414,20 @@ Without `state_entity` the card falls back to `power` > threshold, then
 
 ### `buffer`
 
-`name`, `entity`, `top`, `middle`, `bottom`, `charge`, `heater`, `heater_power`,
-`heater_temp`, `heater_mode`
+`name`, `entity`, `combined`, `top`, `middle`, `bottom`, `charge`, `heater`,
+`heater_power`, `heater_temp`, `heater_mode`
 
 The tank is filled with a gradient between the layer temperatures. `charge` is
 printed under the name. `buffer: false` connects the heat pump straight to the
 circuits.
+
+`combined: true` is a combined (layered) storage: one tank whose top zone holds
+the hot water and whose lower zone is the heating buffer (#64). The tank is
+drawn with two zones and a dashed line between them — the `dhw` section's layer
+sensors are the top zone's pills, the buffer's the lower zone's. The heat pump
+charges the top, the heating circuits draw from below the line, and the
+hot-water panel shows a tap on a pipe out of the zone instead of a tank of its
+own. An element in either zone takes a band at the zone's bottom.
 
 ### `dhw`
 
@@ -453,7 +467,9 @@ demand by a fresh-water station, or by a module integrated in the heat pump or
 the buffer. The panel then draws a plate heat exchanger in the tank's place,
 coloured by its outlet temperature and lit while the station works; `temp` is
 the reading, and a stratification sensor named becomes a readout of its own.
-`source` still decides where the station takes its heat from.
+`source` still decides where the station takes its heat from. With a combined
+storage, `type: tank_in_tank` outlines the inner tank that holds the drinking
+water inside the hot-water zone.
 
 ### `pv` / `solar`
 
@@ -635,7 +651,7 @@ Celsius equivalent.
   in your browser, no Home Assistant needed
 * **[Wiki](https://github.com/Xerolux/heatpump-flow-card/wiki)** — installation,
   every option, controls, troubleshooting, development
-* **[Examples](examples)** — seventeen ready-made configurations, including a
+* **[Examples](examples)** — eighteen ready-made configurations, including a
   whole dashboard view
 
 ## Development

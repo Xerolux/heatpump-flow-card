@@ -126,6 +126,7 @@
         <button type="button" data-layout="intermediate">intermediate circuit</button>
         <button type="button" data-layout="dhw-from-heatpump">hot water from the heat pump</button>
         <button type="button" data-layout="dhw-station">hot water without a tank</button>
+        <button type="button" data-layout="combined-storage">combined storage</button>
         <span class="spacer"></span>
         <button type="button" id="language" title="The card follows the Home Assistant language">
           Deutsch
@@ -217,6 +218,7 @@
         intermediate: "A hydraulic separation: the heat pump's intermediate circuit and the heating circuit it feeds, each with its own temperatures",
         "dhw-from-heatpump": "A hydraulic station: hot water charged by the heat pump itself, ahead of the buffer — the buffer is left to the heating circuits",
         "dhw-station": "A fresh-water station: hot water on demand, without a tank of its own",
+        "combined-storage": "A combined storage: one tank whose top zone holds the hot water, its lower zone the heating water",
       };
       const stage = document.getElementById("stage");
       const title = document.getElementById("demo-title");

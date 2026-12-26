@@ -85,6 +85,15 @@ dhw:
   type: station
 ```
 
+Hält Ihr Pufferspeicher auch das Warmwasser – ein Kombispeicher –, zeichnet
+`combined: true` den einen Tank mit beiden Zonen statt Puffer und separattem
+Tank:
+
+```yaml
+buffer:
+  combined: true
+```
+
 ## Die Tagesenergie ist viel zu hoch
 
 Bis 1.15.0 summierten die Chips mit `today: true` und die `spf` die laufenden
