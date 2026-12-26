@@ -154,6 +154,24 @@ timeline: true
 
 ![the last 24 hours](https://raw.githubusercontent.com/Xerolux/heatpump-flow-card/main/docs/images/timeline.png)
 
+## A boiler or a district heating station
+
+Where a plant has no heat pump, `heatpump.kind` draws what makes the heat in its
+place, on every layout: `boiler` a cabinet with a flame — gas, oil or wood —,
+`pellet` a pellet boiler with its tray, `district` a heat exchanger in the
+outdoor unit's ring. Everything else about the panel — readouts, the mode chip,
+the pipes it feeds — stays as it is.
+
+```yaml
+layout: dhw-dual
+heatpump:
+  kind: pellet
+  state_entity: binary_sensor.burner_running
+  power: sensor.boiler_power
+```
+
+![a pellet boiler](https://raw.githubusercontent.com/Xerolux/heatpump-flow-card/main/docs/images/boiler.png)
+
 ## Mixing and matching
 
 ```yaml
