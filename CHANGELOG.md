@@ -21,6 +21,23 @@ changes shipped with the next tagged release.
 
 ## [Unreleased]
 
+## [1.26.0] - 2026-12-26
+
+A combined storage is drawn as one tank: the hot water in its top zone, the heating water below — instead of a buffer with a hot-water tank beside it that the plant does not have.
+
+### ⚠️ Upgrade notes
+
+- **No configuration changes.** Every existing option works as before, and rolling back to 1.25.0 keeps every configuration working.
+- **One new optional setting.** `buffer.combined` — nothing is required, so an existing card is unchanged until you set it.
+
+### ✨ New
+
+- **A combined storage (#64).** `buffer: { combined: true }` is a layered storage: one outline around two named zones, divided by a dashed line. The `dhw` section describes the top zone, its layer sensors its pills; the buffer's the heating zone below. The heat pump charges the top, the circuits draw from below the line.
+- **The hot-water panel shows what leaves the zone.** Instead of a tank it draws a tap on the one pipe out of the zone, moving while someone draws or the circulation runs. A fresh-water station on the storage keeps its exchanger and gets its loop back into the zone, as does a hot-water circulation.
+- **Room for both zones.** The tank grows for them — never below 330 units, 400 with three hot-water layers — and an element of either zone takes a band at the zone's bottom. In `narrow` the panel sits above the plant, as it does for hot water from the heat pump.
+- **A tank in the tank.** `dhw: { type: tank_in_tank }` outlines, inside the hot-water zone, the inner tank that holds the drinking water where the storage has one.
+- **The switches in the visual editor.** *Combined storage* under buffer tank, and the third choice under *Hot water made by*, in the six languages.
+
 ## [1.25.0] - 2026-12-25
 
 Hot water without a tank of its own is drawn the way it is made: a fresh-water station — or a module integrated in the heat pump or the buffer — shows a heat exchanger instead of a storage tank.
