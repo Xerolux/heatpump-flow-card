@@ -139,6 +139,21 @@ dhw:
 
 ![a hydraulic separator](https://raw.githubusercontent.com/Xerolux/heatpump-flow-card/main/docs/images/hydraulic-separator.png)
 
+## The last 24 hours
+
+`timeline: true` fits every layout: a strip under the plant — after the status
+strip, before the electrical side; in `narrow` after the consumers — that keeps
+a minute-by-minute record of what the plant did while the dashboard was open.
+The right edge is now, the left edge a day back; the hours stand under it and
+the legend sums the time each state took.
+
+```yaml
+layout: dhw-dual
+timeline: true
+```
+
+![the last 24 hours](https://raw.githubusercontent.com/Xerolux/heatpump-flow-card/main/docs/images/timeline.png)
+
 ## Mixing and matching
 
 ```yaml

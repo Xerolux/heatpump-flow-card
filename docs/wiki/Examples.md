@@ -26,6 +26,7 @@ and can be pasted into a manual card editor as they are.
 | `17-hot-water-from-the-heat-pump.yaml` | A hydraulic station: hot water charged by the heat pump itself, ahead of the buffer, the buffer left to the heating circuits — and, commented, hot water without a tank |
 | `18-combined-storage.yaml` | A combined storage: one tank whose top zone holds the hot water, its lower zone the heating water, an element in the heating zone |
 | `19-hydraulic-separator.yaml` | A hydraulic separator instead of a buffer: the two loops with temperatures of their own, the hot water charged ahead of it, the defrost countdown |
+| `20-preset-idm.yaml` | Wired up by a preset: `preset: idm` reads what the IDM integration publishes, whatever the device is called — and what the YAML says still wins |
 
 ## A combined storage
 
@@ -67,6 +68,24 @@ dhw:
   changeover_valve: sensor.changeover_valve
 heatpump:
   defrost_in: sensor.next_defrost_in     # minutes until the next defrost
+```
+
+## The last 24 hours
+
+`timeline: true` fits every layout: a strip under the plant that keeps a
+minute-by-minute record of what it did while the dashboard was open — heating,
+hot water, defrost, cooling and standby, kept in the browser and summed in a
+legend.
+
+![The last 24 hours](https://raw.githubusercontent.com/Xerolux/heatpump-flow-card/main/docs/images/timeline.png)
+
+```yaml
+type: custom:heatpump-flow-card
+layout: single
+timeline: true
+heatpump:
+  state_entity: binary_sensor.compressor
+  status: sensor.hp_status
 ```
 
 ## Every circuit keeps its own state
@@ -166,6 +185,29 @@ The entity id prefix follows the device name you gave the integration, so
 `idm_heatpump` may read differently on your system — check
 **Settings → Devices & Services → IDM Heatpump → Entities**. The full file is
 `examples/06-idm-heatpump.yaml`.
+
+## Wired up by a preset
+
+`20-preset-idm.yaml` is the card above without its entity lists. An
+integration names its entities the same way on every installation, except for
+the device name in front, so `preset: idm` finds them by what they are called —
+in the integration's English names or in the controller's German words:
+
+```yaml
+type: custom:heatpump-flow-card
+preset: idm
+title: IDM heat pump
+
+# whatever you add still wins, field by field
+pv:
+  battery: sensor.battery_soc
+```
+
+The heat pump with its mode and its readings, the buffer, the hot water with its
+setpoint and its circulation and every heating circuit the controller addresses
+are filled in from whatever the instance has; a section switched off stays off.
+In the visual editor the preset fills the form the moment it is chosen, and the
+card is saved with plain entities.
 
 ## IDM, SolarEdge and Paradigma together
 

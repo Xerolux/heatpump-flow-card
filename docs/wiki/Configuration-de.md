@@ -16,6 +16,8 @@ gezeichnet, ein Abschnitt auf `false` gar nicht.
 | `temperature_colors` | boolean | `true` | `false` = Vorlauf rot, Rücklauf blau; eine Anlage, die °F oder K meldet, wird nach ihrem Celsius-Pendant gefärbt |
 | `controls` | boolean | `true` | `false` = jeder Klick öffnet nur more-info |
 | `zoom` | boolean | `true` | Die Lupe, die die Karte bildschirmfüllend öffnet |
+| `timeline` | boolean | `false` | Die letzten 24 Stunden unter der Anlage – siehe unten |
+| `preset` | string | — | `idm` verdrahtet die Karte mit dem, was die Integration veröffentlicht; das YAML gewinnt Feld für Feld – siehe unten |
 | `heatpump` | object | `{}` | Das Wärmepumpen-Panel |
 | `buffer` | object \| `false` | sichtbar | Pufferspeicher |
 | `dhw` | object \| `false` | nur `full` | Warmwasser |
@@ -24,6 +26,66 @@ gezeichnet, ein Abschnitt auf `false` gar nicht.
 | `electrics_style` | string | `tiles` | `flow` zeichnet den Strombus als runde Knoten auf einer dünnen Linie |
 | `wood_stove` | object \| `false` | aus | Zweiter, von Hand beschickter Wärmeerzeuger — siehe unten |
 | `circuits` | Liste \| number | 1–2 | Heizkreise, bis zu **sieben** (A–G); eine nackte Zahl erzeugt so viele Platzhalter-Kreise |
+
+## Vorbelegungen
+
+Eine Integration benennt ihre Entitäten auf jeder Anlage gleich, bis auf den
+Gerätenamen davor: `sensor.<gerät>_outdoor_temperature` oder, deutsch,
+`sensor.<gerät>_aussentemperatur`. Eine Vorbelegung ist eine Tabelle, wie die
+Felder der Karte dort heißen – abgeglichen am Ende der Entitäts-ID –, und
+`preset: idm` füllt eine Karte mit dem, was die Instanz davon hat:
+
+```yaml
+preset: idm
+```
+
+Die IDM-Wärmepumpen-Integration (Xerolux/idm-heatpump-hass), mit beiden
+Benennungsschemata: die Wärmepumpe mit Betriebsart, Status und Werten (Leistung,
+COP, Vorlauf, Rücklauf, außen, Verdichter, der Zwischenkreis, wo es ihn gibt,
+Störungen, die Anforderungsursache, der Smart-Grid-Zustand, die Zähler des
+Tages, der Kältekreis), der Pufferspeicher mit seinen zwei Fühlern, das
+Warmwasser mit Speicher, Sollwert, Zirkulation und dem Durchfluss der Station,
+der PV-Überschuss und je ein Heizkreis für jeden Buchstaben, den der Regler mit
+etwas Eigenem anspricht. Der Gerätename spielt keine Rolle; tragen mehrere
+Geräte dieselbe Integration, wird das mit den meisten kennzeichnenden Entitäten
+genommen.
+
+Was das YAML sagt, gewinnt weiterhin Feld für Feld, und ein abgeschalteter
+Abschnitt bleibt aus (`dhw: false`). Im visuellen Editor füllt die Vorbelegung
+das Formular, sobald sie gewählt ist, und die Karte wird mit normalen Entitäten
+gespeichert – dort ist sie ein einmaliger Füller und bleibt nur dort im YAML
+stehen, wo sie geschrieben wurde.
+
+## Die letzten 24 Stunden
+
+```yaml
+timeline: true
+```
+
+Ein Streifen unter der Anlage – nach dem Statusstreifen, vor der elektrischen
+Seite –, der Minute für Minute festhält, was die Anlage tat, während das
+Dashboard offen ist: Heizen, Warmwasser, Abtauen, Kühlen oder Bereitschaft,
+beurteilt so, wie die Karte es für ihre Bewegung beurteilt (den Wortlaut von
+`status` oder `mode`, das Abtausignal, das Umschaltventil, den Laufzustand der
+Wärmepumpe). Die Aufzeichnung liegt im Browser-Speicher unter dem, was die
+Karte von ihrer Wärmepumpe liest, übersteht also ein Neuladen und summiert sich
+zu einem Tag; eine Strecke ohne Eintrag – das Dashboard war geschlossen – nimmt
+den Zustand der Minute davor, denn nichts kam, also änderte sich aus Sicht der
+Karte nichts.
+
+Der Streifen endet rechts mit *jetzt* und beginnt einen Tag zurück; die
+Uhrzeiten stehen darunter, und eine Legende summiert die Zeit, die jeder
+Zustand über den Tag brauchte (nur die Namen, wo die Karte schmal ist). Die
+Aufzeichnung rückt einmal pro Minute weiter, ob etwas kommt oder nicht.
+
+## Diagnosebericht
+
+Der visuelle Editor trägt eine Schaltfläche unter seinem Formular,
+*Diagnosebericht kopieren*: Version und Layout der Karte, jedes Feld mit der
+Entität, die es liest, und dem, was diese Entität gerade sagt, und was fehlt
+oder nicht verfügbar ist – nur Entitäts-IDs, keine Namen, keine Historie – als
+Text für ein Issue. Verweigert der Browser seine Zwischenablage, geht der
+Bericht stattdessen in die Browser-Konsole.
 
 ## heatpump
 

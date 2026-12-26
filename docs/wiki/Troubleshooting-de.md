@@ -145,3 +145,9 @@ bearbeiten.
 
 Issue mit Karten-YAML, Home-Assistant-Version und Screenshot eröffnen:
 <https://github.com/Xerolux/heatpump-flow-card/issues>
+
+Den Rest liefert der visuelle Editor: **Diagnosebericht kopieren**, unter seinem
+Formular, legt Version und Layout der Karte, jedes Feld mit seiner Entität und
+seinem aktuellen Wert und was fehlt oder nicht verfügbar ist in die
+Zwischenablage – als Text, fertig zum Einfügen. Nur Entitäts-IDs, keine Namen,
+keine Historie.

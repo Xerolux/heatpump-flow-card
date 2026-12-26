@@ -56,7 +56,7 @@ npm run check:overlaps   # nothing sits on anything, in any language or theme
 The workflow repeats the whole check nightly, so that a browser whose text
 metrics moved under a card that did not change is seen before a release.
 
-The overlap check renders all twenty demo layouts in the six languages and both
+The overlap check renders all twenty-one demo layouts in the six languages and both
 themes, plus thirteen stress configurations it mounts itself — long names, every heat
 pump readout at once, seven circuits, circuits without any optional field, a
 hot-water panel with every field, three hot-water layers with an element in a
@@ -96,7 +96,8 @@ drift away from the actual rendering.
 | Actions | tap and hold, the control model per entity domain |
 | Building blocks | panels, readouts, badges, chips, pipes |
 | Components | heat pump, tank, hot water, PV, solar, circuits |
-| Configuration | normalisation, layout presets, field aliases |
+| The last 24 hours | the minute-by-minute record, its storage, the strip |
+| Configuration | normalisation, layout presets, field aliases, presets, the diagnostic report |
 | Scene | geometry, pipe routing |
 | Card | the custom element, the popover |
 | Editor | `ha-form` schema and the config round-trip |

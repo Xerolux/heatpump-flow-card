@@ -16,12 +16,70 @@ empty, a section you set to `false` is not drawn at all.
 | `temperature_colors` | boolean | `true` | `false` keeps flow red and return blue; a plant reporting °F or K is coloured by its Celsius equivalent |
 | `controls` | boolean | `true` | `false` makes every tap open more-info |
 | `zoom` | boolean | `true` | The magnifier that opens the card full screen |
+| `timeline` | boolean | `false` | The last 24 hours under the plant — see below |
+| `preset` | string | — | `idm` wires the card up from what the integration publishes; the YAML wins field by field — see below |
 | `heatpump` | object | `{}` | The heat pump panel |
 | `buffer` | object \| `false` | shown | Buffer tank |
 | `dhw` | object \| `false` | `full` only | Domestic hot water |
 | `pv` | object \| `false` | `full` only | Photovoltaics |
 | `solar` | object \| `false` | `full` only | Solar thermal |
 | `circuits` | list | 1–2 | Heating circuits, up to **seven** (A–G) |
+
+## Presets
+
+An integration names its entities the same way on every installation, except
+for the device name in front: `sensor.<device>_outdoor_temperature`, or in
+German `sensor.<gerät>_aussentemperatur`. A preset is a table of what the
+card's fields are called there, matched by the end of the entity id, and
+`preset: idm` fills a card from whatever of it the instance has:
+
+```yaml
+preset: idm
+```
+
+The IDM heat pump integration (Xerolux/idm-heatpump-hass), both of its naming
+schemes: the heat pump with its mode, its status and its readings (power, COP,
+flow, return, outside, compressor, the intermediate circuit where there is
+one, faults, the demand reason, the smart-grid state, the day's counts, the
+refrigerant circuit), the buffer with its two probes, the hot water with its
+tank, its setpoint, its circulation and its station's flow rate, the PV
+surplus, and a heating circuit for every letter the controller addresses with
+something of its own. The device name does not matter; where several devices
+carry the same integration, the one with the most telling entities is taken.
+
+Whatever the YAML says still wins, field by field, and a section switched off
+stays off (`dhw: false`). In the visual editor the preset fills the form the
+moment it is chosen, and the card is saved with plain entities — the preset
+is a one-time filler there, and stays in the YAML only where it was written.
+
+## The last 24 hours
+
+```yaml
+timeline: true
+```
+
+A strip under the plant — after the status strip, before the electrical side —
+that keeps a minute-by-minute record of what the plant did while the
+dashboard is open: heating, hot water, defrost, cooling or standby, judged the
+way the card judges them for its motion (the wording of `status` or `mode`,
+the defrost signal, the changeover valve, the heat pump's running state). The
+record lives in the browser's storage under what the card reads of its heat
+pump, so it survives a reload and adds up to a day; a stretch without a record
+— the dashboard was closed — takes the state of the minute before it, because
+nothing pushed and so nothing changed as far as the card knows.
+
+The strip ends at *now* on its right edge and begins a day back; the
+wall-clock hours stand under it, and a legend sums the time each state took
+over the day (the names alone where the card is narrow). The record moves on
+once a minute whether or not anything pushes.
+
+## Diagnostic report
+
+The visual editor carries a button under its form, *Copy diagnostic report*:
+the card's version and layout, every field with the entity it reads and what
+that entity says right now, and what is missing or unavailable — entity ids
+only, no names and no history — as text for an issue. Where the browser withholds
+its clipboard, the report goes to the browser's console instead.
 
 ## heatpump
 

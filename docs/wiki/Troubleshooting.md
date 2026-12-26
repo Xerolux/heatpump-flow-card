@@ -141,3 +141,8 @@ section, are left untouched when you save, and stay editable in the YAML editor.
 
 Open an issue with your card YAML, the Home Assistant version and a screenshot:
 <https://github.com/Xerolux/heatpump-flow-card/issues>
+
+The visual editor has a button for the rest: **Copy diagnostic report**, under
+its form, puts the card's version and layout, every field with its entity and
+its current value, and what is missing or unavailable into the clipboard — as
+text, ready to paste. It names entity ids only, no names and no history.

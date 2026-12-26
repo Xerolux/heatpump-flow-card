@@ -44,8 +44,15 @@ live values right where they belong on the drawing.
   warm each room is.
 * **Nineteen ready-made layouts**, from a compact card with one circuit to the
   complete plant — with or without hot water, PV, solar thermal or a buffer tank.
+* **The last 24 hours on the card.** `timeline: true` keeps a minute-by-minute
+  record of what the plant did — heating, hot water, defrost, cooling,
+  standby — in the browser while the dashboard is open, and draws it as a
+  strip with the hours and the time each state took.
+* **A preset for the IDM heat pump.** `preset: idm` wires a card up from what
+  the integration publishes, whatever the device is called — in the visual
+  editor it fills the form the moment it is chosen.
 * **A visual editor** — no YAML required, though every option is available in
-  YAML too.
+  YAML too — with a diagnostic report for an issue, one button away.
 * **Nothing is mandatory.** Leave a sensor out and the card simply draws that
   spot empty instead of breaking.
 * German and English labels — plus French, Italian, Dutch and Polish since
@@ -131,6 +138,11 @@ pump's loop and the circuits; the changeover valve on the hot water's lane**
 
 ![hydraulic separator](docs/images/hydraulic-separator.png)
 
+**The last 24 hours — heating, hot water, defrost, cooling and standby,
+minute by minute, with the wall-clock hours and the time each state took**
+
+![the last 24 hours](docs/images/timeline.png)
+
 **`pv-dual` — with photovoltaics, without solar thermal**
 
 ![pv-dual](docs/images/pv-dual.png)
@@ -215,6 +227,37 @@ circuits:
 
 More examples — including a plant without a buffer tank and one with four
 circuits — are in [`examples/`](examples).
+
+## Presets
+
+An integration names its entities the same way on every installation, except
+for the device name in front. A preset knows those names and fills a card
+from whatever of it the instance has — in the visual editor it fills the form
+the moment it is chosen, and the card is saved with plain entities:
+
+```yaml
+preset: idm          # the IDM heat pump: Navigator, AERO, iPump
+```
+
+The heat pump with its mode and its readings, the buffer, the hot water with
+its setpoint and its circulation, every heating circuit the controller
+addresses, in the integration's English names or in the controller's German
+words. Whatever the YAML says still wins, field by field, and a section
+switched off stays off.
+
+## The last 24 hours
+
+```yaml
+timeline: true
+```
+
+A dashboard sees its entities every time any of them changes, so the card can
+keep a minute-by-minute record of what the plant was doing while it is open —
+and keep it in the browser's storage, so that it survives a reload and adds up
+to a day. A stretch without a record (the dashboard was closed) takes the
+state of the minute before it: nothing pushed, so nothing changed as far as
+the card knows. The strip ends at now on the right; the legend sums the time
+each state took.
 
 ## Operating the plant from the card
 
@@ -381,6 +424,8 @@ readable, so on a 4K or 8K panel it stops there and centres instead.
 | `temperature_colors` | boolean | `true` | `false` keeps flow red / return blue |
 | `controls` | boolean | `true` | `false` makes every tap open more-info |
 | `zoom` | boolean | `true` | The magnifier that opens the card full screen |
+| `timeline` | boolean | `false` | The last 24 hours under the plant: what it did, minute by minute |
+| `preset` | string | — | `idm` wires the card up from what the integration publishes; the YAML wins field by field |
 | `electrics_style` | string | `tiles` | `tiles`, `flow` (round nodes on a line), or `hub` (source-to-device routes) |
 | `heatpump` | object | `{}` | see below |
 | `buffer` | object \| `false` | shown | Buffer tank |
@@ -664,7 +709,7 @@ Celsius equivalent.
   in your browser, no Home Assistant needed
 * **[Wiki](https://github.com/Xerolux/heatpump-flow-card/wiki)** — installation,
   every option, controls, troubleshooting, development
-* **[Examples](examples)** — nineteen ready-made configurations, including a
+* **[Examples](examples)** — twenty ready-made configurations, including a
   whole dashboard view
 
 ## Development
