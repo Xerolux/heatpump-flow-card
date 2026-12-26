@@ -8718,6 +8718,8 @@ const EDITOR_TEXTS = {
     buffer: "Buffer tank",
     buffer_combined: "Combined storage",
     buffer_combined_on: "One tank for hot water and heating: the hot water lives in the buffer's top zone, and the hot water section describes that zone.",
+    buffer_separator: "Hydraulic separator",
+    buffer_separator_on: "No storage, a slim vessel that only decouples the heat pump from the circuits: its water is the heat pump's flow at the top and return at the bottom.",
     dhw: "Domestic hot water",
     pv: "Photovoltaics",
     solar: "Solar thermal",
@@ -8744,6 +8746,7 @@ const EDITOR_TEXTS = {
     ref_circuit: "Show the refrigerant circuit",
     fan: "Outdoor unit fan (off for brine or water)",
     defrost: "Defrosting (binary sensor)",
+    defrost_in: "Defrost in (minutes until the next defrost)",
     cooling: "Cooling (binary sensor) - forces the cooling look",
     passive_cooling: "Natural / passive cooling (binary sensor or status text)",
     eer: "EER (cooling efficiency)",
@@ -8855,6 +8858,8 @@ const EDITOR_TEXTS = {
     buffer: "Pufferspeicher",
     buffer_combined: "Kombispeicher",
     buffer_combined_on: "Ein Speicher für Warmwasser und Heizung: Das Warmwasser liegt in der oberen Zone des Pufferspeichers, der Warmwasser-Abschnitt beschreibt diese Zone.",
+    buffer_separator: "Hydraulikweiche",
+    buffer_separator_on: "Kein Speicher, ein schlankes Gefäß, das nur die Wärmepumpe von den Heizkreisen entkoppelt: sein Wasser ist der Vorlauf der Wärmepumpe oben, der Rücklauf unten.",
     dhw: "Warmwasser",
     pv: "Photovoltaik",
     solar: "Solarthermie",
@@ -8881,6 +8886,7 @@ const EDITOR_TEXTS = {
     ref_circuit: "Kältekreis anzeigen",
     fan: "Ventilator des Außengeräts (aus für Sole oder Wasser)",
     defrost: "Abtauen (Binärsensor)",
+    defrost_in: "Abtauen in (Minuten bis zum nächsten Abtauen)",
     cooling: "Kühlen (Binärsensor) – erzwingt die Kühl-Darstellung",
     passive_cooling: "Natürliche/passive Kühlung (Binärsensor oder Statustext)",
     eer: "EER (Kälte-Leistungszahl)",
@@ -8992,6 +8998,8 @@ const EDITOR_TEXTS = {
     buffer: "Ballon tampon",
     buffer_combined: "Ballon combiné",
     buffer_combined_on: "Un seul ballon pour l'eau chaude et le chauffage : l'eau chaude occupe la zone supérieure du ballon tampon, et la section eau chaude sanitaire décrit cette zone.",
+    buffer_separator: "Séparateur hydraulique",
+    buffer_separator_on: "Pas de stockage : un vase mince qui ne fait que découpler la pompe à chaleur des circuits ; son eau est le départ de la pompe à chaleur en haut, le retour en bas.",
     dhw: "Eau chaude sanitaire",
     pv: "Photovoltaïque",
     solar: "Solaire thermique",
@@ -9018,6 +9026,7 @@ const EDITOR_TEXTS = {
     ref_circuit: "Afficher le circuit frigorifique",
     fan: "Ventilateur de l'unité extérieure (désactivé pour géo-eau)",
     defrost: "Dégivrage (capteur binaire)",
+    defrost_in: "Dégivrage dans (minutes avant le prochain dégivrage)",
     cooling: "Refroidissement (capteur binaire) – force l'affichage froid",
     passive_cooling: "Refroidissement naturel / passif (capteur binaire ou texte d'état)",
     eer: "EER (efficacité en refroidissement)",
@@ -9129,6 +9138,8 @@ const EDITOR_TEXTS = {
     buffer: "Puffer",
     buffer_combined: "Puffer combinato",
     buffer_combined_on: "Un solo serbatoio per acqua calda e riscaldamento: l'acqua calda sta nella zona superiore del puffer, e la sezione acqua calda sanitaria descrive quella zona.",
+    buffer_separator: "Separatore idraulico",
+    buffer_separator_on: "Nessun accumulo: un vaso sottile che sola la pompa di calore dai circuiti; la sua acqua è il mandato della pompa di calore in alto, il ritorno in basso.",
     dhw: "Acqua calda sanitaria",
     pv: "Fotovoltaico",
     solar: "Solare termico",
@@ -9155,6 +9166,7 @@ const EDITOR_TEXTS = {
     ref_circuit: "Mostra il circuito frigorifero",
     fan: "Ventilatore unità esterna (off per sonde geotermiche)",
     defrost: "Sbrinamento (sensore binario)",
+    defrost_in: "Sbrinamento tra (minuti al prossimo sbrinamento)",
     cooling: "Raffrescamento (sensore binario) – forza l'aspetto raffrescamento",
     passive_cooling: "Raffrescamento naturale / passivo (sensore binario o testo di stato)",
     eer: "EER (efficienza in raffrescamento)",
@@ -9266,6 +9278,8 @@ const EDITOR_TEXTS = {
     buffer: "Buffervat",
     buffer_combined: "Gecombineerd vat",
     buffer_combined_on: "Eén vat voor warm water en verwarming: het warm water zit in de bovenste zone van het buffervat, en het warmwateronderdeel beschrijft die zone.",
+    buffer_separator: "Hydraulische scheider",
+    buffer_separator_on: "Geen opslag: een slank vat dat alleen de warmtepomp van de kringen ontkoppelt; zijn water is de aanvoer van de warmtepomp boven, het retour onder.",
     dhw: "Warm tapwater",
     pv: "Zonnepanelen",
     solar: "Zonnewarmte",
@@ -9292,6 +9306,7 @@ const EDITOR_TEXTS = {
     ref_circuit: "Toon het koudemiddelcircuit",
     fan: "Ventilator van het buitenunit (uit bij bodem- of waterwarmte)",
     defrost: "Ontdooien (binaire sensor)",
+    defrost_in: "Ontdooien over (minuten tot de volgende ontdooiing)",
     cooling: "Koelen (binaire sensor) – forceert de koelweergave",
     passive_cooling: "Natuurlijk / passief koelen (binaire sensor of statustekst)",
     eer: "EER (koelrendement)",
@@ -9403,6 +9418,8 @@ const EDITOR_TEXTS = {
     buffer: "Zasobnik buforowy",
     buffer_combined: "Zasobnik łączony",
     buffer_combined_on: "Jeden zasobnik dla ciepłej wody i ogrzewania: ciepła woda znajduje się w górnej strefie zasobnika buforowego, a sekcja ciepłej wody opisuje tę strefę.",
+    buffer_separator: "Separator hydrauliczny",
+    buffer_separator_on: "Bez magazynowania: smukłe naczynie, które tylko oddziela pompę ciepła od obiegów; jego woda to zasilanie pompy u góry, powrót na dole.",
     dhw: "Ciepła woda użytkowa",
     pv: "Fotowoltaika",
     solar: "Kolektory słoneczne",
@@ -9429,6 +9446,7 @@ const EDITOR_TEXTS = {
     ref_circuit: "Pokaż obieg czynnika",
     fan: "Wentylator jednostki zewnętrznej (wyłączony dla pomp glikol/woda)",
     defrost: "Odmrażanie (sensor binarny)",
+    defrost_in: "Odmrażanie za (minuty do następnego odmrażania)",
     cooling: "Chłodzenie (sensor binarny) – wymusza wygląd chłodzenia",
     passive_cooling: "Chłodzenie naturalne / pasywne (sensor binarny lub tekst stanu)",
     eer: "EER (sprawność chłodnicza)",
@@ -9534,6 +9552,7 @@ const EDITOR_SECTIONS = {
     "aux_heat",
     "aux_heat_power",
     "defrost",
+    "defrost_in",
     "cooling",
     "passive_cooling",
     "flow_rate",
@@ -9704,12 +9723,19 @@ class HeatpumpFlowCardEditor extends HTMLElement {
         rows.splice(2, 0, { name: "fan", selector: { boolean: {} } });
       }
       // A combined storage (#64): one tank whose top zone holds the hot water.
+      // Or a hydraulic separator in the buffer's place, decoupling the loops.
       if (key === "buffer") {
         rows.splice(2, 0, {
           name: "combined",
           label: texts.buffer_combined,
           selector: { boolean: {} },
           description: texts.buffer_combined_on,
+        });
+        rows.splice(2, 0, {
+          name: "separator",
+          label: texts.buffer_separator,
+          selector: { boolean: {} },
+          description: texts.buffer_separator_on,
         });
       }
       // How the hot water is made (#64): a storage tank, or a fresh-water
@@ -9926,8 +9952,9 @@ class HeatpumpFlowCardEditor extends HTMLElement {
     // The type is always shown, so it always has a value.
     data.dhw.type =
       config.dhw && ["station", "tank_in_tank"].includes(config.dhw.type) ? config.dhw.type : "tank";
-    // And so is the buffer's switch.
+    // And so are the buffer's switches.
     data.buffer.combined = Boolean(config.buffer && config.buffer.combined === true);
+    data.buffer.separator = Boolean(config.buffer && config.buffer.separator === true);
 
     let circuits = config.circuits;
     if (typeof circuits === "number" && Number.isFinite(circuits)) {
@@ -10070,6 +10097,7 @@ class HeatpumpFlowCardEditor extends HTMLElement {
     if (config.dhw && config.dhw.source !== "heatpump") delete config.dhw.source;
     if (config.dhw && !["station", "tank_in_tank"].includes(config.dhw.type)) delete config.dhw.type;
     if (config.buffer && config.buffer.combined !== true) delete config.buffer.combined;
+    if (config.buffer && config.buffer.separator !== true) delete config.buffer.separator;
 
     const circuits = [];
     for (let index = 1; index <= (data.circuit_count || 0); index++) {
