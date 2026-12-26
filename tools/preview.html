@@ -56,6 +56,11 @@
       for (const name of Object.keys(configs)) {
         if (only && only !== name) continue;
         const card = document.createElement("heatpump-flow-card");
+        // a day of states for the layouts that show the last 24 hours, before
+        // the card reads its record
+        if (configs[name].timeline && window.demoTimelinePattern) {
+          window.heatpumpFlowCardSeedTimeline(configs[name], window.demoTimelinePattern());
+        }
         card.setConfig(configs[name]);
         card.hass = hass;
         card.id = `card-${name}`;

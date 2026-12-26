@@ -35,7 +35,7 @@ const arg = (name, fallback) => {
 const layouts = [
   "wood-stove", "extras", "dhw-dual", "pv-dual", "circuits", "advanced", "compact", "single",
   "cooling", "dual", "full", "electrics", "energy-flow", "energy-hub", "narrow", "intermediate",
-  "dhw-from-heatpump", "dhw-station", "combined-storage", "hydraulic-separator",
+  "dhw-from-heatpump", "dhw-station", "combined-storage", "hydraulic-separator", "timeline",
 ];
 // Every language the card speaks: its words are not the same length.
 const languages = ["en", "de", "fr", "it", "nl", "pl"];

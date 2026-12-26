@@ -438,6 +438,26 @@ window.previewConfigs.intermediate = {
   circuits: [radiators, underfloor],
 };
 
+// The last 24 hours under the plant: what it did, minute by minute,
+// with the day's record seeded the way a watched plant would have kept it.
+window.previewConfigs.timeline = {
+  type: "custom:heatpump-flow-card",
+  layout: "dhw-dual",
+  title: "The last 24 hours",
+  timeline: true,
+  heatpump: { ...heatpump, status: "sensor.hp_status_heating" },
+  buffer,
+  dhw: {
+    name: "Hot water",
+    entity: "switch.hot_water",
+    temp: "sensor.dhw_temperature",
+    target_temp: "number.dhw_setpoint",
+    pump: "binary_sensor.dhw_pump",
+    flow_rate: "sensor.dhw_flow_rate",
+  },
+  circuits: [radiators, underfloor],
+};
+
 // The room-vs-target deviation bar (#53): one circuit below its target, one
 // above, so the bar fills blue and red in the same card.
 window.previewConfigs.deviation = {

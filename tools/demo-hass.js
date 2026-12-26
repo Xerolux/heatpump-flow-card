@@ -389,6 +389,34 @@ window.demoStates["binary_sensor.hp_passive_cooling"] = {
   attributes: { friendly_name: "Natural cooling active" },
 };
 
+// A day in the life of the demo plant, one character per minute, newest last:
+// a cold night with a defrost, two hot-water cycles, a morning and an evening
+// of heating, and a cooling afternoon in between - what the card's record of
+// the last 24 hours looks like on a plant that was watched all day.
+window.demoTimelinePattern = () => {
+  const cells = [];
+  const push = (minutes, state) => {
+    for (let i = 0; i < minutes; i++) cells.push(state);
+  };
+  push(90, "idle");
+  push(240, "heat");
+  push(12, "defrost");
+  push(150, "heat");
+  push(28, "water");
+  push(40, "heat");
+  push(130, "idle");
+  push(35, "water");
+  push(95, "idle");
+  push(200, "cool");
+  push(60, "idle");
+  push(14, "defrost");
+  push(226, "heat");
+  push(30, "water");
+  push(100, "heat");
+  push(120, "idle");
+  return cells;
+};
+
 window.serviceCalls = [];
 
 // Long-term statistics the way the recorder serves them: one series per

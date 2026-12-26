@@ -7319,3 +7319,364 @@ test("the editor offers the hydraulic separator and the defrost countdown (#64)"
   assert.equal(result.plainData, false);
   assert.equal(result.plain, false);
 });
+
+test("the last 24 hours are kept minute by minute and drawn under the plant", async () => {
+  await page.goto(`${previewUrl}?layout=timeline`);
+  const result = await page.evaluate(() => {
+    localStorage.clear();
+    const base = {
+      type: "custom:heatpump-flow-card",
+      layout: "single",
+      heatpump: { state_entity: "binary_sensor.compressor", status: "sensor.hp_status" },
+      buffer: { top: "sensor.buffer_top" },
+      circuits: [{ type: "radiator", pump: "binary_sensor.circuit_a_pump" }],
+    };
+    const mount = (config) => {
+      const card = document.createElement("heatpump-flow-card");
+      card.setConfig(config);
+      document.body.appendChild(card);
+      card.hass = window.makeHass("en");
+      return card;
+    };
+    const push = (card, status, on) => {
+      const hass = window.makeHass("en");
+      hass.states = {
+        ...hass.states,
+        "sensor.hp_status": { state: status, attributes: {} },
+        "binary_sensor.compressor": { state: on ? "on" : "off", attributes: {} },
+      };
+      card.hass = hass;
+    };
+    const strip = (card) => {
+      const root = card.shadowRoot;
+      return {
+        present: Boolean(root.querySelector(".hpfc-timeline")),
+        runs: [...root.querySelectorAll(".hpfc-tl-cell")].map((cell) =>
+          [...cell.classList].find((name) => /^hpfc-tl-(heat|water|defrost|cool|idle)$/.test(name)).slice(8)
+        ),
+        legend: [...root.querySelectorAll(".hpfc-tl-item")]
+          .filter((item) => item.style.display !== "none")
+          .map((item) => item.querySelector("text").textContent),
+        hours: [...root.querySelectorAll(".hpfc-tl-label")].map((node) => node.textContent).slice(0, 5),
+        bottom: Number(root.querySelector("svg").getAttribute("viewBox").split(" ")[3]),
+      };
+    };
+
+    // Off by default: nothing is kept and nothing is drawn.
+    const plain = mount(base);
+    const off = { strip: strip(plain).present, record: plain._timeline, stored: localStorage.length };
+    plain.remove();
+
+    // The record follows the plant: a minute of heating, two of hot water,
+    // then standby - with the clock held still where the tests want it.
+    let now = 1798200000000;
+    window.__hpfcSparkNow = () => now;
+    const card = mount({ ...base, timeline: true });
+    push(card, "heating", true);
+    const first = { ...card._timeline };
+    now += 2 * 60000;
+    push(card, "hotwater", true);
+    const second = { ...card._timeline };
+    now += 60000;
+    push(card, "standby", false);
+    const third = { ...card._timeline };
+    // a push that changes nothing within the minute adds nothing
+    push(card, "standby", false);
+    const sampled = card._timeline.cells;
+    const fresh = strip(card);
+    const stored = localStorage.getItem(card._timelineKey);
+    card.remove();
+    window.__hpfcSparkNow = undefined;
+
+    // A new card with the same plant finds the record; one that reads other
+    // entities starts its own. Read before the first push, which would fold
+    // the minutes since into it.
+    const again = document.createElement("heatpump-flow-card");
+    again.setConfig({ ...base, timeline: true });
+    const reloaded = { ...again._timeline };
+    const other = document.createElement("heatpump-flow-card");
+    other.setConfig({
+      ...base,
+      timeline: true,
+      heatpump: { ...base.heatpump, power: "sensor.hp_power" },
+    });
+    const elsewhere = other._timeline;
+
+    // The demo's day, seeded the way a watched plant would have kept it.
+    const preview = window.previewConfigs.timeline;
+    window.heatpumpFlowCardSeedTimeline(preview, window.demoTimelinePattern());
+    const demo = mount(preview);
+    const demoStrip = strip(demo);
+    demo.remove();
+    return { off, first, second, third, sampled, fresh, stored, reloaded, elsewhere, demoStrip };
+  });
+
+  assert.equal(result.off.strip, false, "nothing is drawn unless asked");
+  assert.equal(result.off.record, null);
+  assert.equal(result.off.stored, 0, "and nothing is kept");
+  // One character a minute, the state of the plant.
+  const minute = 1798200000000 / 60000;
+  assert.deepEqual(result.first, { start: minute, cells: "h" });
+  assert.deepEqual(result.second, { start: minute, cells: "hhw" }, "a minute without a push keeps the state");
+  assert.deepEqual(result.third, { start: minute, cells: "hhwi" });
+  assert.equal(result.sampled, "hhwi", "a push within the minute changes nothing");
+  assert.deepEqual(result.fresh.runs, ["heat", "heat", "water", "idle"]);
+  assert.deepEqual(result.fresh.legend, ["Heating 0:02", "Hot water 0:01", "Standby 0:01"]);
+  assert.match(result.stored, /"cells":"hhwi"/);
+  assert.deepEqual(result.reloaded, result.third, "the record survives the card");
+  assert.equal(result.elsewhere, null, "another plant has another record");
+  // The demo's day: every state in its colour, and the hours under it.
+  assert.deepEqual([...new Set(result.demoStrip.runs)], ["heat", "defrost", "water", "idle", "cool"]);
+  assert.deepEqual(result.demoStrip.legend, [
+    "Heating 11:57",
+    "Hot water 1:33",
+    "Defrost 0:26",
+    "Cooling 3:20",
+    "Standby 6:44",
+  ]);
+  assert.equal(result.demoStrip.hours[0], "now", "the record ends at the right edge");
+  assert.match(result.demoStrip.hours[4], /^\d\d$/, "and begins a day back, at a wall-clock hour");
+  assert.deepEqual(pageErrors, []);
+});
+
+test("the editor offers the last 24 hours and keeps the switch", async () => {
+  await page.goto(`${previewUrl}?layout=timeline`);
+  const result = await page.evaluate(() => {
+    const editor = document.createElement("heatpump-flow-card-editor");
+    const config = { type: "custom:heatpump-flow-card", layout: "dual", timeline: true };
+    editor.setConfig(config);
+    editor.hass = window.makeHass("de");
+    const data = editor._toData(config);
+    const names = editor
+      ._schema(data, editor._texts)
+      .flatMap((row) => (row.type === "grid" ? row.schema.map((field) => field.name) : [row.name]));
+    const plain = editor._toConfig(editor._toData({ type: "custom:heatpump-flow-card", layout: "dual" }));
+    return {
+      data: data.timeline,
+      roundTrip: editor._toConfig(data).timeline,
+      names,
+      plain: "timeline" in plain,
+    };
+  });
+  assert.equal(result.data, true);
+  assert.equal(result.roundTrip, true);
+  assert.ok(result.names.includes("timeline"), "the editor is missing the timeline switch");
+  assert.equal(result.plain, false, "off is not written down");
+});
+
+/** An instance the way the IDM heat pump integration names its entities. */
+const IDM_STATES = {
+  "select.navigator_system_mode": { state: "Automatic", attributes: {} },
+  "sensor.navigator_active_mode": { state: "heating", attributes: {} },
+  "binary_sensor.navigator_kompressor": { state: "on", attributes: {} },
+  "sensor.navigator_current_heating_power": { state: "2140", attributes: { unit_of_measurement: "W" } },
+  "sensor.navigator_calculated_cop": { state: "4.3", attributes: {} },
+  "sensor.navigator_compressor_status_1": { state: "72", attributes: { unit_of_measurement: "%" } },
+  "sensor.navigator_hp_flow_temperature": { state: "38.4", attributes: { unit_of_measurement: "°C" } },
+  "sensor.navigator_hp_return_temperature": { state: "32.1", attributes: { unit_of_measurement: "°C" } },
+  "sensor.navigator_outdoor_temperature": { state: "-2.5", attributes: { unit_of_measurement: "°C" } },
+  "sensor.navigator_storage_tank_temperature": { state: "46.8", attributes: { unit_of_measurement: "°C" } },
+  "sensor.navigator_cold_storage_temperature": { state: "28.6", attributes: { unit_of_measurement: "°C" } },
+  "sensor.navigator_dhw_temp_top": { state: "54.8", attributes: { unit_of_measurement: "°C" } },
+  "sensor.navigator_dhw_temp_bottom": { state: "47.9", attributes: { unit_of_measurement: "°C" } },
+  "number.navigator_dhw_setpoint": { state: "55", attributes: { unit_of_measurement: "°C" } },
+  "water_heater.navigator": { state: "heat_pump", attributes: { current_temperature: 52.4, temperature: 55 } },
+  "binary_sensor.navigator_circulation_pump_status": { state: "on", attributes: {} },
+  "climate.navigator_circuit_a": { state: "heat", attributes: { current_temperature: 21.6, temperature: 21.5 } },
+  "select.navigator_circuit_a_mode": { state: "Normal", attributes: {} },
+  "sensor.navigator_circuit_a_flow_temp": { state: "42.0", attributes: { unit_of_measurement: "°C" } },
+  "sensor.navigator_circuit_a_room_temp": { state: "21.6", attributes: { unit_of_measurement: "°C" } },
+  "number.navigator_circuit_a_room_setpoint_heat_normal": { state: "21.5", attributes: {} },
+  "climate.navigator_circuit_b": { state: "heat", attributes: { current_temperature: 23.4, temperature: 23 } },
+  "sensor.navigator_circuit_b_flow_temp": { state: "29.8", attributes: { unit_of_measurement: "°C" } },
+  "sensor.navigator_pv_surplus": { state: "1230", attributes: { unit_of_measurement: "W" } },
+  "binary_sensor.navigator_hp_sum_alarm": { state: "unavailable", attributes: {} },
+};
+
+test("a preset wires a card up from what its integration publishes", async () => {
+  await page.goto(`${previewUrl}?layout=dual`);
+  const result = await page.evaluate((states) => {
+    const mount = (config, hass) => {
+      const card = document.createElement("heatpump-flow-card");
+      card.setConfig(config);
+      card.hass = hass;
+      document.body.appendChild(card);
+      return card;
+    };
+    const hass = window.makeHass("de");
+    hass.states = { ...hass.states, ...states };
+    const plain = mount({ type: "custom:heatpump-flow-card", preset: "idm" }, hass);
+    const config = plain._config;
+    const drawn = {
+      circuits: plain.shadowRoot.querySelectorAll(".hpfc-circuit").length,
+      dhw: Boolean(plain.shadowRoot.querySelector(".hpfc-dhw")),
+      hpMode: plain.shadowRoot.querySelector(".hpfc-heatpump .hpfc-chip text").textContent,
+      error: Boolean(plain.shadowRoot.querySelector(".hpfc-error")),
+    };
+    const report = plain.diagnosticReport();
+    plain.remove();
+    // What the YAML says wins, field by field, and a layout keeps its say.
+    const over = mount(
+      {
+        type: "custom:heatpump-flow-card",
+        preset: "idm",
+        layout: "single",
+        heatpump: { name: "My Navigator", outside_temp: "sensor.my_outside" },
+        dhw: false,
+      },
+      hass
+    );
+    const overConfig = over._config;
+    over.remove();
+    // The German words of the controller name the same plant.
+    const german = mount({ type: "custom:heatpump-flow-card", preset: "idm" }, {
+      ...hass,
+      states: {
+        ...window.makeHass("de").states,
+        "select.wp_systembetriebsart": { state: "Automatic", attributes: {} },
+        "sensor.wp_aussentemperatur": { state: "-2.5", attributes: { unit_of_measurement: "°C" } },
+        "sensor.wp_leistung": { state: "2140", attributes: { unit_of_measurement: "W" } },
+        "sensor.wp_vorlauftemperatur_warmesenke_b125": { state: "41.3", attributes: { unit_of_measurement: "°C" } },
+        "sensor.wp_vorlauftemperatur_zwischenkreis_web": { state: "43.8", attributes: { unit_of_measurement: "°C" } },
+        "sensor.wp_speichersensor_s1_oben": { state: "46.8", attributes: { unit_of_measurement: "°C" } },
+        "binary_sensor.wp_heizkreispumpe_hk_a": { state: "on", attributes: {} },
+        "sensor.wp_vorlauftemperatur_hk_a": { state: "42.0", attributes: { unit_of_measurement: "°C" } },
+        "sensor.wp_mischer_hk_a": { state: "64", attributes: { unit_of_measurement: "%" } },
+      },
+    });
+    const germanConfig = german._config;
+    german.remove();
+    return { config, drawn, report, overConfig, germanConfig };
+  }, IDM_STATES);
+
+  const { config } = result;
+  // The device name does not matter: every field finds its entity by what
+  // the integration calls it, and a circuit is made per letter it addresses.
+  assert.equal(config.heatpump.mode.entity, "select.navigator_system_mode");
+  assert.equal(config.heatpump.state_entity.entity, "binary_sensor.navigator_kompressor");
+  assert.equal(config.heatpump.power.entity, "sensor.navigator_current_heating_power");
+  assert.equal(config.heatpump.outside_temp.entity, "sensor.navigator_outdoor_temperature");
+  assert.equal(config.buffer.top.entity, "sensor.navigator_storage_tank_temperature");
+  assert.equal(config.dhw.entity, "water_heater.navigator");
+  assert.equal(config.dhw.target_temp.entity, "number.navigator_dhw_setpoint");
+  assert.equal(config.dhw.top.entity, config.dhw.temp.entity, "one probe, two words for it");
+  assert.equal(config.pv.power.entity, "sensor.navigator_pv_surplus");
+  assert.equal(config.circuits.length, 2, "circuit A and B, each with something of its own");
+  assert.equal(config.circuits[0].pump, undefined, "what the integration does not publish stays empty");
+  assert.equal(config.circuits[0].flow_temp.entity, "sensor.navigator_circuit_a_flow_temp");
+  assert.equal(config.circuits[1].flow_temp.entity, "sensor.navigator_circuit_b_flow_temp");
+  // The card draws from it like from YAML.
+  assert.deepEqual(result.drawn, { circuits: 2, dhw: true, hpMode: "Heizen", error: false });
+  // What the YAML says wins, and a section switched off stays off.
+  assert.equal(result.overConfig.heatpump.name, "My Navigator");
+  assert.equal(result.overConfig.heatpump.outside_temp.entity, "sensor.my_outside");
+  assert.equal(result.overConfig.heatpump.power.entity, "sensor.navigator_current_heating_power");
+  assert.equal(result.overConfig.dhw, null, "a section switched off stays off, whatever the preset finds");
+  assert.equal(result.overConfig.layout, "single");
+  assert.equal(result.overConfig.circuits.length, 2, "the preset's circuits stand where the YAML names none");
+  // The controller's own German words name the same plant.
+  const german = result.germanConfig;
+  assert.equal(german.heatpump.mode.entity, "select.wp_systembetriebsart");
+  assert.equal(german.heatpump.outside_temp.entity, "sensor.wp_aussentemperatur");
+  assert.equal(german.heatpump.intermediate_flow_temp.entity, "sensor.wp_vorlauftemperatur_zwischenkreis_web");
+  assert.equal(german.circuits.length, 1);
+  assert.equal(german.circuits[0].pump.entity, "binary_sensor.wp_heizkreispumpe_hk_a");
+  assert.equal(german.circuits[0].valve.entity, "sensor.wp_mischer_hk_a");
+  // The report names every entity with what it says, and what is wrong.
+  const report = result.report;
+  assert.match(report, /^heatpump-flow-card v[\d.]+ - diagnostic report\n/);
+  assert.match(report, /Layout: dual/);
+  assert.match(report, /power: sensor\.navigator_current_heating_power \(2140 W\)/);
+  assert.match(report, /Problems \(1\):\n  - heatpump\.alarm: binary_sensor\.navigator_hp_sum_alarm \(unavailable\)/);
+  assert.deepEqual(pageErrors, []);
+});
+
+test("the editor fills a preset once chosen and saves plain entities", async () => {
+  await page.goto(`${previewUrl}?layout=dual`);
+  const result = await page.evaluate((states) => {
+    const editor = document.createElement("heatpump-flow-card-editor");
+    editor.hass = { ...window.makeHass("de"), states: { ...window.makeHass("de").states, ...states } };
+    // A card opened with the preset in its YAML shows what it finds, and
+    // saves that as plain entities.
+    editor.setConfig({ type: "custom:heatpump-flow-card", preset: "idm" });
+    const data = editor._toData(editor._config);
+    const saved = editor._toConfig(data);
+    const schema = editor._schema(data, editor._texts);
+    const row = schema.find((section) => section.name === "preset");
+    // Choosing it in the form fills the form; taking it away clears what it filled.
+    const chosen = editor._toData({ type: "custom:heatpump-flow-card", preset: "idm" });
+    const cleared = editor._toData({ type: "custom:heatpump-flow-card" });
+    return {
+      dataPreset: data.preset,
+      dataPower: data.heatpump.power,
+      showDhw: data.show_dhw,
+      circuits: data.circuit_count,
+      savedPreset: "preset" in saved,
+      savedPower: saved.heatpump && saved.heatpump.power,
+      savedCircuits: saved.circuits && saved.circuits.length,
+      options: row.selector.select.options.map((option) => option.label),
+      clearedPreset: cleared.preset,
+      clearedPower: cleared.heatpump.power,
+      clearedCircuits: cleared.circuit_count,
+      diagButton: Boolean(editor.shadowRoot.querySelector(".hpfc-diag-button")),
+      diagLabel: editor.shadowRoot.querySelector(".hpfc-diag-button").textContent,
+    };
+  }, IDM_STATES);
+  assert.equal(result.dataPreset, "idm");
+  assert.equal(result.dataPower, "sensor.navigator_current_heating_power");
+  assert.equal(result.showDhw, true, "a section the preset finds is shown");
+  assert.equal(result.circuits, 2);
+  assert.equal(result.savedPreset, false, "the saved card knows plain entities only");
+  assert.equal(result.savedPower, "sensor.navigator_current_heating_power");
+  assert.equal(result.savedCircuits, 2);
+  assert.deepEqual(result.options, ["Keine — jede Entität von Hand", "IDM-Wärmepumpe (Navigator, AERO, iPump)"]);
+  assert.equal(result.clearedPreset, "");
+  assert.equal(result.clearedPower, undefined);
+  assert.equal(result.clearedCircuits, 2, "the layout's own circuits stand where the preset filled none");
+  assert.equal(result.diagButton, true, "the diagnostic report is one button away");
+  assert.equal(result.diagLabel, "Diagnosebericht kopieren");
+});
+
+test("the diagnostic report reaches the clipboard, with or without the browser's API", async () => {
+  await page.goto(`${previewUrl}?layout=dual`);
+  const result = await page.evaluate(async (states) => {
+    const editor = document.createElement("heatpump-flow-card-editor");
+    editor.setConfig({ type: "custom:heatpump-flow-card", preset: "idm" });
+    editor.hass = { ...window.makeHass("de"), states: { ...window.makeHass("de").states, ...states } };
+    const note = () => editor.shadowRoot.querySelector(".hpfc-diag-note").textContent;
+    const execCommand = document.execCommand;
+    const captured = [];
+    // A dashboard over plain http has no clipboard API, or is not granted it:
+    // a hidden field carries the text instead.
+    document.execCommand = (command) => {
+      captured.push([command, document.activeElement && document.activeElement.value, document.activeElement === document.body ? "" : document.activeElement.parentNode && document.activeElement.parentNode.nodeName]);
+      return true;
+    };
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText: () => Promise.reject(new Error("denied")) },
+      configurable: true,
+    });
+    await editor._copyDiagnostics();
+    const denied = { state: editor._diagState, note: note() };
+    document.execCommand = () => false;
+    await editor._copyDiagnostics();
+    const nowhere = { state: editor._diagState, note: note() };
+    document.execCommand = execCommand;
+    delete navigator.clipboard;
+    const leftovers = document.querySelectorAll("textarea").length;
+    return { denied, nowhere, command: captured[0][0], where: captured[0][2], text: captured[0][1].slice(0, 70), leftovers };
+  }, IDM_STATES);
+  assert.deepEqual(result.denied, {
+    state: "copied",
+    note: "Kopiert — der Bericht liegt in der Zwischenablage, fertig für ein Issue.",
+  });
+  assert.equal(result.command, "copy");
+  assert.equal(result.where, "BODY", "the hidden field is put in the page and taken out again");
+  assert.equal(result.leftovers, 0);
+  assert.match(result.text, /^heatpump-flow-card v[\d.]+ - diagnostic report\n/);
+  assert.deepEqual(result.nowhere, {
+    state: "failed",
+    note: "Die Zwischenablage ist hier nicht verfügbar; der Bericht steht stattdessen in der Browser-Konsole.",
+  });
+  assert.deepEqual(pageErrors, []);
+});
