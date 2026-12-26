@@ -39,6 +39,7 @@ live values right where they belong on the drawing.
 * **Every circuit answers for itself.** Circuit A running says nothing about
   circuit D: each panel, pump and pipe shows its own state — and a rail
   stretch stops where the water stops, at the last circuit that draws.
+* **Heat curve within reach.** A circuit can expose its ekvitermic heat curve slope and parallel shift as sliders in a popover, using the entity's own min, max, step and unit.
 * **Every room on a circuit has its line.** Where several thermostats share
   one circuit, the circuit lists them: which of them calls for heat, and how
   warm each room is.
