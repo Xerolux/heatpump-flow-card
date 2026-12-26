@@ -1838,6 +1838,8 @@ const TEXTS = {
     ret: "Return",
     flow_rate: "Flow rate",
     buffer: "Buffer tank",
+    combined: "Combined storage",
+    heating_zone: "Heating",
     dhw: "Hot water",
     pv: "Photovoltaics",
     solar: "Solar thermal",
@@ -1919,6 +1921,8 @@ const TEXTS = {
     ret: "Rücklauf",
     flow_rate: "Durchfluss",
     buffer: "Pufferspeicher",
+    combined: "Kombispeicher",
+    heating_zone: "Heizung",
     dhw: "Warmwasser",
     pv: "Photovoltaik",
     solar: "Solarthermie",
@@ -1999,6 +2003,8 @@ const TEXTS = {
     ret: "Retour",
     flow_rate: "Débit",
     buffer: "Ballon tampon",
+    combined: "Ballon combiné",
+    heating_zone: "Chauffage",
     dhw: "Eau chaude",
     pv: "Photovoltaïque",
     solar: "Solaire thermique",
@@ -2079,6 +2085,8 @@ const TEXTS = {
     ret: "Ritorno",
     flow_rate: "Portata",
     buffer: "Puffer",
+    combined: "Puffer combinato",
+    heating_zone: "Riscaldamento",
     dhw: "Acqua calda",
     pv: "Fotovoltaico",
     solar: "Solare termico",
@@ -2159,6 +2167,8 @@ const TEXTS = {
     ret: "Retour",
     flow_rate: "Debiet",
     buffer: "Buffer",
+    combined: "Gecombineerd vat",
+    heating_zone: "Verwarming",
     dhw: "Warm water",
     pv: "Zon-PV",
     solar: "Zonnewarmte",
@@ -2239,6 +2249,8 @@ const TEXTS = {
     ret: "Powrót",
     flow_rate: "Przepływ",
     buffer: "Zasobnik buforowy",
+    combined: "Zasobnik łączony",
+    heating_zone: "Ogrzewanie",
     dhw: "Ciepła woda",
     pv: "Fotowoltaika",
     solar: "Kolektory słoneczne",
@@ -3499,29 +3511,266 @@ function drawWoodStove(scene, box, cfg) {
 const LAYER_SHARES = (count) =>
   count === 1 ? [0.5] : count === 2 ? [0.26, 0.7] : [0.18, 0.47, 0.75];
 
-/** Vertical tank with a temperature gradient - used for buffer and DHW; with
- * `kind: "exchanger"` a plate heat exchanger in its place, for hot water
- * without a tank of its own. */
-function drawTank(scene, box, cfg, options) {
-  const opts = options || {};
-  const exchanger = opts.kind === "exchanger";
-  const group = svgEl("g", {
-    class: `hpfc-node hpfc-tank${exchanger ? " hpfc-exchanger" : ""}`,
-  });
-  scene.root.appendChild(group);
-  const radius = exchanger ? 9 : opts.radius === undefined ? 26 : opts.radius;
-
-  const titleHeight = opts.title ? (opts.subtitle ? 44 : 26) : 0;
-  const tank = { x: box.x, y: box.y + titleHeight, w: box.w, h: box.h - titleHeight };
-  const gradientId = `hpfc-tank-${++gradientCounter}`;
+/**
+ * The three stops a tank's fill runs through: top, middle and bottom. A
+ * gradient spans the element it fills, so a zone's fill runs over the zone.
+ */
+function tankGradient(scene) {
+  const id = `hpfc-tank-${++gradientCounter}`;
   const stops = [
     svgEl("stop", { offset: "0%" }),
     svgEl("stop", { offset: "50%" }),
     svgEl("stop", { offset: "100%" }),
   ];
   scene.defs.appendChild(
-    svgEl("linearGradient", { id: gradientId, x1: "0", y1: "0", x2: "0", y2: "1" }, stops)
+    svgEl("linearGradient", { id, x1: "0", y1: "0", x2: "0", y2: "1" }, stops)
   );
+  return { id, stops };
+}
+
+/** Keeps a fill's stops coloured by the layers' temperatures, top to bottom. */
+function watchTankFill(scene, stops, layers) {
+  scene.add(() => {
+    const hass = scene.hass();
+    const colored = scene.config.temperature_colors !== false;
+    const values = layers.map((layer) => tempCelsius(hass, layer.field));
+    const known = values.filter((value) => value !== null);
+    const top = values[0] !== null && values[0] !== undefined ? values[0] : known[0];
+    const bottom =
+      values[values.length - 1] !== null && values[values.length - 1] !== undefined
+        ? values[values.length - 1]
+        : known[known.length - 1];
+    const middle = values.length === 3 && values[1] !== null ? values[1] : null;
+    const fallbackTop = colored ? tempColor(top) : null;
+    const fallbackBottom = colored ? tempColor(bottom) : null;
+    setAttr(stops[0], "stop-color", fallbackTop || "var(--hpfc-tank-warm)");
+    setAttr(
+      stops[1],
+      "stop-color",
+      (colored ? tempColor(middle) : null) ||
+        mixFallback(fallbackTop, fallbackBottom) ||
+        "var(--hpfc-tank-mid)"
+    );
+    setAttr(stops[2], "stop-color", fallbackBottom || "var(--hpfc-tank-cold)");
+  });
+}
+
+/**
+ * The electric element in a tank, or in one of its zones - an AC-Thor, a
+ * booster, a backup heater. Any of its fields is enough to draw it: a plant
+ * whose only feedback is the element's power meter still gets the rod,
+ * glowing above its own threshold.
+ *
+ * In a zone of a combined storage the element gets a band of its own at the
+ * zone's bottom, placed by `at` and captioned by `caption`: the pills keep
+ * the room above it. Where they would not fit there, the zone has no room
+ * for the element, and the scene does not draw it.
+ */
+function drawTankHeater(scene, group, tank, opts) {
+  if (!(opts.heater || opts.heaterPower || opts.heaterTemp || opts.heaterMode)) return;
+  const layers = opts.layers || [];
+  // With a single layer the tank's pill sits in the middle - exactly where
+  // the rod would run, crossing the reading. Drop the element below it
+  // (still clear of a solar coil, which occupies the bottom of the tank).
+  const pilled = layers.filter((layer) => layer && layer.pill !== false).length;
+  let heaterY = tank.y + tank.h * (pilled === 1 ? (opts.coil ? 0.62 : 0.72) : 0.55);
+  // Only a tank grown for its three pills has room to move in: the
+  // hot-water panel's. The buffer keeps the element where it always ran,
+  // clear of a solar coil at its bottom.
+  if (opts.spreadPills && pilled >= 3) {
+    heaterY = gapHeaterY(tank, pilled) ?? heaterY;
+  }
+  if (Number.isFinite(opts.at)) heaterY = opts.at;
+  // A caption only fits under the element in a full height tank - or in the
+  // band a zone keeps for it.
+  const roomy = opts.caption === true || (opts.caption !== false && tank.h >= 150);
+  const heater = svgEl("g", { class: `hpfc-heater${opts.caption === true ? " hpfc-heater-in-band" : ""}` });
+  // Pushed below the last pill, the value lands under the tank on the
+  // panel's light ground, and takes the panel's own colour there.
+  heater.classList.toggle("hpfc-below", heaterY + (roomy ? 31 : 17) > tank.y + tank.h);
+  const coilStart = tank.x + tank.w * 0.42;
+  const step = (tank.w * 0.58 - 12) / 5;
+  let coil = `M ${coilStart} ${heaterY}`;
+  for (let i = 0; i < 5; i++) {
+    coil += ` l ${step / 2} ${i % 2 ? 8 : -8} l ${step / 2} ${i % 2 ? -8 : 8}`;
+  }
+  heater.appendChild(
+    svgEl("line", { x1: tank.x + 8, y1: heaterY, x2: coilStart, y2: heaterY, class: "hpfc-heater-rod" })
+  );
+  heater.appendChild(svgEl("path", { d: coil, fill: "none", class: "hpfc-heater-rod" }));
+  const heaterName = roomy
+    ? svgText(tank.x + tank.w / 2, heaterY + 17, "", {
+        class: "hpfc-heater-name",
+        "text-anchor": "middle",
+      })
+    : null;
+  const heaterValue = svgText(tank.x + tank.w / 2, heaterY + (roomy ? 31 : 17), "", {
+    class: "hpfc-heater-value",
+    "text-anchor": "middle",
+  });
+  if (heaterName) heater.appendChild(heaterName);
+  heater.appendChild(heaterValue);
+  group.appendChild(heater);
+
+  // Tapping it operates the mode when there is one - off, auto, boost -
+  // the element itself, or at least the power meter that reports it.
+  const control =
+    opts.heaterMode || opts.heater || (opts.heaterPower ? { entity: opts.heaterPower.entity } : null);
+  if (control && control.entity) {
+    attachAction(scene, heater, {
+      entity: control.entity,
+      tap_action: control.tap_action,
+      hold_action: control.hold_action,
+      label: opts.heaterLabel,
+    });
+  }
+
+  // The glow threshold is read in watts, so a kW meter glows as well.
+  const glowThreshold =
+    (opts.heaterPower && opts.heaterPower.threshold !== undefined
+      ? opts.heaterPower.threshold
+      : opts.heater && opts.heater.threshold !== undefined
+        ? opts.heater.threshold
+        : 0);
+  scene.add(() => {
+    const hass = scene.hass();
+    const watts = powerWatts(hass, opts.heaterPower);
+    const running =
+      (opts.heater && opts.heater.entity ? isActive(hass, opts.heater) : false) ||
+      (watts !== null && watts > glowThreshold);
+    heater.classList.toggle("hpfc-on", running);
+
+    const parts = [];
+    if (opts.heaterPower) parts.push(displayValue(hass, opts.heaterPower, ""));
+    if (opts.heaterTemp) parts.push(displayValue(hass, opts.heaterTemp, ""));
+    setText(heaterValue, parts.filter(Boolean).join(" · "));
+
+    if (heaterName) {
+      const name =
+        (opts.heater && opts.heater.name) || opts.heaterLabel || textsFor(hass).heater;
+      // A plain switch that is on says only that the element is *allowed* to
+      // run. Whether it is running is already in the glow and in the watts,
+      // and an "on" next to 0 W reads like a contradiction. Off is worth the
+      // word, because nothing else in the drawing shows it.
+      let mode = "";
+      if (opts.heaterMode && opts.heaterMode.entity) {
+        const domain = domainOf(opts.heaterMode.entity);
+        const plainSwitch = domain === "switch" || domain === "input_boolean";
+        const raw = String(rawValue(hass, opts.heaterMode) || "").toLowerCase();
+        if (!plainSwitch || raw === "off") {
+          mode = displayValue(hass, opts.heaterMode, "");
+        }
+      }
+      setText(heaterName, mode ? `${name} · ${mode}` : name);
+    }
+  });
+}
+
+/**
+ * Where three pills leave the tallest gap of at least 16 units in a tank:
+ * above the first, between two, or below the last. Null when there is none.
+ */
+function gapHeaterY(tank, pilled) {
+  // Three pills leave no room between them: the rod takes the tallest
+  // gap they leave open, above the first or below the last.
+  const centres = LAYER_SHARES(pilled).map((share) => tank.h * share);
+  const edges = [0, ...centres.flatMap((centre) => [centre - 12, centre + 12]), tank.h];
+  let tallest = null;
+  for (let i = 0; i < edges.length; i += 2) {
+    if (edges[i + 1] - edges[i] >= 16 && (!tallest || edges[i + 1] - edges[i] > tallest[1] - tallest[0])) {
+      tallest = [edges[i], edges[i + 1]];
+    }
+  }
+  return tallest ? tank.y + (tallest[0] + tallest[1]) / 2 : null;
+}
+
+/** The layers' pills at their heights in a tank or in one of its zones. */
+function drawTankPills(scene, group, tank, layers) {
+  const positions = LAYER_SHARES(layers.length);
+  layers.forEach((layer, index) => {
+    if (layer.pill === false) return;
+    const y = tank.y + tank.h * positions[index];
+    const pill = svgEl("g", { class: "hpfc-tank-pill" });
+    const rect = svgEl("rect", { x: tank.x + 8, y: y - 12, width: tank.w - 16, height: 24, rx: 12 });
+    const text = svgText(tank.x + tank.w / 2, y + 5, "–", { "text-anchor": "middle" });
+    pill.appendChild(rect);
+    pill.appendChild(text);
+    group.appendChild(pill);
+    if (layer.field && layer.field.entity) {
+      attachAction(scene, pill, {
+        entity: layer.field.entity,
+        tap_action: layer.field.tap_action,
+        hold_action: layer.field.hold_action,
+        label: layer.label,
+      });
+    }
+    scene.add(() => {
+      const hass = scene.hass();
+      setText(text, displayValue(hass, layer.field));
+      pill.classList.toggle("hpfc-unset", !layer.field || isMissing(stateOf(hass, layer.field)));
+    });
+  });
+}
+
+/**
+ * How much of a combined storage's tank the hot water takes, from the top,
+ * and how tall the band is that names a zone above its pills.
+ */
+const COMBINED_SHARE = 0.38;
+const ZONE_LABEL_H = 20;
+/** The band an electric element takes at the bottom of its zone. */
+const HEATER_BAND = 48;
+
+/** Whether a tank's pills fit a height without touching each other or its edges. */
+function pillsFit(layers, height) {
+  const pilled = layers.filter((layer) => layer && layer.pill !== false).length;
+  if (!pilled) return true;
+  const shares = LAYER_SHARES(pilled);
+  if (height * shares[0] - 12 < 0 || height - height * shares[pilled - 1] - 12 < 0) return false;
+  return shares.every((share, index) => index === 0 || (share - shares[index - 1]) * height - 24 >= 4);
+}
+
+/**
+ * A dripping tap: hot water taken from a storage that holds it, the
+ * drinking water itself never drawn as a loop. `field` colours nothing - the
+ * tap takes the panel's text colour - and the drops fall only while water is
+ * drawn, which is what the panel's flow rate decides.
+ */
+function drawTap(scene, group, box) {
+  const x = box.x + box.w / 2 - 16;
+  const y = box.y + Math.max(0, (box.h - 40) / 2);
+  const tap = svgEl("g", { class: "hpfc-tap" });
+  tap.appendChild(
+    svgEl("path", {
+      d: `M ${x + 8} ${y + 6} H ${x + 24} M ${x + 16} ${y + 6} V ${y + 20} H ${x + 32} V ${y + 30}`,
+      class: "hpfc-tap-body",
+    })
+  );
+  group.appendChild(tap);
+  return { x: x + 32, y: y + 36 };
+}
+
+/**
+ * Vertical tank with a temperature gradient - used for buffer and DHW; with
+ * `kind: "exchanger"` a plate heat exchanger in its place, for hot water
+ * without a tank of its own.
+ *
+ * `zones` makes it a combined (layered) storage: one outline around two
+ * zones, each with its label, its fill and its pills - the hot water on top,
+ * the heating water below it, divided by a dashed line.
+ */
+function drawTank(scene, box, cfg, options) {
+  const opts = options || {};
+  const exchanger = opts.kind === "exchanger";
+  const zoned = Boolean(opts.zones);
+  const group = svgEl("g", {
+    class: `hpfc-node hpfc-tank${exchanger ? " hpfc-exchanger" : ""}${zoned ? " hpfc-combined" : ""}`,
+  });
+  scene.root.appendChild(group);
+  const radius = exchanger ? 9 : opts.radius === undefined ? 26 : opts.radius;
+
+  const titleHeight = opts.title ? (opts.subtitle ? 44 : 26) : 0;
+  const tank = { x: box.x, y: box.y + titleHeight, w: box.w, h: box.h - titleHeight };
 
   if (opts.title) {
     const title = svgText(box.x + box.w / 2, box.y + 16, opts.title, {
@@ -3549,17 +3798,52 @@ function drawTank(scene, box, cfg, options) {
       setText(subtitle, value ? `${opts.subtitle.label} ${value}` : "");
     });
   }
-  group.appendChild(
-    svgEl("rect", {
-      x: tank.x,
-      y: tank.y,
-      width: tank.w,
-      height: tank.h,
-      rx: radius,
-      class: "hpfc-tank-fill",
-      fill: `url(#${gradientId})`,
-    })
-  );
+
+  // The zones of a combined storage: two fills clipped to the one outline.
+  let bodies = null;
+  if (zoned) {
+    const clipId = `hpfc-tank-clip-${++gradientCounter}`;
+    scene.defs.appendChild(
+      svgEl("clipPath", { id: clipId }, [
+        svgEl("rect", { x: tank.x, y: tank.y, width: tank.w, height: tank.h, rx: radius }),
+      ])
+    );
+    const share = Number.isFinite(opts.zones[0].share) ? opts.zones[0].share : COMBINED_SHARE;
+    const splitY = tank.y + tank.h * share;
+    bodies = [
+      { x: tank.x, y: tank.y, w: tank.w, h: splitY - tank.y },
+      { x: tank.x, y: splitY, w: tank.w, h: tank.y + tank.h - splitY },
+    ];
+    bodies.forEach((body, index) => {
+      const { id, stops } = tankGradient(scene);
+      group.appendChild(
+        svgEl("rect", {
+          x: body.x,
+          y: body.y,
+          width: body.w,
+          height: body.h,
+          class: "hpfc-tank-fill",
+          fill: `url(#${id})`,
+          "clip-path": `url(#${clipId})`,
+        })
+      );
+      watchTankFill(scene, stops, opts.zones[index].layers || []);
+    });
+  } else {
+    const { id, stops } = tankGradient(scene);
+    group.appendChild(
+      svgEl("rect", {
+        x: tank.x,
+        y: tank.y,
+        width: tank.w,
+        height: tank.h,
+        rx: radius,
+        class: "hpfc-tank-fill",
+        fill: `url(#${id})`,
+      })
+    );
+    watchTankFill(scene, stops, opts.layers || []);
+  }
   group.appendChild(
     svgEl("rect", {
       x: tank.x,
@@ -3570,6 +3854,41 @@ function drawTank(scene, box, cfg, options) {
       class: "hpfc-tank-outline",
     })
   );
+  if (bodies) {
+    group.appendChild(
+      svgEl("line", {
+        x1: tank.x + 10,
+        y1: bodies[1].y,
+        x2: tank.x + tank.w - 10,
+        y2: bodies[1].y,
+        class: "hpfc-zone-line",
+      })
+    );
+    opts.zones.forEach((zone, index) => {
+      if (!zone.label) return;
+      const label = svgText(tank.x + tank.w / 2, bodies[index].y + 14, zone.label, {
+        class: "hpfc-zone-label",
+        "text-anchor": "middle",
+      });
+      group.appendChild(label);
+      fitText(scene, label, zone.label, tank.w - 14);
+    });
+  }
+
+  // A tank in the tank: where a combined storage keeps its drinking water in
+  // an inner tank inside the hot-water zone, that tank is outlined in the zone.
+  if (bodies && opts.zones[0].innerTank) {
+    group.appendChild(
+      svgEl("rect", {
+        x: tank.x + 13,
+        y: bodies[0].y + ZONE_LABEL_H - 2,
+        width: tank.w - 26,
+        height: bodies[0].h - ZONE_LABEL_H - 8,
+        rx: 12,
+        class: "hpfc-inner-tank",
+      })
+    );
+  }
 
   // A plate heat exchanger where the tank would be (#64): drinking water
   // heated on demand, by a fresh-water station or a module integrated in the
@@ -3627,140 +3946,34 @@ function drawTank(scene, box, cfg, options) {
     group.appendChild(svgEl("polyline", { points: points.join(" "), class: "hpfc-coil" }));
   }
 
-  // Electric element in the tank - an AC-Thor, a booster, a backup heater.
-  // Any of its fields is enough to draw it: a plant whose only feedback is the
-  // element's power meter still gets the rod, glowing above its own threshold.
-  if (opts.heater || opts.heaterPower || opts.heaterTemp || opts.heaterMode) {
-    // With a single layer the tank's pill sits in the middle - exactly where
-    // the rod would run, crossing the reading. Drop the element below it
-    // (still clear of a solar coil, which occupies the bottom of the tank).
-    const pilled = (opts.layers || []).filter((layer) => layer && layer.pill !== false).length;
-    let heaterY = tank.y + tank.h * (pilled === 1 ? (opts.coil ? 0.62 : 0.72) : 0.55);
-    // Only a tank grown for its three pills has room to move in: the
-    // hot-water panel's. The buffer keeps the element where it always ran,
-    // clear of a solar coil at its bottom.
-    if (opts.spreadPills && pilled >= 3) {
-      // Three pills leave no room between them: the rod takes the tallest
-      // gap they leave open, above the first or below the last.
-      const centres = LAYER_SHARES(pilled).map((share) => tank.h * share);
-      const edges = [0, ...centres.flatMap((centre) => [centre - 12, centre + 12]), tank.h];
-      let tallest = null;
-      for (let i = 0; i < edges.length; i += 2) {
-        if (edges[i + 1] - edges[i] >= 16 && (!tallest || edges[i + 1] - edges[i] > tallest[1] - tallest[0])) {
-          tallest = [edges[i], edges[i + 1]];
-        }
-      }
-      if (tallest) heaterY = tank.y + (tallest[0] + tallest[1]) / 2;
-    }
-    // A caption only fits under the element in a full height tank.
-    const roomy = tank.h >= 150;
-    const heater = svgEl("g", { class: "hpfc-heater" });
-    // Pushed below the last pill, the value lands under the tank on the
-    // panel's light ground, and takes the panel's own colour there.
-    heater.classList.toggle("hpfc-below", heaterY + (roomy ? 31 : 17) > tank.y + tank.h);
-    const coilStart = tank.x + tank.w * 0.42;
-    const step = (tank.w * 0.58 - 12) / 5;
-    let coil = `M ${coilStart} ${heaterY}`;
-    for (let i = 0; i < 5; i++) {
-      coil += ` l ${step / 2} ${i % 2 ? 8 : -8} l ${step / 2} ${i % 2 ? -8 : 8}`;
-    }
-    heater.appendChild(
-      svgEl("line", { x1: tank.x + 8, y1: heaterY, x2: coilStart, y2: heaterY, class: "hpfc-heater-rod" })
-    );
-    heater.appendChild(svgEl("path", { d: coil, fill: "none", class: "hpfc-heater-rod" }));
-    const heaterName = roomy
-      ? svgText(tank.x + tank.w / 2, heaterY + 17, "", {
-          class: "hpfc-heater-name",
-          "text-anchor": "middle",
-        })
-      : null;
-    const heaterValue = svgText(tank.x + tank.w / 2, heaterY + (roomy ? 31 : 17), "", {
-      class: "hpfc-heater-value",
-      "text-anchor": "middle",
-    });
-    if (heaterName) heater.appendChild(heaterName);
-    heater.appendChild(heaterValue);
-    group.appendChild(heater);
-
-    // Tapping it operates the mode when there is one - off, auto, boost -
-    // the element itself, or at least the power meter that reports it.
-    const control =
-      opts.heaterMode || opts.heater || (opts.heaterPower ? { entity: opts.heaterPower.entity } : null);
-    if (control && control.entity) {
-      attachAction(scene, heater, {
-        entity: control.entity,
-        tap_action: control.tap_action,
-        hold_action: control.hold_action,
-        label: opts.heaterLabel,
-      });
-    }
-
-    // The glow threshold is read in watts, so a kW meter glows as well.
-    const glowThreshold =
-      (opts.heaterPower && opts.heaterPower.threshold !== undefined
-        ? opts.heaterPower.threshold
-        : opts.heater && opts.heater.threshold !== undefined
-          ? opts.heater.threshold
-          : 0);
-    scene.add(() => {
-      const hass = scene.hass();
-      const watts = powerWatts(hass, opts.heaterPower);
-      const running =
-        (opts.heater && opts.heater.entity ? isActive(hass, opts.heater) : false) ||
-        (watts !== null && watts > glowThreshold);
-      heater.classList.toggle("hpfc-on", running);
-
-      const parts = [];
-      if (opts.heaterPower) parts.push(displayValue(hass, opts.heaterPower, ""));
-      if (opts.heaterTemp) parts.push(displayValue(hass, opts.heaterTemp, ""));
-      setText(heaterValue, parts.filter(Boolean).join(" · "));
-
-      if (heaterName) {
-        const name =
-          (opts.heater && opts.heater.name) || opts.heaterLabel || textsFor(hass).heater;
-        // A plain switch that is on says only that the element is *allowed* to
-        // run. Whether it is running is already in the glow and in the watts,
-        // and an "on" next to 0 W reads like a contradiction. Off is worth the
-        // word, because nothing else in the drawing shows it.
-        let mode = "";
-        if (opts.heaterMode && opts.heaterMode.entity) {
-          const domain = domainOf(opts.heaterMode.entity);
-          const plainSwitch = domain === "switch" || domain === "input_boolean";
-          const raw = String(rawValue(hass, opts.heaterMode) || "").toLowerCase();
-          if (!plainSwitch || raw === "off") {
-            mode = displayValue(hass, opts.heaterMode, "");
-          }
-        }
-        setText(heaterName, mode ? `${name} · ${mode}` : name);
+  if (bodies) {
+    // Each zone's pills live in its body below its label. An element takes a
+    // band of its own at the zone's bottom and the pills keep the room above
+    // it; where they would not fit there, the element is left out.
+    opts.zones.forEach((zone, index) => {
+      const body = bodies[index];
+      const full = { x: body.x, y: body.y + ZONE_LABEL_H, w: body.w, h: body.h - ZONE_LABEL_H };
+      const layers = zone.layers || [];
+      const hasHeater = Boolean(zone.heater || zone.heaterPower || zone.heaterTemp || zone.heaterMode);
+      const room = hasHeater ? { ...full, h: full.h - HEATER_BAND } : full;
+      const band =
+        hasHeater && pillsFit(layers, room.h)
+          ? { x: body.x, y: room.y + room.h, w: body.w, h: HEATER_BAND }
+          : null;
+      drawTankPills(scene, group, band ? room : full, layers);
+      if (band) {
+        drawTankHeater(scene, group, band, {
+          ...zone,
+          layers: [],
+          caption: true,
+          at: band.y + 9,
+        });
       }
     });
+  } else {
+    drawTankHeater(scene, group, tank, opts);
+    drawTankPills(scene, group, tank, opts.layers || []);
   }
-
-  const layers = opts.layers || [];
-  const positions = LAYER_SHARES(layers.length);
-  layers.forEach((layer, index) => {
-    if (layer.pill === false) return;
-    const y = tank.y + tank.h * positions[index];
-    const pill = svgEl("g", { class: "hpfc-tank-pill" });
-    const rect = svgEl("rect", { x: tank.x + 8, y: y - 12, width: tank.w - 16, height: 24, rx: 12 });
-    const text = svgText(tank.x + tank.w / 2, y + 5, "–", { "text-anchor": "middle" });
-    pill.appendChild(rect);
-    pill.appendChild(text);
-    group.appendChild(pill);
-    if (layer.field && layer.field.entity) {
-      attachAction(scene, pill, {
-        entity: layer.field.entity,
-        tap_action: layer.field.tap_action,
-        hold_action: layer.field.hold_action,
-        label: layer.label,
-      });
-    }
-    scene.add(() => {
-      const hass = scene.hass();
-      setText(text, displayValue(hass, layer.field));
-      pill.classList.toggle("hpfc-unset", !layer.field || isMissing(stateOf(hass, layer.field)));
-    });
-  });
 
   if (opts.entity || opts.tap_action) {
     attachAction(scene, group, {
@@ -3771,31 +3984,7 @@ function drawTank(scene, box, cfg, options) {
     });
   }
 
-  scene.add(() => {
-    const hass = scene.hass();
-    const colored = scene.config.temperature_colors !== false;
-    const values = layers.map((layer) => tempCelsius(hass, layer.field));
-    const known = values.filter((value) => value !== null);
-    const top = values[0] !== null && values[0] !== undefined ? values[0] : known[0];
-    const bottom =
-      values[values.length - 1] !== null && values[values.length - 1] !== undefined
-        ? values[values.length - 1]
-        : known[known.length - 1];
-    const middle = values.length === 3 && values[1] !== null ? values[1] : null;
-    const fallbackTop = colored ? tempColor(top) : null;
-    const fallbackBottom = colored ? tempColor(bottom) : null;
-    setAttr(stops[0], "stop-color", fallbackTop || "var(--hpfc-tank-warm)");
-    setAttr(
-      stops[1],
-      "stop-color",
-      (colored ? tempColor(middle) : null) ||
-        mixFallback(fallbackTop, fallbackBottom) ||
-        "var(--hpfc-tank-mid)"
-    );
-    setAttr(stops[2], "stop-color", fallbackBottom || "var(--hpfc-tank-cold)");
-  });
-
-  return { group, tank };
+  return { group, tank, bodies };
 }
 
 function mixFallback(a, b) {
@@ -5360,9 +5549,14 @@ function drawDhw(scene, box, cfg, options) {
   // fresh-water station, or a module integrated in the heat pump or the
   // buffer - is drawn as a plate heat exchanger in the tank's place: one
   // temperature, no pills, and any layer sensor named becomes a readout.
+  // A combined storage keeps its hot water in the buffer's top zone: the
+  // panel has no tank of its own to draw - a tap says what leaves the zone -
+  // and the zone shows the layer sensors as its pills. A station on such a
+  // storage still has its exchanger here, fed from the zone.
   const station = cfg.type === "station";
+  const inTank = Boolean(opts.combined) && !station;
   const layerKeys = ["top", "middle", "bottom"].filter((key) => cfg[key]);
-  const stratified = layerKeys.length > 0;
+  const stratified = layerKeys.length > 0 && !inTank;
   const roomy = box.w >= DHW_PILL_WIDTH && !station;
   const tankW = stratified && roomy ? 92 : 46;
   const layers = stratified
@@ -5372,26 +5566,31 @@ function drawDhw(scene, box, cfg, options) {
   // the scene makes the panel taller for it.
   const tankH = box.h - 46 - (cfg.circulation ? 44 : 0);
 
-  drawTank(
-    scene,
-    { x: box.x + 14, y: box.y + 32, w: tankW, h: tankH },
-    cfg,
-    {
-      radius: 16,
-      kind: station ? "exchanger" : undefined,
-      layers,
-      // A tank grown for three pills lets the element take the gap they leave.
-      spreadPills: stratified && roomy,
-      heater: cfg.heater,
-      heaterPower: cfg.heater_power,
-      heaterTemp: cfg.heater_temp,
-      heaterMode: cfg.heater_mode,
-      heaterLabel: texts.heater,
-      entity: cfg.entity,
-      tap_action: cfg.tap_action,
-      charging: running,
-    }
-  );
+  let spout = null;
+  if (inTank) {
+    spout = drawTap(scene, group, { x: box.x + 14, y: box.y + 32, w: 46, h: tankH });
+  } else {
+    drawTank(
+      scene,
+      { x: box.x + 14, y: box.y + 32, w: tankW, h: tankH },
+      cfg,
+      {
+        radius: 16,
+        kind: station ? "exchanger" : undefined,
+        layers,
+        // A tank grown for three pills lets the element take the gap they leave.
+        spreadPills: stratified && roomy,
+        heater: cfg.heater,
+        heaterPower: cfg.heater_power,
+        heaterTemp: cfg.heater_temp,
+        heaterMode: cfg.heater_mode,
+        heaterLabel: texts.heater,
+        entity: cfg.entity,
+        tap_action: cfg.tap_action,
+        charging: running,
+      }
+    );
+  }
 
   // The hot-water circulation pump: housing and impeller like the circuits'
   // pumps, spinning while it runs (#49).
@@ -5421,8 +5620,10 @@ function drawDhw(scene, box, cfg, options) {
   // with the flow badge's pulse.
   if (cfg.flow_rate && cfg.flow_rate.entity) {
     const drops = svgEl("g", { class: "hpfc-drops" });
-    const tankCx = box.x + 14 + tankW / 2;
-    const dropsY = box.y + 32 + tankH + 1;
+    // under the tank's middle - or, where a tap stands in for the tank,
+    // under its spout
+    const tankCx = spout ? spout.x : box.x + 14 + tankW / 2;
+    const dropsY = spout ? spout.y : box.y + 32 + tankH + 1;
     for (let i = 0; i < 3; i++) {
       drops.appendChild(
         svgEl("circle", {
@@ -5822,7 +6023,13 @@ function normalizeConfig(raw) {
     // heated on demand - a fresh-water station, or a module integrated in the
     // heat pump or the buffer (#64): the panel then draws a heat exchanger in
     // the tank's place.
-    if (key === "dhw" && source.type === "station") config.dhw.type = "station";
+    if (key === "dhw" && (source.type === "station" || source.type === "tank_in_tank")) {
+      config.dhw.type = source.type;
+    }
+    // A combined (layered) storage: `buffer: { combined: true }` is one tank
+    // whose top zone holds the hot water and whose lower zone is the heating
+    // buffer (#64). The `dhw` section then describes the top zone.
+    if (key === "buffer" && source.combined === true) config.buffer.combined = true;
   }
 
   let circuits = raw.circuits;
@@ -6047,6 +6254,59 @@ function dhwFromHeatpump(config) {
 const DHW_LANE_GAP = 14;
 
 /**
+ * A combined (layered) storage: one tank whose top zone holds the hot water
+ * and whose lower zone is the heating buffer (#64). The `dhw` section then
+ * describes the top zone - its sensors, its target, its controls - and the
+ * hot-water panel draws a tap instead of a tank, on a pipe from the zone. A
+ * fresh-water station on the storage keeps its exchanger in the panel and
+ * takes its heat from the zone. It takes both the buffer and the hot water;
+ * `dhw.source` has nothing to decide here, the hot water is in the tank.
+ */
+function combinedStorage(config) {
+  return Boolean(config.buffer) && config.buffer.combined === true && Boolean(config.dhw);
+}
+
+/**
+ * How tall a combined storage is drawn: never below 330 units, so that both
+ * zones have room for their pills, and 400 where the hot-water zone carries
+ * three layer sensors. Above that it may follow a taller heat pump.
+ */
+function combinedTankHeight(config) {
+  const dhw = config.dhw || {};
+  const layers = ["top", "middle", "bottom"].filter((key) => dhw[key]).length;
+  return layers >= 3 ? 400 : 330;
+}
+
+/**
+ * The layers of a zone of a combined storage, as its pills: the sensors the
+ * section names or - where none is and `fallback` says so - the hot water's
+ * one temperature. A heating zone without sensors keeps the buffer's rule of
+ * three empty pills.
+ */
+function zoneLayers(cfg, texts, keys, fallback) {
+  const named = keys.filter((key) => cfg[key]);
+  if (named.length) return named.map((key) => ({ label: texts[key], field: cfg[key], pill: true }));
+  if (fallback) return [{ label: texts.dhw, field: fallback, pill: true }];
+  return keys.map((key) => ({ label: texts[key], field: undefined, pill: true }));
+}
+
+/**
+ * The two zones of a combined storage in the scene's coordinates: the hot
+ * water on top, the heating water below, and the line between them. The
+ * tank's box is the one the tank is drawn in; its title takes the band above.
+ */
+function combinedZones(box, titleHeight) {
+  const top = box.y + titleHeight;
+  const h = box.h - titleHeight;
+  const splitY = top + h * COMBINED_SHARE;
+  return {
+    top: { x: box.x, y: top, w: box.w, h: splitY - top },
+    bottom: { x: box.x, y: splitY, w: box.w, h: top + h - splitY },
+    splitY,
+  };
+}
+
+/**
  * The temperature pills on a heat pump's pipes. `unit` is where its own flow
  * and return leave the cabinet, `tank` the side the heating circuit draws
  * from; without an intermediate circuit every pill sits on the unit.
@@ -6133,7 +6393,8 @@ function returnOf(item) {
  * Hot water charged by the heat pump itself does not stack with the
  * consumers - a full-width panel would swallow any pipe that tried to reach
  * its edge - but sits above the plant, on the two pipes that rise from the
- * heat pump's channel into its bottom edge (#64).
+ * heat pump's channel into its bottom edge (#64). The hot water of a combined
+ * storage sits there too, on the one pipe that rises from the tank's top zone.
  */
 function buildNarrowScene(card, config) {
   const G = GEOMETRY;
@@ -6150,17 +6411,32 @@ function buildNarrowScene(card, config) {
   const flowRailX = (config.buffer ? bufX + G.buffer.w : G.pad + G.hp.w) + 34;
   const consumerW = flowRailX - 12 - G.pad;
   // Without a buffer the one column is too narrow for stratification pills; a
-  // buffer widens it past that mark, and three pills need the taller tank.
-  const dhwHeight = dhwPanelHeight(config.dhw, consumerW >= DHW_PILL_WIDTH);
+  // buffer widens it past that mark, and three pills need the taller tank. A
+  // combined storage keeps its layers in the tank: the panel has no tank to
+  // grow (#64).
+  const combined = combinedStorage(config);
+  const dhwHeight = dhwPanelHeight(config.dhw, consumerW >= DHW_PILL_WIDTH && !combined);
   const directDhw = dhwFromHeatpump(config);
+  // Hot water that belongs above the plant: charged by the heat pump itself,
+  // or kept in a combined storage's top zone - a full-width panel would
+  // swallow any pipe that tried to reach its edge, so it takes the strip
+  // above the plant either way and the row moves down by the panel and a gap.
+  const dhwAbove = directDhw || combined;
+  const rowTop = G.pad + (dhwAbove ? dhwHeight + G.gapY : 0);
 
-  // Top row: the heat pump, its tank close enough for the pipes' badges. Hot
-  // water from the heat pump takes the strip above it, so the row moves down
-  // by the panel and a gap.
+  // Top row: the heat pump, its tank close enough for the pipes' badges. A
+  // combined storage is the taller of the two and stands a little lower, so
+  // that it is centred in the row beside the heat pump.
+  const combinedMin = combinedTankHeight(config);
+  const bufH = config.buffer
+    ? combined
+      ? Math.min(Math.max(hpHeight - 4, combinedMin), Math.max(400, hpHeight - 4))
+      : Math.min(hpHeight - 4, G.buffer.max)
+    : 0;
+  const topH = Math.max(hpHeight, bufH);
   const hpX = G.pad;
-  const hpY = G.pad + (directDhw ? dhwHeight + G.gapY : 0);
-  const bufH = config.buffer ? Math.min(hpHeight - 4, G.buffer.max) : 0;
-  const bufY = hpY + 2;
+  const hpY = rowTop + Math.max(0, (topH - hpHeight) / 2);
+  const bufY = combined ? rowTop + 2 + Math.max(0, (topH - bufH) / 2) : hpY + 2;
   const returnRailX = flowRailX + 30;
   const width = returnRailX + G.pad + 4;
 
@@ -6180,15 +6456,14 @@ function buildNarrowScene(card, config) {
   // at the circuits alone. Here it does not stack with the consumers at all -
   // its panel would swallow the pipes that feed it - but sits above the
   // plant, on the two pipes that rise from the heat pump's channel into it.
-  const stack = directDhw ? consumers.filter((item) => item.kind !== "dhw") : consumers;
-  const dhwY = directDhw ? G.pad : null;
+  const stack = dhwAbove ? consumers.filter((item) => item.kind !== "dhw") : consumers;
+  const dhwY = dhwAbove ? G.pad : null;
 
   // The status strip wraps inside the consumers' width - the rails run down
   // the right of it - and the column makes room for every row it needs.
   const statusRows = statusStripRows(config.heatpump, textsFor(card._hass), consumerW);
 
-  const topH = Math.max(hpHeight, config.buffer ? bufH : 0);
-  let cursorY = hpY + topH + (statusRows ? statusRows * 32 + 4 : G.gapY);
+  let cursorY = rowTop + topH + (statusRows ? statusRows * 32 + 4 : G.gapY);
   const electrics = hasElectrics(config) ? electricNodes(config) : [];
   const showElectrics = electrics.length > 1;
   const electricsHeight = busHeight(config, electrics);
@@ -6230,20 +6505,21 @@ function buildNarrowScene(card, config) {
   if (statusRows) {
     drawStatusStrip(
       scene,
-      { x: G.pad, y: hpY + topH + 4, w: consumerW, h: 24 },
+      { x: G.pad, y: rowTop + topH + 4, w: consumerW, h: 24 },
       config.heatpump,
       { rows: statusRows }
     );
   }
 
   // ---- nodes ------------------------------------------------------------
-  // Hot water from the heat pump: its panel above the plant, on the two pipes
-  // that rise from the heat pump's channel into its bottom edge (#64).
+  // Hot water above the plant (#64): charged by the heat pump, on the two
+  // pipes that rise from its channel into the panel's bottom edge; or kept
+  // in a combined storage, on the one pipe that rises from the tank's zone.
   let directDhwRunning = null;
-  if (directDhw) {
+  if (dhwAbove) {
     const box = { x: G.pad, y: dhwY, w: consumerW, h: dhwHeight };
     // the flow badge sits inside the hot-water panel here, at its right edge
-    const drawn = drawDhw(scene, box, config.dhw, { flowBadgeInside: true });
+    const drawn = drawDhw(scene, box, config.dhw, { flowBadgeInside: true, combined });
     drawn.group.setAttribute("data-part", "dhw");
     directDhwRunning = drawn.running;
     if (config.dhw.flow_rate && config.dhw.flow_rate.entity) {
@@ -6280,15 +6556,41 @@ function buildNarrowScene(card, config) {
     const keys = ["top", "middle", "bottom"];
     const configured = keys.filter((key) => config.buffer[key]);
     const used = configured.length ? configured : keys;
+    const zones = combined
+      ? [
+          {
+            label: config.dhw.name || texts.dhw,
+            layers: zoneLayers(config.dhw, texts, keys, config.dhw.temp),
+            share: COMBINED_SHARE,
+            innerTank: config.dhw.type === "tank_in_tank",
+            heater: config.dhw.heater,
+            heaterPower: config.dhw.heater_power,
+            heaterTemp: config.dhw.heater_temp,
+            heaterMode: config.dhw.heater_mode,
+            heaterLabel: texts.heater,
+          },
+          {
+            label: texts.heating_zone,
+            layers: zoneLayers(config.buffer, texts, keys),
+            heater: config.buffer.heater,
+            heaterPower: config.buffer.heater_power,
+            heaterTemp: config.buffer.heater_temp,
+            heaterMode: config.buffer.heater_mode,
+            heaterLabel: texts.heater,
+          },
+        ]
+      : undefined;
     drawTank(scene, { x: bufX, y: bufY, w: G.buffer.w, h: bufH }, config.buffer, {
+      zones,
       heater: config.buffer.heater,
       heaterPower: config.buffer.heater_power,
       heaterTemp: config.buffer.heater_temp,
       heaterMode: config.buffer.heater_mode,
       heaterLabel: texts.heater,
-      title: config.buffer.name || texts.buffer,
-      // a centred title may reach a little past the narrow tank
-      titleWidth: G.buffer.w + 24,
+      title: combined ? config.buffer.name || texts.combined : config.buffer.name || texts.buffer,
+      // a centred title may reach a little past the narrow tank - unless the
+      // pipe from a combined storage's zone rises right beside it
+      titleWidth: combined ? G.buffer.w + 4 : G.buffer.w + 24,
       subtitle: config.buffer.charge ? { label: texts.charge, field: config.buffer.charge } : null,
       coil: false,
       charging: feedsBuffer,
@@ -6320,6 +6622,11 @@ function buildNarrowScene(card, config) {
   const anyConsumer = (hass) => stack.some((item) => item.running && item.running(hass));
   const bufferFlowY = config.buffer ? bufY + 56 : hpFlowY;
   const bufferReturnY = config.buffer ? bufY + bufH - 56 : hpReturnY;
+  // The heating circuits of a combined storage draw from its heating zone.
+  const zones = combined
+    ? combinedZones({ x: bufX, y: bufY, w: G.buffer.w, h: bufH }, config.buffer.charge ? 44 : 26)
+    : null;
+  const railFlowY = zones ? Math.max(bufferFlowY, zones.splitY + 24) : bufferFlowY;
   const mid = hpRight + 30;
   const split = intermediateSplit(config);
 
@@ -6380,8 +6687,44 @@ function buildNarrowScene(card, config) {
     scene,
     config,
     { x: hpRight + 28, flowY: hpFlowY, returnY: hpReturnY },
-    { x: bufX + G.buffer.w + 32, flowY: bufferFlowY, returnY: bufferReturnY }
+    { x: bufX + G.buffer.w + 32, flowY: railFlowY, returnY: bufferReturnY }
   );
+
+  // Hot water out of a combined storage's top zone (#64): the one pipe that
+  // rises from the zone into the panel's bottom edge. The strip between the
+  // tank and the distributor has room for one; a station's return or the
+  // circulation loop are not drawn here.
+  if (combined) {
+    const tankRight = bufX + G.buffer.w;
+    const zoneFlowY = zones.top.y + zones.top.h * 0.4;
+    const zoneDrawn = (hass) => {
+      if (
+        config.dhw.circulation &&
+        config.dhw.circulation.entity &&
+        isActive(hass, config.dhw.circulation)
+      ) {
+        return true;
+      }
+      const rate = config.dhw.flow_rate ? numberValue(hass, config.dhw.flow_rate) : null;
+      return (
+        rate !== null &&
+        rate >
+          (config.dhw.flow_rate.threshold !== undefined ? config.dhw.flow_rate.threshold : 0.5)
+      );
+    };
+    drawPipe(scene, {
+      points: [
+        [tankRight, zoneFlowY],
+        [tankRight + 14, zoneFlowY],
+        [tankRight + 14, dhwY + dhwHeight],
+      ],
+      role: "flow",
+      part: "flow-dhw",
+      from: config.dhw.temp,
+      to: config.dhw.temp,
+      active: config.dhw.type === "station" ? directDhwRunning : zoneDrawn,
+    });
+  }
 
   // Hot water from the heat pump itself (#64): two pipes rise from the heat
   // pump's channel into the panel's bottom edge - the flow from where the
@@ -6425,8 +6768,8 @@ function buildNarrowScene(card, config) {
     if (config.buffer) {
       drawPipe(scene, {
         points: [
-          [source, bufferFlowY],
-          [flowRailX, bufferFlowY],
+          [source, railFlowY],
+          [flowRailX, railFlowY],
         ],
         role: "flow",
         part: "flow-trunk",
@@ -6447,7 +6790,7 @@ function buildNarrowScene(card, config) {
     }
     drawSpine(scene, {
       x: flowRailX,
-      sourceY: bufferFlowY,
+      sourceY: railFlowY,
       role: "flow",
       part: "flow-spine",
       segment: "lower",
@@ -6527,10 +6870,13 @@ function buildScene(card) {
   }
   const G = GEOMETRY;
   const consumerWidth = config.dense ? 268 : 304;
+  // A combined storage keeps its hot water in the tank's top zone: the
+  // hot-water panel has no tank to grow, the tank does (#64).
+  const combined = combinedStorage(config);
   // The same height in every layout: a dense one keeps its narrower width,
   // but a pump never sits on the values. A hot-water circulation pump takes
   // a row of its own below the tank (#49).
-  const dhwHeight = dhwPanelHeight(config.dhw, consumerWidth >= DHW_PILL_WIDTH);
+  const dhwHeight = dhwPanelHeight(config.dhw, consumerWidth >= DHW_PILL_WIDTH && !combined);
   const showSources = Boolean(config.pv || config.solar);
   const hpHeight =
     G.hp.h +
@@ -6573,7 +6919,8 @@ function buildScene(card) {
     (config.pv ? G.pv.h : 0) +
     (config.solar ? G.solar.h : 0) +
     (config.pv && config.solar ? G.gapY : 0);
-  const bufferMin = config.dense ? 200 : G.buffer.min;
+  const combinedMin = combinedTankHeight(config);
+  const bufferMin = combined ? combinedMin : config.dense ? 200 : G.buffer.min;
   // Hot water charged by the heat pump itself (#64) runs over the tank on a
   // pair of lanes of its own, so the tank begins below them: the plant then
   // has to be tall enough for the hot-water panel, the lanes and a tank of
@@ -6591,12 +6938,12 @@ function buildScene(card) {
   const hpY = G.pad + (contentH - leftHeight) / 2;
   const wsY = hpY + hpHeight + G.gapY;
   const srcY = G.pad + (contentH - sourcesH) / 2;
-  let bufH = Math.min(contentH, G.buffer.max);
+  let bufH = Math.min(contentH, combined ? Math.max(G.buffer.max, combinedMin) : G.buffer.max);
   let bufY = G.pad + (contentH - bufH) / 2;
-  // With the lanes over the tank the hot-water panel leads the column at the
-  // top and the tank sits right below its return lane - as compact as it
-  // gets, whatever the column's height.
-  let cursorY = directDhw ? G.pad : G.pad + (contentH - rightH) / 2;
+  // With the lanes over the tank, or with the hot water in the tank's top
+  // zone, the hot-water panel leads the column at the top - beside what it
+  // belongs to.
+  let cursorY = directDhw || combined ? G.pad : G.pad + (contentH - rightH) / 2;
   for (const item of consumers) {
     item.y = cursorY;
     cursorY += item.h + G.gapY;
@@ -6715,19 +7062,51 @@ function buildScene(card) {
     const keys = ["top", "middle", "bottom"];
     const configured = keys.filter((key) => config.buffer[key]);
     const used = configured.length ? configured : keys;
-    drawTank(scene, { x: bufX, y: bufY, w: G.buffer.w, h: bufH }, config.buffer, {
+    const tankBox = { x: bufX, y: bufY, w: G.buffer.w, h: bufH };
+    const tankTitle = combined ? config.buffer.name || texts.combined : config.buffer.name || texts.buffer;
+    // A combined storage is one outline around two zones: the hot water on
+    // top, named and pillowed by the `dhw` section, the heating water below,
+    // as the buffer always was (#64).
+    const zones = combined
+      ? [
+          {
+            label: config.dhw.name || texts.dhw,
+            layers: zoneLayers(config.dhw, texts, keys, config.dhw.temp),
+            share: COMBINED_SHARE,
+            innerTank: config.dhw.type === "tank_in_tank",
+            heater: config.dhw.heater,
+            heaterPower: config.dhw.heater_power,
+            heaterTemp: config.dhw.heater_temp,
+            heaterMode: config.dhw.heater_mode,
+            heaterLabel: texts.heater,
+          },
+          {
+            label: texts.heating_zone,
+            layers: zoneLayers(config.buffer, texts, keys),
+            heater: config.buffer.heater,
+            heaterPower: config.buffer.heater_power,
+            heaterTemp: config.buffer.heater_temp,
+            heaterMode: config.buffer.heater_mode,
+            heaterLabel: texts.heater,
+          },
+        ]
+      : undefined;
+    drawTank(scene, tankBox, config.buffer, {
+      zones,
       heater: config.buffer.heater,
       heaterPower: config.buffer.heater_power,
       heaterTemp: config.buffer.heater_temp,
       heaterMode: config.buffer.heater_mode,
       heaterLabel: texts.heater,
-      title: config.buffer.name || texts.buffer,
+      title: tankTitle,
       // the hot-water flow badge sits beside the tank: the title keeps to the
       // tank itself there, and may reach a little past it everywhere else -
       // including with the hot water charged from the heat pump, whose badge
-      // then sits by its own panel
-      titleWidth:
-        !directDhw && config.dhw && config.dhw.flow_rate && config.dhw.flow_rate.entity
+      // then sits by its own panel. A combined storage keeps its title over
+      // the tank: the pipe from its hot-water zone rises right beside it.
+      titleWidth: combined
+        ? G.buffer.w + 12
+        : !directDhw && config.dhw && config.dhw.flow_rate && config.dhw.flow_rate.entity
           ? G.buffer.w
           : G.buffer.w + 24,
       subtitle: config.buffer.charge ? { label: texts.charge, field: config.buffer.charge } : null,
@@ -6747,7 +7126,9 @@ function buildScene(card) {
   consumers.forEach((item) => {
     const box = { x: rightX, y: item.y, w: consumerWidth, h: item.h };
     const drawn =
-      item.kind === "dhw" ? drawDhw(scene, box, item.cfg) : drawCircuit(scene, box, item.cfg);
+      item.kind === "dhw"
+        ? drawDhw(scene, box, item.cfg, { combined })
+        : drawCircuit(scene, box, item.cfg);
     drawn.group.setAttribute("data-part", item.kind === "dhw" ? "dhw" : `circuit-${item.number}`);
     item.running = drawn.running;
     item.inletY = item.y + 40;
@@ -6765,6 +7146,13 @@ function buildScene(card) {
   const returnRailX = sourceRight + 64;
   const bufferFlowY = config.buffer ? bufY + 56 : hpFlowY;
   const bufferReturnY = config.buffer ? bufY + bufH - 56 : hpReturnY;
+  // A combined storage's heating circuits draw from its heating zone, below
+  // the line: the distributor leaves the tank there, while the heat pump
+  // keeps charging into the hot-water zone on top.
+  const zones = combined
+    ? combinedZones({ x: bufX, y: bufY, w: G.buffer.w, h: bufH }, config.buffer.charge ? 44 : 26)
+    : null;
+  const railFlowY = zones ? Math.max(bufferFlowY, zones.splitY + 24) : bufferFlowY;
   // The channel the heat pump's pipes take to the tank: flow on the left,
   // return 26 px to its right.
   const mid = hpRight + 55;
@@ -6877,15 +7265,15 @@ function buildScene(card) {
     scene,
     config,
     { x: hpRight + 28, flowY: hpFlowY, returnY: hpReturnY },
-    { x: bufX + G.buffer.w + 32, flowY: bufferFlowY, returnY: bufferReturnY }
+    { x: bufX + G.buffer.w + 32, flowY: railFlowY, returnY: bufferReturnY }
   );
 
   // distribution spines and branches
   if (config.buffer && railConsumers.length) {
     drawPipe(scene, {
       points: [
-        [bufX + G.buffer.w, bufferFlowY],
-        [flowRailX, bufferFlowY],
+        [bufX + G.buffer.w, railFlowY],
+        [flowRailX, railFlowY],
       ],
       role: "flow",
       part: "flow-trunk",
@@ -6913,11 +7301,11 @@ function buildScene(card) {
   const railReturn = config.buffer ? config.buffer.bottom : config.heatpump.return_temp;
   const nearestFirst = (items, at) => items.slice().sort((a, b) => at(a) - at(b));
   const flowAbove = nearestFirst(
-    railConsumers.filter((item) => item.inletY < bufferFlowY - 2),
+    railConsumers.filter((item) => item.inletY < railFlowY - 2),
     (item) => -item.inletY
   );
   const flowBelow = nearestFirst(
-    railConsumers.filter((item) => item.inletY > bufferFlowY + 2),
+    railConsumers.filter((item) => item.inletY > railFlowY + 2),
     (item) => item.inletY
   );
   const returnAbove = nearestFirst(
@@ -6931,7 +7319,7 @@ function buildScene(card) {
 
   drawSpine(scene, {
     x: flowRailX,
-    sourceY: bufferFlowY,
+    sourceY: railFlowY,
     role: "flow",
     part: "flow-spine",
     segment: "upper",
@@ -6941,7 +7329,7 @@ function buildScene(card) {
   });
   drawSpine(scene, {
     x: flowRailX,
-    sourceY: bufferFlowY,
+    sourceY: railFlowY,
     role: "flow",
     part: "flow-spine",
     segment: "lower",
@@ -6974,7 +7362,56 @@ function buildScene(card) {
 
   consumers.forEach((item) => {
     const part = item.kind === "dhw" ? "dhw" : `circuit-${item.number}`;
-    if (item.kind === "dhw" && directDhw) {
+    if (item.kind === "dhw" && combined) {
+      // Hot water out of the storage's top zone (#64): one pipe from the zone
+      // to the panel, where the drinking water leaves the tank. A station on
+      // the storage has its loop - and the return comes back into the zone -
+      // and so has a hot-water circulation; a tank-in-tank gives one pipe.
+      const tankRight = bufX + G.buffer.w;
+      const zoneFlowY = zones.top.y + zones.top.h * 0.4;
+      const zoneReturnY = zones.top.y + zones.top.h * 0.68;
+      // A station's loop moves while the station works; water out of the
+      // zone moves while someone draws, or while the circulation runs.
+      const zoneDrawn = (hass) => {
+        if (item.cfg.circulation && item.cfg.circulation.entity && isActive(hass, item.cfg.circulation)) {
+          return true;
+        }
+        const rate = item.cfg.flow_rate ? numberValue(hass, item.cfg.flow_rate) : null;
+        return (
+          rate !== null &&
+          rate > (item.cfg.flow_rate.threshold !== undefined ? item.cfg.flow_rate.threshold : 0.5)
+        );
+      };
+      const zoneActive = item.cfg.type === "station" ? item.running : zoneDrawn;
+      drawPipe(scene, {
+        points: [
+          [tankRight, zoneFlowY],
+          [tankRight + 20, zoneFlowY],
+          [tankRight + 20, item.inletY],
+          [rightX, item.inletY],
+        ],
+        role: "flow",
+        part: `flow-${part}`,
+        from: item.cfg.temp,
+        to: item.cfg.temp,
+        active: zoneActive,
+      });
+      if (item.cfg.type === "station" || item.cfg.circulation) {
+        drawPipe(scene, {
+          points: [
+            [rightX, item.outletY],
+            [tankRight + 49, item.outletY],
+            [tankRight + 49, zoneReturnY],
+            [tankRight, zoneReturnY],
+          ],
+          role: "return",
+          part: `return-${part}`,
+          from: returnOf(item),
+          to: returnOf(item),
+          active: zoneActive,
+        });
+      }
+    } else if (item.kind === "dhw" && directDhw) {
       // Hot water from the heat pump itself (#64): its pair branches off the
       // heat pump's pipes before the tank - the flow where the pipe turns
       // into the tank, the return where the tank's return turns to the heat
@@ -7369,6 +7806,15 @@ ha-card.hpfc-has-title { padding-top: 4px; }
 .hpfc-heater-name { font-size: 10px; font-weight: 600; fill: #ffffff; opacity: 0.8; }
 .hpfc-heater-value { font-size: 11px; font-weight: 700; fill: #ffffff; opacity: 0.9; }
 .hpfc-heater.hpfc-below .hpfc-heater-value { fill: var(--primary-text-color); }
+/* in the band a zone of a combined storage keeps for its element, down where
+ * the fill may be pale: the caption gets its own outline */
+.hpfc-heater-in-band .hpfc-heater-name, .hpfc-heater-in-band .hpfc-heater-value {
+  opacity: 1;
+  paint-order: stroke;
+  stroke: rgba(0, 0, 0, 0.35);
+  stroke-width: 2.5px;
+  stroke-linejoin: round;
+}
 .hpfc-heater.hpfc-on .hpfc-heater-rod { stroke: #fff3c4; animation: hpfc-glow 1.4s ease-in-out infinite; }
 
 .hpfc-status { fill: var(--hpfc-muted); opacity: 0.4; }
@@ -7455,6 +7901,20 @@ ha-card.hpfc-has-title { padding-top: 4px; }
 .hpfc-tank-pill rect { fill: rgba(0, 0, 0, 0.34); }
 .hpfc-tank-pill text { font-size: 11px; font-weight: 700; fill: #ffffff; }
 .hpfc-coil { fill: none; stroke: rgba(255, 255, 255, 0.7); stroke-width: 3; stroke-linecap: round; }
+/* the two zones of a combined storage: the line between them and their names */
+.hpfc-zone-line { stroke: rgba(255, 255, 255, 0.85); stroke-width: 1.5; stroke-dasharray: 5 4; }
+.hpfc-inner-tank { fill: none; stroke: rgba(255, 255, 255, 0.75); stroke-width: 1.5; }
+.hpfc-zone-label {
+  font-size: 10px;
+  font-weight: 700;
+  fill: #ffffff;
+  paint-order: stroke;
+  stroke: rgba(0, 0, 0, 0.35);
+  stroke-width: 2.5px;
+  stroke-linejoin: round;
+}
+/* the tap that stands in for a hot-water tank kept inside a storage */
+.hpfc-tap-body { fill: none; stroke: var(--hpfc-text); stroke-width: 4; stroke-linecap: round; stroke-linejoin: round; }
 /* the plates of a heat exchanger standing in for a hot-water tank; they
  * light up while the station works */
 .hpfc-plate { stroke: rgba(255, 255, 255, 0.55); stroke-width: 1.6; stroke-linecap: round; transition: stroke 0.5s ease; }
