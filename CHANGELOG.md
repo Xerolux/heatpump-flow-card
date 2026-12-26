@@ -21,6 +21,19 @@ changes shipped with the next tagged release.
 
 ## [Unreleased]
 
+## [1.29.1] - 2026-12-26
+
+The tools around the card move with their dependencies; the card itself is unchanged.
+
+### ⚠️ Upgrade notes
+
+- **No configuration changes.** Every existing option works as before, and rolling back to 1.29.0 keeps every configuration working.
+- **Nothing new to set.** The card's drawing and behaviour are those of 1.29.0.
+
+### 💼 Maintenance
+
+- **Development dependencies.** js-yaml 5.6.0 → 5.6.1 and playwright 1.66.0 → 1.66.1: the parser behind the docs check and the browser behind the tests and screenshots. Nothing in `dist/` depends on either.
+
 ## [1.29.0] - 2026-12-26
 
 A plant without a heat pump is drawn the way it is built: a boiler, a pellet boiler or a district heating station takes the outdoor unit's place, and the panel is named after what it is.
