@@ -128,6 +128,7 @@
         <button type="button" data-layout="dhw-station">hot water without a tank</button>
         <button type="button" data-layout="combined-storage">combined storage</button>
         <button type="button" data-layout="hydraulic-separator">hydraulic separator</button>
+        <button type="button" data-layout="timeline">the last 24 hours</button>
         <span class="spacer"></span>
         <button type="button" id="language" title="The card follows the Home Assistant language">
           Deutsch
@@ -221,6 +222,7 @@
         "dhw-station": "A fresh-water station: hot water on demand, without a tank of its own",
         "combined-storage": "A combined storage: one tank whose top zone holds the hot water, its lower zone the heating water",
         "hydraulic-separator": "A hydraulic separator: a slim vessel that only decouples the heat pump from the circuits, with the changeover valve on the hot water's lane",
+        "timeline": "The last 24 hours under the plant: heating, hot water, defrost, cooling and standby, minute by minute",
       };
       const stage = document.getElementById("stage");
       const title = document.getElementById("demo-title");
@@ -232,7 +234,11 @@
         current = layout;
         stage.innerHTML = "";
         const card = document.createElement("heatpump-flow-card");
-        card.setConfig(window.previewConfigs[layout]);
+        const config = window.previewConfigs[layout];
+        if (config.timeline && window.demoTimelinePattern) {
+          window.heatpumpFlowCardSeedTimeline(config, window.demoTimelinePattern());
+        }
+        card.setConfig(config);
         stage.appendChild(card);
         card.hass = hass;
         title.textContent = TITLES[layout] || layout;

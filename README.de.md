@@ -46,6 +46,15 @@ die Live-Werte genau dort dar, wo sie hingehören.
 * **Jeder Raum am Kreis hat seine Zeile.** Teilen sich mehrere Thermostate einen
   Heizkreis, listet der Kreis sie auf: wer von ihnen Wärme anfordert, und wie
   warm jeder Raum ist.
+* **Die letzten 24 Stunden auf der Karte.** `timeline: true` hält Minute für
+  Minute fest, was die Anlage tat – Heizen, Warmwasser, Abtauen, Kühlen,
+  Bereitschaft –, im Browser, solange das Dashboard offen ist, und zeichnet
+  es als Streifen mit den Stunden und der Zeit je Zustand.
+* **Eine Vorbelegung für die IDM-Wärmepumpe.** `preset: idm` verdrahtet eine
+  Karte mit dem, was die Integration veröffentlicht – wie das Gerät auch
+  heißt; im visuellen Editor füllt sie das Formular, sobald sie gewählt ist.
+* **Ein Diagnosebericht für ein Issue**, einen Klick im visuellen Editor
+  entfernt: jede Entität mit ihrem Wert, und was fehlt.
 * **Neunzehn fertige Layouts** – von der kompakten Karte mit einem Kreis bis zur
   kompletten Anlage, mit oder ohne Warmwasser, PV, Solarthermie oder Puffer.
 * **Grafischer Editor** – YAML ist möglich, aber nicht nötig.
@@ -133,6 +142,11 @@ Kreis der Wärmepumpe und den Heizkreisen; das Umschaltventil auf der
 Warmwasserbahn**
 
 ![Hydraulikweiche](docs/images/hydraulic-separator.png)
+
+**Die letzten 24 Stunden – Heizen, Warmwasser, Abtauen, Kühlen und
+Bereitschaft, Minute für Minute, mit den Uhrzeiten und der Zeit je Zustand**
+
+![Die letzten 24 Stunden](docs/images/timeline.png)
 
 **`pv-dual` – mit Photovoltaik, ohne Solarthermie**
 
@@ -223,6 +237,37 @@ liegen in [`examples/`](examples). Beispiele, Entitäts-IDs und Screenshots sind
 englisch gehalten; die Karte selbst spricht Deutsch, sobald Home Assistant es
 tut – die Beschriftungen in der Zeichnung kommen aus der Sprache deiner
 Home-Assistant-Instanz, jeder `name:` überschreibt sie.
+
+## Vorbelegungen
+
+Eine Integration benennt ihre Entitäten auf jeder Anlage gleich, bis auf den
+Gerätenamen davor. Eine Vorbelegung kennt diese Namen und füllt eine Karte mit
+dem, was die Instanz davon hat – im visuellen Editor füllt sie das Formular,
+sobald sie gewählt ist, und die Karte wird mit normalen Entitäten gespeichert:
+
+```yaml
+preset: idm          # die IDM-Wärmepumpe: Navigator, AERO, iPump
+```
+
+Die Wärmepumpe mit Betriebsart und Werten, der Pufferspeicher, das Warmwasser
+mit Sollwert und Zirkulation, jeder Heizkreis, den der Regler anspricht – in
+den englischen Namen der Integration oder in den deutschen Worten des
+Reglers. Was das YAML sagt, gewinnt weiterhin Feld für Feld, und ein
+abgeschalteter Abschnitt bleibt aus.
+
+## Die letzten 24 Stunden
+
+```yaml
+timeline: true
+```
+
+Ein Dashboard sieht seine Entitäten bei jeder Änderung einer beliebigen, also
+kann die Karte Minute für Minute festhalten, was die Anlage tat, während er
+offen ist – und im Browser speichern, sodass es einen Neuladen übersteht und
+sich zu einem Tag summiert. Eine Lücke ohne Eintrag (das Dashboard war
+geschlossen) nimmt den Zustand der Minute davor: nichts kam, also änderte sich
+aus Sicht der Karte nichts. Der Streifen endet rechts mit jetzt; die Legende
+summiert die Zeit je Zustand.
 
 ## Bedienen direkt in der Karte
 
@@ -393,6 +438,8 @@ Designgröße würde die Zeichnung nur größer, nicht lesbarer – auf einem 4K
 | `temperature_colors` | boolean | `true` | `false` = Vorlauf rot, Rücklauf blau |
 | `controls` | boolean | `true` | `false` = jeder Klick öffnet nur more-info |
 | `zoom` | boolean | `true` | Die Lupe, die die Karte bildschirmfüllend öffnet |
+| `timeline` | boolean | `false` | Die letzten 24 Stunden unter der Anlage: was sie tat, Minute für Minute |
+| `preset` | string | — | `idm` verdrahtet die Karte mit dem, was die Integration veröffentlicht; das YAML gewinnt Feld für Feld |
 | `electrics_style` | string | `tiles` | `tiles`, `flow` (runde Knoten auf einer Linie) oder `hub` (Verbindungen zwischen Quellen und Geräten) |
 | `heatpump` | object | `{}` | siehe unten |
 | `buffer` | object \| `false` | sichtbar | Pufferspeicher |
@@ -682,7 +729,7 @@ ihrem Celsius-Pendant gefärbt.
   Karte im Browser, ganz ohne Home Assistant
 * **[Wiki](https://github.com/Xerolux/heatpump-flow-card/wiki)** – Installation,
   alle Optionen, Bedienung, Problemlösung, Entwicklung
-* **[Beispiele](examples)** – neunzehn fertige Konfigurationen, darunter ein
+* **[Beispiele](examples)** – zwanzig fertige Konfigurationen, darunter ein
   komplettes Dashboard
 
 ## Entwicklung

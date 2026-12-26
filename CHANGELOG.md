@@ -21,6 +21,24 @@ changes shipped with the next tagged release.
 
 ## [Unreleased]
 
+## [1.28.0] - 2026-12-26
+
+The card can look back and set itself up: a minute-by-minute record of the last 24 hours under the plant, a preset that wires a card from what the IDM integration publishes, and a diagnostic report for an issue.
+
+### ⚠️ Upgrade notes
+
+- **No configuration changes.** Every existing option works as before, and rolling back to 1.27.0 keeps every configuration working.
+- **Three new optional settings.** `timeline`, `preset` and the editor's diagnostic button — nothing is required, so an existing card is unchanged until you use them.
+- **The record starts empty.** `timeline: true` keeps what the plant did while the dashboard is open; the strip fills over its first day.
+
+### ✨ New
+
+- **The last 24 hours.** `timeline: true` draws a strip under the plant with a minute-by-minute record of heating, hot water, defrost, cooling and standby while the dashboard is open, kept in the browser's storage so it survives a reload and adds up to a day. The hours stand under it, the legend sums each state's time.
+- **A preset for the IDM heat pump.** `preset: idm` fills a card from what the integration publishes — the heat pump, the buffer, the hot water, every heating circuit the controller addresses — whatever the device is called, in English names or the controller's German words. What the YAML says wins, field by field.
+- **The editor fills itself.** A preset chosen in the visual editor fills the form the moment it is chosen, and the card is saved with plain entities.
+- **A diagnostic report for an issue.** A button under the editor's form copies the card's version and layout, every field with its entity and its current value, and what is missing or unavailable — entity ids only, ready to paste.
+- **A demo layout and an example.** The live demo shows the last 24 hours; `20-preset-idm.yaml` shows the preset.
+
 ## [1.27.0] - 2026-12-26
 
 Plants without a buffer but with a hydraulic separator are drawn that way, the changeover valve becomes visible where the hot water branches off, and the next defrost counts down on the card.

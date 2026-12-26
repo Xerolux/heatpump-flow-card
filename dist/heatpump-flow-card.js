@@ -10,7 +10,7 @@
 (() => {
 "use strict";
 
-const CARD_VERSION = "1.27.0";
+const CARD_VERSION = "1.28.0";
 
 console.info(
   `%c HEATPUMP-FLOW-CARD %c v${CARD_VERSION} `,
@@ -1841,6 +1841,12 @@ const TEXTS = {
     combined: "Combined storage",
     separator: "Hydraulic separator",
     defrost_in: "Defrost in",
+    tl_heat: "Heating",
+    tl_water: "Hot water",
+    tl_defrost: "Defrost",
+    tl_cool: "Cooling",
+    tl_idle: "Standby",
+    tl_now: "now",
     minutes_short: "min",
     heating_zone: "Heating",
     dhw: "Hot water",
@@ -1927,6 +1933,12 @@ const TEXTS = {
     combined: "Kombispeicher",
     separator: "Hydraulikweiche",
     defrost_in: "Abtauen in",
+    tl_heat: "Heizen",
+    tl_water: "Warmwasser",
+    tl_defrost: "Abtauen",
+    tl_cool: "Kühlen",
+    tl_idle: "Bereitschaft",
+    tl_now: "jetzt",
     minutes_short: "Min.",
     heating_zone: "Heizung",
     dhw: "Warmwasser",
@@ -2012,6 +2024,12 @@ const TEXTS = {
     combined: "Ballon combiné",
     separator: "Séparateur hydraulique",
     defrost_in: "Dégivrage dans",
+    tl_heat: "Chauffage",
+    tl_water: "Eau chaude",
+    tl_defrost: "Dégivrage",
+    tl_cool: "Refroidissement",
+    tl_idle: "Veille",
+    tl_now: "maintenant",
     minutes_short: "min",
     heating_zone: "Chauffage",
     dhw: "Eau chaude",
@@ -2097,6 +2115,12 @@ const TEXTS = {
     combined: "Puffer combinato",
     separator: "Separatore idraulico",
     defrost_in: "Sbrinamento tra",
+    tl_heat: "Riscaldamento",
+    tl_water: "Acqua calda",
+    tl_defrost: "Sbrinamento",
+    tl_cool: "Raffrescamento",
+    tl_idle: "Standby",
+    tl_now: "ora",
     minutes_short: "min",
     heating_zone: "Riscaldamento",
     dhw: "Acqua calda",
@@ -2182,6 +2206,12 @@ const TEXTS = {
     combined: "Gecombineerd vat",
     separator: "Hydraulische scheider",
     defrost_in: "Ontdooien over",
+    tl_heat: "Verwarmen",
+    tl_water: "Warm water",
+    tl_defrost: "Ontdooien",
+    tl_cool: "Koelen",
+    tl_idle: "Stand-by",
+    tl_now: "nu",
     minutes_short: "min",
     heating_zone: "Verwarming",
     dhw: "Warm water",
@@ -2267,6 +2297,12 @@ const TEXTS = {
     combined: "Zasobnik łączony",
     separator: "Separator hydrauliczny",
     defrost_in: "Odmrażanie za",
+    tl_heat: "Ogrzewanie",
+    tl_water: "Ciepła woda",
+    tl_defrost: "Odmrażanie",
+    tl_cool: "Chłodzenie",
+    tl_idle: "Czuwanie",
+    tl_now: "teraz",
     minutes_short: "min",
     heating_zone: "Ogrzewanie",
     dhw: "Ciepła woda",
@@ -2492,6 +2528,223 @@ function drawChip(scene, group, box, field, options) {
     setAttr(text, "x", box.x + box.w / 2 - (menu ? 7 : 0));
   });
   return chip;
+}
+
+/* =========================================================================
+ * The last 24 hours: what the plant did, minute by minute
+ * =========================================================================
+ * A dashboard sees its entities every time any of them changes, so the card
+ * can keep a minute-by-minute record of what the plant was doing while the
+ * dashboard was open - and keep it in the browser's storage, so that it
+ * survives a reload and adds up to a day. A stretch without a record (the
+ * dashboard was closed) takes the state of the minute before it: nothing
+ * pushed, so nothing changed as far as the card knows.
+ */
+
+const TIMELINE_MINUTES = 24 * 60;
+/** The strip, the hours under it and the legend below: what the row needs. */
+const TIMELINE_HEIGHT = 58;
+
+/** The states a minute can have, in the order the legend lists them, and the
+ * character each takes in the record - one per minute, so a day is 1,440. */
+const TIMELINE_STATES = ["heat", "water", "defrost", "cool", "idle"];
+const TIMELINE_CHARS = { heat: "h", water: "w", defrost: "d", cool: "c", idle: "i" };
+const TIMELINE_NAMES = Object.fromEntries(
+  Object.entries(TIMELINE_CHARS).map(([state, char]) => [char, state])
+);
+
+/**
+ * What the plant is doing this minute: defrosting, cooling or making hot
+ * water when its wording says so, then the changeover valve's verdict, and
+ * otherwise heating or standing still by its own running state.
+ */
+function plantState(hass, config, flags) {
+  const heatpump = config.heatpump || {};
+  const mode = heatPumpMode(hass, heatpump);
+  if (mode === "defrost" || mode === "cool" || mode === "water") return mode;
+  if (flags && flags.heatingPaused && flags.heatingPaused(hass)) return "water";
+  const running = flags && flags.heatpumpRunning ? flags.heatpumpRunning(hass) : heatPumpRunning(hass, heatpump);
+  return running ? "heat" : "idle";
+}
+
+/** The storage key of a card's record: what the card reads of its heat pump. */
+function timelineKey(config) {
+  const heatpump = config.heatpump || {};
+  const watched = ["state_entity", "power", "compressor", "mode", "status", "entity", "defrost"]
+    .map((key) => (heatpump[key] && heatpump[key].entity) || "")
+    .concat([(config.dhw && config.dhw.changeover_valve && config.dhw.changeover_valve.entity) || ""]);
+  const text = watched.join("|");
+  let hash = 0;
+  for (let i = 0; i < text.length; i++) hash = (hash * 31 + text.charCodeAt(i)) | 0;
+  return `heatpump-flow-card:timeline:${text}:${hash}`;
+}
+
+function readTimeline(key) {
+  try {
+    const raw = window.localStorage.getItem(key);
+    if (!raw) return null;
+    const entry = JSON.parse(raw);
+    if (!entry || !Number.isFinite(entry.start) || typeof entry.cells !== "string") return null;
+    return entry;
+  } catch (err) {
+    return null;
+  }
+}
+
+function writeTimeline(key, entry) {
+  try {
+    window.localStorage.setItem(key, JSON.stringify(entry));
+  } catch (err) {
+    // A storage that is full or forbidden loses the record, never the card.
+  }
+}
+
+/**
+ * Folds this minute's state into the record. The record is a start minute
+ * and one character per minute since; it never grows past a day, and a gap
+ * of more than a day starts it over rather than filling it with one state.
+ */
+function sampleTimeline(entry, minute, state) {
+  const char = TIMELINE_CHARS[state] || (state && TIMELINE_NAMES[state] ? state : TIMELINE_CHARS.idle);
+  if (!entry || minute - (entry.start + entry.cells.length - 1) >= TIMELINE_MINUTES) {
+    return { start: minute, cells: char };
+  }
+  const last = entry.start + entry.cells.length - 1;
+  let cells = entry.cells;
+  let start = entry.start;
+  if (minute > last) {
+    // nothing pushed in between: the state stood as far as the card knows
+    cells += cells[cells.length - 1].repeat(minute - last - 1) + char;
+  } else if (minute >= start) {
+    cells = cells.slice(0, minute - start) + char + cells.slice(minute - start + 1);
+  }
+  if (cells.length > TIMELINE_MINUTES) {
+    const cut = cells.length - TIMELINE_MINUTES;
+    start += cut;
+    cells = cells.slice(cut);
+  }
+  return { start, cells };
+}
+
+/** The runs of one state in the day that ends at `minute`, oldest first. */
+function timelineRuns(entry, minute) {
+  const runs = [];
+  if (!entry) return runs;
+  const from = minute - TIMELINE_MINUTES + 1;
+  let start = Math.max(entry.start, from);
+  const end = Math.min(entry.start + entry.cells.length - 1, minute);
+  while (start <= end) {
+    const state = TIMELINE_NAMES[entry.cells[start - entry.start]] || "idle";
+    let stop = start;
+    while (stop < end && entry.cells[stop - entry.start + 1] === state) stop++;
+    runs.push({ state, from: start, to: stop });
+    start = stop + 1;
+  }
+  return runs;
+}
+
+/** The minutes of one state in the day that ends at `minute`. */
+function timelineMinutes(entry, minute, state) {
+  return timelineRuns(entry, minute).reduce(
+    (sum, run) => sum + (run.state === state ? run.to - run.from + 1 : 0),
+    0
+  );
+}
+
+function hoursLabel(minutes) {
+  const hours = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+  return `${hours}:${String(rest).padStart(2, "0")}`;
+}
+
+/**
+ * The strip of the last 24 hours: a run of colour per state, the wall-clock
+ * hours under it and a legend with the time each state took. The record ends
+ * at the right edge; what lies before it is a day old.
+ */
+function drawTimeline(scene, box, config) {
+  const texts = textsFor(scene.hass());
+  const group = svgEl("g", { class: "hpfc-timeline" });
+  scene.root.appendChild(group);
+  const track = { x: box.x, y: box.y, w: box.w, h: 16 };
+  group.appendChild(
+    svgEl("rect", { x: track.x, y: track.y, width: track.w, height: track.h, rx: track.h / 2, class: "hpfc-tl-track" })
+  );
+  const runs = svgEl("g", { class: "hpfc-tl-runs" });
+  group.appendChild(runs);
+  const clipId = `hpfc-tl-clip-${++gradientCounter}`;
+  scene.defs.appendChild(
+    svgEl("clipPath", { id: clipId }, [
+      svgEl("rect", { x: track.x, y: track.y, width: track.w, height: track.h, rx: track.h / 2 }),
+    ])
+  );
+  runs.setAttribute("clip-path", `url(#${clipId})`);
+
+  // The hours: every sixth hour back from now, labelled with its wall-clock time.
+  const hourLabels = [];
+  for (let back = 0; back <= 24; back += 6) {
+    const x = track.x + track.w - (back / 24) * track.w;
+    if (back > 0) {
+      group.appendChild(
+        svgEl("line", { x1: x, y1: track.y + track.h, x2: x, y2: track.y + track.h + 4, class: "hpfc-tl-tick" })
+      );
+    }
+    const label = svgText(x, track.y + track.h + 15, "", {
+      class: "hpfc-tl-label",
+      "text-anchor": back === 0 ? "end" : back === 24 ? "start" : "middle",
+    });
+    group.appendChild(label);
+    hourLabels.push({ back, label });
+  }
+
+  const legend = TIMELINE_STATES.map((state) => {
+    const item = svgEl("g", { class: `hpfc-tl-item hpfc-tl-${state}` });
+    const swatch = svgEl("rect", { x: 0, y: 0, width: 8, height: 8, rx: 2 });
+    const text = svgText(12, 8, "", { class: "hpfc-tl-label" });
+    item.appendChild(swatch);
+    item.appendChild(text);
+    group.appendChild(item);
+    return { state, item, text, swatch };
+  });
+
+  let drawnKey = "";
+  scene.add(() => {
+    const hass = scene.hass();
+    const minute = Math.floor(sparkNow() / 60000);
+    const entry = scene.card._timeline;
+    const key = entry ? `${entry.start}:${entry.cells.length}:${entry.cells[entry.cells.length - 1]}` : "";
+    if (key !== drawnKey) {
+      drawnKey = key;
+      runs.innerHTML = "";
+      for (const run of timelineRuns(entry, minute)) {
+        const x = track.x + ((run.from - (minute - TIMELINE_MINUTES + 1)) / TIMELINE_MINUTES) * track.w;
+        const w = Math.max(0.6, ((run.to - run.from + 1) / TIMELINE_MINUTES) * track.w);
+        runs.appendChild(
+          svgEl("rect", { x, y: track.y, width: w, height: track.h, class: `hpfc-tl-cell hpfc-tl-${run.state}` })
+        );
+      }
+      // the legend, left to right, only for what the day held; a narrow card
+      // names the states without their hours, which would not fit beside them
+      let x = track.x;
+      const brief = box.w < 620;
+      for (const { state, item, text } of legend) {
+        const minutes = timelineMinutes(entry, minute, state);
+        setStyle(item, "display", minutes ? "" : "none");
+        if (!minutes) continue;
+        const name = texts[`tl_${state}`];
+        setText(text, brief ? name : `${name} ${hoursLabel(minutes)}`);
+        item.setAttribute("transform", `translate(${x} ${track.y + track.h + 22})`);
+        // 10 px type: about 5.6 units a character, and room for the swatch
+        x += 12 + String(name).length * 5.6 + (brief ? 12 : 7 * 5.6 + 14);
+      }
+    }
+    const now = new Date(sparkNow());
+    for (const { back, label } of hourLabels) {
+      const at = new Date(now.getTime() - back * 3600000);
+      setText(label, back === 0 ? texts.tl_now : String(at.getHours()).padStart(2, "0"));
+    }
+  });
+  return group;
 }
 
 /** Wording a controller uses when there is nothing to report. */
@@ -6055,6 +6308,9 @@ function normalizeConfig(raw) {
     controls: raw.controls !== false,
     dim_inactive: raw.dim_inactive !== false,
     zoom: raw.zoom !== false,
+    // The last 24 hours under the plant, kept in the browser while the
+    // dashboard is open.
+    timeline: raw.timeline === true,
     electrics: raw.electrics !== false,
     electrics_style: ["flow", "hub"].includes(raw.electrics_style) ? raw.electrics_style : "tiles",
     heatpump: normalizeSection(raw.heatpump || {}, SECTION_FIELDS.heatpump),
@@ -6131,15 +6387,279 @@ function normalizeConfig(raw) {
 }
 
 /* =========================================================================
- * Change detection
+ * Presets: a plant wired up from what its integration publishes
  * =========================================================================
- * A busy dashboard pushes a fresh hass object onto every card whenever *any*
- * entity on the instance changes. Redrawing the whole scheme for that is
- * wasted work, so the card remembers which entities it reads and compares a
- * cheap signature over them: only a change in a state, in one of the
- * attributes that shape the drawing or the controls, or in an attribute a
- * field was pointed at triggers an update pass.
+ * An integration names its entities the same way on every installation,
+ * except for the device name in front: `sensor.<device>_outdoor_temperature`
+ * or, in German, `sensor.<gerät>_aussentemperatur`. A preset is a table of
+ * what the card's fields are called there - by the end of the entity id, so
+ * the device name does not matter - and `preset: idm` fills a card from
+ * whatever of it the instance has. Whatever the YAML says still wins, field
+ * by field, so a preset is a starting point and never a correction.
  */
+
+/** The circuit letters an integration addresses, lower-case. */
+const PRESET_CIRCUITS = "abcdefg";
+
+/**
+ * The IDM heat pump integration (Xerolux/idm-heatpump-hass), both of its
+ * naming schemes: the English one and the controller's own German words.
+ * A rule is `domain:suffix`; an entity matches when its id is a `domain` and
+ * ends in `_<suffix>`. In a suffix, `prefix` stands for the device name and
+ * `circuit` for the letter of the circuit; a rule whose suffix is just
+ * `prefix` names the device's own entity of that domain.
+ */
+const PRESETS = {
+  idm: {
+    heatpump: {
+      entity: ["select:system_mode", "select:systembetriebsart"],
+      mode: ["select:system_mode", "select:systembetriebsart"],
+      status: ["sensor:active_mode", "sensor:warmepumpen_betriebsart"],
+      state_entity: ["binary_sensor:kompressor"],
+      power: ["sensor:current_heating_power", "sensor:leistung"],
+      cop: ["sensor:calculated_cop", "sensor:cop"],
+      compressor: ["sensor:compressor_status_1"],
+      flow_temp: ["sensor:hp_flow_temperature", "sensor:vorlauftemperatur_warmesenke_b125"],
+      return_temp: ["sensor:hp_return_temperature", "sensor:rucklauftemperatur_warmesenke_b124"],
+      intermediate_flow_temp: ["sensor:vorlauftemperatur_zwischenkreis_web"],
+      intermediate_return_temp: ["sensor:rucklauftemperatur_zwischenkreis_web"],
+      outside_temp: ["sensor:outdoor_temperature", "sensor:aussentemperatur"],
+      aux_heat: ["binary_sensor:zweiter_warmeerzeuger_web"],
+      aux_heat_power: ["sensor:e_heizstab_leistung"],
+      alarm: ["binary_sensor:hp_sum_alarm"],
+      message: ["sensor:internal_message"],
+      reason: ["sensor:demand_reason_web"],
+      smart_grid: ["sensor:smart_grid_status"],
+      cycles_today: ["sensor:analysis_heat_pump_cycles_today"],
+      defrosts_today: ["sensor:analysis_defrost_starts_today"],
+      ref_discharge_temp: ["sensor:ref_discharge_temp"],
+      ref_condenser_temp: ["sensor:ref_condenser_temp"],
+      ref_liquid_temp: ["sensor:ref_liquid_temp"],
+      ref_suction_temp: ["sensor:ref_suction_temp"],
+      ref_condenser_pressure: ["sensor:ref_condenser_pressure"],
+      ref_suction_pressure: ["sensor:ref_suction_pressure"],
+      ref_condensation_temp: ["sensor:condenser_temperature"],
+      ref_evaporation_temp: ["sensor:evaporation_temperature"],
+    },
+    buffer: {
+      top: ["sensor:storage_tank_temperature", "sensor:speichersensor_s1_oben"],
+      bottom: ["sensor:cold_storage_temperature", "sensor:speichersensor_s4_unten"],
+    },
+    dhw: {
+      entity: ["water_heater:prefix"],
+      mode: ["water_heater:prefix"],
+      status: ["sensor:active_mode"],
+      temp: ["sensor:dhw_temp_top"],
+      top: ["sensor:dhw_temp_top"],
+      bottom: ["sensor:dhw_temp_bottom"],
+      target_temp: ["number:dhw_setpoint"],
+      circulation: ["binary_sensor:circulation_pump_status"],
+      flow_rate: ["sensor:hotwater_station_flow_web"],
+      boost: ["switch:demand_onetime_dhw"],
+    },
+    pv: {
+      power: ["sensor:pv_surplus"],
+    },
+    // the circuits, by letter: `circuit_a` in the English scheme, `hk_a` in
+    // the controller's words
+    circuit: {
+      entity: ["climate:prefix_circuit"],
+      mode: ["select:circuit_mode", "climate:prefix_circuit"],
+      flow_temp: ["sensor:circuit_flow_temp", "sensor:vorlauftemperatur_hk"],
+      return_temp: ["sensor:circuit_return_temp", "sensor:rucklauftemperatur_hk"],
+      room_temp: ["sensor:circuit_room_temp", "sensor:raumtemperatur_hk"],
+      target_temp: ["number:circuit_room_setpoint_heat_normal"],
+      pump: ["binary_sensor:circuit_pump", "binary_sensor:heizkreispumpe_hk"],
+      valve: ["sensor:circuit_mixer", "sensor:mischer_hk"],
+    },
+  },
+};
+
+/**
+ * The entity of a rule: the one entity in the instance that is of the rule's
+ * domain and ends in its suffix - or, for the rules that name the device
+ * itself, the device's own entity. Where several match, the shortest id wins:
+ * an integration's own entity is the plain one, a template built on it is
+ * longer.
+ */
+function presetEntity(hass, rules, prefix, letter) {
+  if (!rules || !hass || !hass.states) return undefined;
+  const ids = Object.keys(hass.states);
+  for (const rule of rules) {
+    const at = rule.indexOf(":");
+    const domain = rule.slice(0, at);
+    let suffix = rule.slice(at + 1);
+    if (suffix === "prefix") {
+      const id = `${domain}.${prefix}`;
+      if (prefix && hass.states[id]) return id;
+      continue;
+    }
+    // the English scheme words a circuit `circuit_a`, the controller's `hk_a`
+    const namesDevice = suffix.includes("prefix");
+    suffix = suffix
+      .replace(/circuit(?=_|$)/g, `circuit_${letter}`)
+      .replace(/_hk(?=$|_)/g, `_hk_${letter}`)
+      .replace("prefix", prefix);
+    const local = (id) => id.slice(domain.length + 1);
+    // Behind the one device the preset goes by, the entity is named exactly;
+    // a rule with the device name in it names the whole id after the domain.
+    // Without a device to go by, any is taken - the shortest, an
+    // integration's own rather than a template built on it.
+    const exact = namesDevice ? suffix : prefix ? `${prefix}_${suffix}` : null;
+    const hits = ids.filter((id) => {
+      if (!id.startsWith(`${domain}.`)) return false;
+      if (exact) return local(id) === exact;
+      return local(id).endsWith(`_${suffix}`);
+    });
+    if (hits.length) return hits.sort((a, b) => a.length - b.length)[0];
+  }
+  return undefined;
+}
+
+/**
+ * The device name an integration gave its entities: the part in front of a
+ * few telling suffixes, counted over the instance - the most common one, so a
+ * template sensor built on another name does not mislead.
+ */
+function presetPrefix(hass, preset) {
+  const counts = new Map();
+  const keys = Object.keys((hass && hass.states) || {});
+  for (const [field, rules] of Object.entries(preset.heatpump || {})) {
+    if (!["outside_temp", "power", "flow_temp", "cop"].includes(field)) continue;
+    for (const rule of rules) {
+      const [domain, suffix] = rule.split(":");
+      for (const id of keys) {
+        if (!id.startsWith(`${domain}.`)) continue;
+        const local = id.slice(domain.length + 1);
+        if (!local.endsWith(`_${suffix}`)) continue;
+        const prefix = local.slice(0, local.length - suffix.length - 1);
+        if (prefix) counts.set(prefix, (counts.get(prefix) || 0) + 1);
+      }
+    }
+  }
+  let best = null;
+  for (const [prefix, count] of counts) {
+    if (!best || count > best[1]) best = [prefix, count];
+  }
+  return best ? best[0] : null;
+}
+
+/**
+ * What a preset finds on the instance, as a configuration: a section only
+ * where at least one of its fields matched, a circuit for every letter the
+ * integration addresses with something of its own.
+ */
+function resolvePreset(name, hass) {
+  const preset = PRESETS[name];
+  if (!preset || !hass || !hass.states) return null;
+  const prefix = presetPrefix(hass, preset);
+  const section = (rules, letter) => {
+    const out = {};
+    for (const [field, list] of Object.entries(rules)) {
+      const entity = presetEntity(hass, list, prefix, letter);
+      if (entity) out[field] = entity;
+    }
+    return Object.keys(out).length ? out : null;
+  };
+  const resolved = {};
+  for (const key of ["heatpump", "buffer", "dhw", "pv"]) {
+    const found = section(preset[key]);
+    if (found) resolved[key] = found;
+  }
+  const circuits = [];
+  for (const letter of PRESET_CIRCUITS) {
+    const found = section(preset.circuit, letter);
+    if (!found) continue;
+    // a circuit needs something of its own beyond the mode's wording
+    const own = ["pump", "flow_temp", "return_temp", "room_temp", "target_temp", "entity"].some(
+      (field) => found[field]
+    );
+    if (!own) continue;
+    found.type = "underfloor";
+    found.name = `Heating circuit ${letter.toUpperCase()}`;
+    circuits.push(found);
+  }
+  if (circuits.length) resolved.circuits = circuits;
+  return resolved;
+}
+
+/** A preset's configuration under the YAML's: what the YAML says wins, field by field. */
+function mergePreset(resolved, raw) {
+  const merged = { ...resolved, ...raw };
+  for (const key of ["heatpump", "buffer", "dhw", "pv", "solar", "wood_stove"]) {
+    if (resolved[key] && raw[key] && typeof raw[key] === "object") {
+      merged[key] = { ...resolved[key], ...raw[key] };
+    }
+  }
+  return merged;
+}
+
+/* =========================================================================
+ * Diagnostic report
+ * =========================================================================
+ * What a report needs to see a card the way its user does: the card's version
+ * and layout, every field with the entity it reads and what that entity says
+ * right now, and what is missing or unavailable. Entity ids only - no names,
+ * no history, no tokens - so it can be pasted into an issue as it is.
+ */
+function buildDiagnosticReport(config, hass, extra) {
+  const lines = [];
+  const states = (hass && hass.states) || {};
+  const version = (hass && hass.config && hass.config.version) || "unknown";
+  const more = extra || {};
+  lines.push(`heatpump-flow-card v${CARD_VERSION} - diagnostic report`);
+  lines.push(`Home Assistant ${version}; language ${more.language || "unknown"}`);
+  lines.push(`Layout: ${config.layout}${more.viewBox ? `, drawing ${more.viewBox}` : ""}`);
+  lines.push(
+    `Sections: ${["buffer", "dhw", "pv", "solar", "wood_stove"].map((key) => `${key} ${config[key] ? "on" : "off"}`).join(", ")}; circuits ${config.circuits.length}`
+  );
+  if (config.dhw) {
+    const valve = config.dhw.changeover_valve && config.dhw.changeover_valve.entity;
+    lines.push(
+      `Hot water: source ${config.dhw.source || "buffer"}, type ${config.dhw.type || "tank"}; changeover valve ${valve || "none"}`
+    );
+  }
+  if (config.buffer && config.buffer.combined) lines.push("Buffer: a combined storage");
+  if (config.buffer && config.buffer.separator) lines.push("Buffer: a hydraulic separator");
+  lines.push(`Timeline: ${config.timeline ? "on" : "off"}`);
+  const describe = (field) => {
+    if (!field) return null;
+    const entity = typeof field === "string" ? field : field.entity;
+    if (!entity) return `(${Object.keys(field).join(", ")})`;
+    const st = states[entity];
+    if (!st) return `${entity} (not found)`;
+    if (st.state === "unavailable" || st.state === "unknown") return `${entity} (${st.state})`;
+    const unit = st.attributes && st.attributes.unit_of_measurement ? ` ${st.attributes.unit_of_measurement}` : "";
+    return `${entity} (${st.state}${unit})`;
+  };
+  const problems = [];
+  // what a section says in words rather than in entities
+  const words = new Set([
+    "name", "type", "source", "combined", "separator", "fan", "ref_circuit",
+    "power_threshold", "tap_action", "hold_action",
+  ]);
+  const list = (title, section) => {
+    lines.push(`${title}:`);
+    for (const [field, value] of Object.entries(section)) {
+      if (words.has(field)) continue;
+      if (typeof value !== "string" && !(value && typeof value === "object" && value.entity)) continue;
+      const text = describe(value);
+      if (/not found|unavailable|unknown/.test(text || "")) problems.push(`${title}.${field}: ${text}`);
+      lines.push(`  ${field}: ${text}`);
+    }
+  };
+  for (const key of ["heatpump", "buffer", "dhw", "pv", "solar", "wood_stove"]) {
+    if (config[key]) list(key, config[key]);
+  }
+  config.circuits.forEach((circuit, index) => {
+    list(`circuit ${index + 1} (${circuit.type || "radiator"}${circuit.name ? `, ${circuit.name}` : ""})`, circuit);
+  });
+  lines.push(problems.length ? `Problems (${problems.length}):` : "Problems: none");
+  for (const problem of problems) lines.push(`  - ${problem}`);
+  lines.push(`Browser: ${more.userAgent || "unknown"}`);
+  return lines.join("\n");
+}
+
 
 const WATCHED_ATTRIBUTES = [
   "unit_of_measurement",
@@ -6204,6 +6724,48 @@ function collectField(field, entities, attributes) {
   }
 }
 
+/**
+ * Text into the clipboard; true once it got there. The browser's own API needs
+ * a secure context and the page's focus, so a dashboard opened over plain
+ * http - or from a dialog the browser does not trust - falls back to a hidden
+ * field, the way pages copied before that API existed.
+ */
+async function copyText(text) {
+  try {
+    if (typeof navigator !== "undefined" && navigator.clipboard && navigator.clipboard.writeText) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch (err) {
+    // not granted: the field below may still be allowed to
+  }
+  try {
+    const field = document.createElement("textarea");
+    field.value = text;
+    field.setAttribute("readonly", "");
+    field.style.position = "fixed";
+    field.style.top = "0";
+    field.style.opacity = "0";
+    document.body.appendChild(field);
+    field.select();
+    const copied = document.execCommand("copy");
+    field.remove();
+    return Boolean(copied);
+  } catch (err) {
+    return false;
+  }
+}
+
+/* =========================================================================
+ * Change detection
+ * =========================================================================
+ * A busy dashboard pushes a fresh hass object onto every card whenever *any*
+ * entity on the instance changes. Redrawing the whole scheme for that is
+ * wasted work, so the card remembers which entities it reads and compares a
+ * cheap signature over them: only a change in a state, in one of the
+ * attributes that shape the drawing or the controls, or in an attribute a
+ * field was pointed at triggers an update pass.
+ */
 /**
  * What the card reads of its configuration: every entity, and per entity the
  * attributes fields were pointed at by name.
@@ -6555,8 +7117,12 @@ function buildNarrowScene(card, config) {
   const showElectrics = electrics.length > 1;
   const electricsHeight = busHeight(config, electrics);
 
+  const timelineH = config.timeline ? TIMELINE_HEIGHT + 4 : 0;
   const height =
-    stack.reduce((sum, item) => sum + item.h + G.gapY, 0) + cursorY + (showElectrics ? electricsHeight : 0);
+    stack.reduce((sum, item) => sum + item.h + G.gapY, 0) +
+    cursorY +
+    timelineH +
+    (showElectrics ? electricsHeight : 0);
 
   // ---- scene scaffolding ----------------------------------------------
   const svg = svgEl("svg", {
@@ -6717,6 +7283,12 @@ function buildNarrowScene(card, config) {
     item.outletY = item.y + item.h - 30;
     cursorY += item.h + G.gapY;
   });
+
+  // The last 24 hours close the column, under the consumers.
+  if (config.timeline) {
+    drawTimeline(scene, { x: G.pad, y: cursorY - G.gapY + 6, w: consumerW, h: TIMELINE_HEIGHT }, config);
+    cursorY += timelineH;
+  }
 
   // ---- pipes ------------------------------------------------------------
   const hpRight = hpX + G.hp.w;
@@ -7091,7 +7663,11 @@ function buildScene(card) {
   const stripAt = G.pad + contentH + (solarLanes ? laneB - laneBase + 35 : 4);
   const stripY = solarLanes ? stripAt + statusH - 4 + G.pad : G.pad + contentH + statusH + G.pad;
   const electricsHeight = busHeight(config, electrics);
-  const height = stripY + (showElectrics ? electricsHeight : 0);
+  // The last 24 hours follow the status strip, clear of the solar lanes and
+  // of the chips; the electrical side comes after them.
+  const timelineY = stripY;
+  const belowTimeline = stripY + (config.timeline ? TIMELINE_HEIGHT + 6 : 0);
+  const height = belowTimeline + (showElectrics ? electricsHeight : 0);
 
   // ---- scene scaffolding ----------------------------------------------
   const svg = svgEl("svg", {
@@ -7134,6 +7710,9 @@ function buildScene(card) {
       config.heatpump,
       { rows: statusRows }
     );
+  }
+  if (config.timeline) {
+    drawTimeline(scene, { x: G.pad, y: timelineY, w: width - G.pad * 2, h: TIMELINE_HEIGHT }, config);
   }
 
   // ---- nodes ------------------------------------------------------------
@@ -7667,7 +8246,7 @@ function buildScene(card) {
   // pump is not asking for any. Without them a single line to the heat pump
   // says enough - but only while the heat pump is actually drawing.
   if (showElectrics) {
-    drawElectrics(scene, { x: G.pad, y: stripY, w: width - G.pad * 2, h: electricsHeight }, electrics);
+    drawElectrics(scene, { x: G.pad, y: belowTimeline, w: width - G.pad * 2, h: electricsHeight }, electrics);
   } else if (pv) {
     drawPipe(scene, {
       points: [
@@ -8049,6 +8628,20 @@ ha-card.hpfc-has-title { padding-top: 4px; }
   stroke-width: 2.5px;
   stroke-linejoin: round;
 }
+/* the last 24 hours: a track with a run of colour per state, hours and a legend */
+.hpfc-tl-track { fill: var(--hpfc-stroke); opacity: 0.25; }
+.hpfc-tl-cell.hpfc-tl-heat { fill: #ef4444; }
+.hpfc-tl-cell.hpfc-tl-water { fill: #f97316; }
+.hpfc-tl-cell.hpfc-tl-defrost { fill: #93c5fd; }
+.hpfc-tl-cell.hpfc-tl-cool { fill: #3b82f6; }
+.hpfc-tl-cell.hpfc-tl-idle { fill: var(--hpfc-stroke); }
+.hpfc-tl-tick { stroke: var(--hpfc-stroke); stroke-width: 1; }
+.hpfc-tl-label { font-size: 10px; fill: var(--hpfc-muted); }
+.hpfc-tl-item rect { fill: var(--hpfc-stroke); }
+.hpfc-tl-item.hpfc-tl-heat rect { fill: #ef4444; }
+.hpfc-tl-item.hpfc-tl-water rect { fill: #f97316; }
+.hpfc-tl-item.hpfc-tl-defrost rect { fill: #93c5fd; }
+.hpfc-tl-item.hpfc-tl-cool rect { fill: #3b82f6; }
 /* the diverting valve on the hot water's lane; its needle turns while the
  * changeover valve says where the heat pump's water goes */
 .hpfc-diverter-body { fill: var(--hpfc-surface); stroke: var(--hpfc-stroke); stroke-width: 1.5; }
@@ -8220,10 +8813,14 @@ class HeatpumpFlowCard extends HTMLElement {
 
   setConfig(config) {
     this._rawConfig = config;
-    this._config = normalizeConfig(config);
+    this._config = this._normalize(config);
     this._watched = collectWatched(this._config);
     this._signature = null;
     this._scene = null;
+    // The day's record belongs to what the card reads of its heat pump.
+    this._timelineKey = this._config.timeline ? timelineKey(this._config) : null;
+    this._timeline = this._timelineKey ? readTimeline(this._timelineKey) : null;
+    this._timelineSampled = null;
     // A new configuration must not inherit another one's curves and answers.
     this._sparkStore = {};
     this._statsStore = {};
@@ -8257,11 +8854,32 @@ class HeatpumpFlowCard extends HTMLElement {
   connectedCallback() {
     if (this._config && this._hass && !this._scene) {
       this._render();
-      return;
+    } else {
+      // Re-measure text once the card is actually laid out.
+      this._update();
     }
-    // Re-measure text once the card is actually laid out.
-    this._update();
     this._watchVisibility();
+    // The day's record moves on with the minutes, whether or not anything
+    // pushes: a quiet plant is a minute of standby, not a gap.
+    if (this._config && this._config.timeline && !this._timelineTimer) {
+      this._timelineTimer = setInterval(() => {
+        if (!this._scene || !this._hass) return;
+        this._sampleTimeline();
+        this._update();
+      }, 60000);
+    }
+  }
+
+  /** Folds this minute's state of the plant into the day's record. */
+  _sampleTimeline() {
+    if (!this._timelineKey || !this._hass || !this._config) return;
+    const minute = Math.floor(sparkNow() / 60000);
+    const state = plantState(this._hass, this._config, this._scene ? this._scene.flags : null);
+    const stamped = `${minute}:${state}`;
+    if (stamped === this._timelineSampled) return;
+    this._timelineSampled = stamped;
+    this._timeline = sampleTimeline(this._timeline, minute, state);
+    writeTimeline(this._timelineKey, this._timeline);
   }
 
   /**
@@ -8278,7 +8896,37 @@ class HeatpumpFlowCard extends HTMLElement {
     this._observer.observe(this._scene.svg);
   }
 
+  /**
+   * The configuration as the card reads it: a preset's findings under the
+   * YAML, where the YAML wins field by field. Resolved against the instance
+   * that is set, so it comes out plain before the first push.
+   */
+  _normalize(config) {
+    const resolved = config && config.preset && this._hass ? resolvePreset(config.preset, this._hass) : null;
+    return normalizeConfig(resolved ? mergePreset(resolved, config) : config);
+  }
+
+  /** The diagnostic report of this card, as text for an issue. */
+  diagnosticReport() {
+    return buildDiagnosticReport(this._config, this._hass, {
+      language: this._language,
+      viewBox: this._scene ? this._scene.svg.getAttribute("viewBox") : "",
+      userAgent: typeof navigator !== "undefined" ? navigator.userAgent : "",
+    });
+  }
+
   _render() {
+    // A preset is read against the instance: what it finds may have grown
+    // since the card was configured, so it is resolved again whenever the
+    // card is drawn anew.
+    if (this._rawConfig && this._rawConfig.preset) {
+      const config = this._normalize(this._rawConfig);
+      if (config !== this._config) {
+        this._config = config;
+        this._watched = collectWatched(config);
+        this._signature = null;
+      }
+    }
     this.closeZoom();
     this.closeControl();
     if (this._observer) {
@@ -8338,6 +8986,8 @@ class HeatpumpFlowCard extends HTMLElement {
   _update(signature) {
     if (!this._scene || !this._hass) return;
     this._signature = signature !== undefined ? signature : entitySignature(this._hass, this._watched);
+    // Before the updaters run, so that the strip draws this minute's state.
+    this._sampleTimeline();
     for (const updater of this._scene.updaters) {
       try {
         updater();
@@ -8658,6 +9308,10 @@ class HeatpumpFlowCard extends HTMLElement {
     }
     this.closeControl();
     this.closeZoom();
+    if (this._timelineTimer) {
+      clearInterval(this._timelineTimer);
+      this._timelineTimer = null;
+    }
     if (this._observer) {
       this._observer.disconnect();
       this._observer = null;
@@ -8689,11 +9343,20 @@ if (!customElements.get(CARD_TAG)) {
 const EDITOR_TEXTS = {
   en: {
     title: "Card title",
+    preset: "Preset",
+    preset_none: "None — every entity by hand",
+    preset_hint: "Fills the fields from what the integration publishes on this instance; the form shows the result and saves it as plain entities. What you set yourself wins.",
+    presets_idm: "IDM heat pump (Navigator, AERO, iPump)",
+    diag_copy: "Copy diagnostic report",
+    diag_copied: "Copied — the report is in the clipboard, ready for an issue.",
+    diag_failed: "The clipboard is not available here; the report is in the browser console instead.",
     layout: "Layout",
     animation: "Animate the flow",
     temperature_colors: "Colour pipes by temperature",
     controls: "Operate entities from the card",
     zoom: "Button to enlarge the card",
+    timeline: "The last 24 hours on the card",
+    timeline_on: "A strip under the plant: what it did minute by minute - heating, hot water, defrost, cooling or standby - kept in this browser while the dashboard is open.",
     flow_speed: "Flow speed",
     electrics_style: "Energy bus style",
     style_tiles: "Tiles (classic)",
@@ -8829,11 +9492,20 @@ const EDITOR_TEXTS = {
   },
   de: {
     title: "Kartentitel",
+    preset: "Vorbelegung",
+    preset_none: "Keine — jede Entität von Hand",
+    preset_hint: "Füllt die Felder mit dem, was die Integration auf dieser Instanz veröffentlicht; das Formular zeigt das Ergebnis und speichert es als normale Entitäten. Was Sie selbst setzen, gewinnt.",
+    presets_idm: "IDM-Wärmepumpe (Navigator, AERO, iPump)",
+    diag_copy: "Diagnosebericht kopieren",
+    diag_copied: "Kopiert — der Bericht liegt in der Zwischenablage, fertig für ein Issue.",
+    diag_failed: "Die Zwischenablage ist hier nicht verfügbar; der Bericht steht stattdessen in der Browser-Konsole.",
     layout: "Layout",
     animation: "Fluss animieren",
     temperature_colors: "Rohre nach Temperatur einfärben",
     controls: "Entitäten direkt in der Karte bedienen",
     zoom: "Schaltfläche zum Vergrößern",
+    timeline: "Die letzten 24 Stunden auf der Karte",
+    timeline_on: "Ein Streifen unter der Anlage: was sie Minute für Minute tat – Heizen, Warmwasser, Abtauen, Kühlen oder Bereitschaft –, in diesem Browser festgehalten, solange das Dashboard offen ist.",
     flow_speed: "Fließgeschwindigkeit",
     electrics_style: "Stil des Strombusses",
     style_tiles: "Kacheln (klassisch)",
@@ -8969,11 +9641,20 @@ const EDITOR_TEXTS = {
   },
   fr: {
     title: "Titre de la carte",
+    preset: "Préréglage",
+    preset_none: "Aucun — chaque entité à la main",
+    preset_hint: "Remplit les champs avec ce que l'intégration publie sur cette instance ; le formulaire montre le résultat et l'enregistre comme entités simples. Ce que vous réglez vous-même l'emporte.",
+    presets_idm: "Pompe à chaleur IDM (Navigator, AERO, iPump)",
+    diag_copy: "Copier le rapport de diagnostic",
+    diag_copied: "Copié — le rapport est dans le presse-papiers, prêt pour un ticket.",
+    diag_failed: "Le presse-papiers n'est pas disponible ici ; le rapport est dans la console du navigateur.",
     layout: "Disposition",
     animation: "Animer le flux",
     temperature_colors: "Couleurs des tuyaux selon la température",
     controls: "Piloter les entités depuis la carte",
     zoom: "Bouton pour agrandir la carte",
+    timeline: "Les 24 dernières heures sur la carte",
+    timeline_on: "Une bande sous l'installation : ce qu'elle a fait minute par minute – chauffage, eau chaude, dégivrage, refroidissement ou veille –, gardée dans ce navigateur tant que le tableau de bord est ouvert.",
     flow_speed: "Vitesse du flux",
     electrics_style: "Style du bus d'énergie",
     style_tiles: "Tuiles (classique)",
@@ -9109,11 +9790,20 @@ const EDITOR_TEXTS = {
   },
   it: {
     title: "Titolo della carta",
+    preset: "Preset",
+    preset_none: "Nessuno — ogni entità a mano",
+    preset_hint: "Compila i campi con ciò che l'integrazione pubblica su questa istanza; il modulo mostra il risultato e lo salva come entità semplici. Ciò che imposti tu vince.",
+    presets_idm: "Pompa di calore IDM (Navigator, AERO, iPump)",
+    diag_copy: "Copia il rapporto diagnostico",
+    diag_copied: "Copiato — il rapporto è negli appunti, pronto per una segnalazione.",
+    diag_failed: "Gli appunti non sono disponibili qui; il rapporto è nella console del browser.",
     layout: "Layout",
     animation: "Anima il flusso",
     temperature_colors: "Colora le tubazioni secondo la temperatura",
     controls: "Comanda le entità dalla carta",
     zoom: "Pulsante per ingrandire la carta",
+    timeline: "Le ultime 24 ore sulla scheda",
+    timeline_on: "Una striscia sotto l'impianto: cosa ha fatto minuto per minuto – riscaldamento, acqua calda, sbrinamento, raffrescamento o standby –, tenuta in questo browser finché il pannello è aperto.",
     flow_speed: "Velocità del flusso",
     electrics_style: "Stile del bus energetico",
     style_tiles: "Riquadri (classico)",
@@ -9249,11 +9939,20 @@ const EDITOR_TEXTS = {
   },
   nl: {
     title: "Kaarttitel",
+    preset: "Voorinstelling",
+    preset_none: "Geen — elke entiteit met de hand",
+    preset_hint: "Vult de velden met wat de integratie op deze instantie publiceert; het formulier toont het resultaat en slaat het op als gewone entiteiten. Wat je zelf invult wint.",
+    presets_idm: "IDM-warmtepomp (Navigator, AERO, iPump)",
+    diag_copy: "Diagnostisch rapport kopiëren",
+    diag_copied: "Gekopieerd — het rapport staat op het klembord, klaar voor een issue.",
+    diag_failed: "Het klembord is hier niet beschikbaar; het rapport staat in de console van de browser.",
     layout: "Layout",
     animation: "Animatie van de stroom",
     temperature_colors: "Kleur leidingen op temperatuur",
     controls: "Bedien entiteiten vanaf de kaart",
     zoom: "Knop om de kaart te vergroten",
+    timeline: "De afgelopen 24 uur op de kaart",
+    timeline_on: "Een strook onder de installatie: wat hij minuut voor minuut deed – verwarmen, warm water, ontdooien, koelen of stand-by –, in deze browser bewaard zolang het dashboard open is.",
     flow_speed: "Stroomsnelheid",
     electrics_style: "Stijl van de energiebus",
     style_tiles: "Tegels (klassiek)",
@@ -9389,11 +10088,20 @@ const EDITOR_TEXTS = {
   },
   pl: {
     title: "Tytuł karty",
+    preset: "Szablon",
+    preset_none: "Brak — każda encja ręcznie",
+    preset_hint: "Wypełnia pola tym, co integracja publikuje na tej instancji; formularz pokazuje wynik i zapisuje go jako zwykłe encje. To, co ustawisz sam, wygrywa.",
+    presets_idm: "Pompa ciepła IDM (Navigator, AERO, iPump)",
+    diag_copy: "Kopiuj raport diagnostyczny",
+    diag_copied: "Skopiowano — raport jest w schowku, gotowy na zgłoszenie.",
+    diag_failed: "Schowek nie jest tu dostępny; raport jest w konsoli przeglądarki.",
     layout: "Układ",
     animation: "Animuj przepływ",
     temperature_colors: "Koloruj rury według temperatury",
     controls: "Steruj encjami z karty",
     zoom: "Przycisk powiększenia karty",
+    timeline: "Ostatnie 24 godziny na karcie",
+    timeline_on: "Pasek pod instalacją: co robiła minuta po minucie – ogrzewanie, ciepła woda, odmrażanie, chłodzenie czy czuwanie –, przechowywany w tej przeglądarce, dopóki pulpit jest otwarty.",
     flow_speed: "Prędkość przepływu",
     electrics_style: "Styl magistrali energetycznej",
     style_tiles: "Kafelki (klasycznie)",
@@ -9656,12 +10364,18 @@ class HeatpumpFlowCardEditor extends HTMLElement {
     if (!this.shadowRoot) return;
     if (!this._form) {
       const style = document.createElement("style");
-      style.textContent = ".hpfc-editor { display: block; }";
+      style.textContent =
+        ".hpfc-editor { display: block; }" +
+        ".hpfc-diag { display: flex; align-items: center; gap: 12px; margin: 8px 0 0; padding: 12px 0 4px; border-top: 1px solid var(--divider-color, #e0e0e0); }" +
+        ".hpfc-diag-button { font: inherit; font-size: 14px; color: var(--primary-text-color, #212121); background: var(--card-background-color, #fff); border: 1px solid var(--divider-color, #e0e0e0); border-radius: 8px; padding: 6px 14px; cursor: pointer; }" +
+        ".hpfc-diag-button:hover { border-color: var(--primary-color, #03a9f4); }" +
+        ".hpfc-diag-note { font-size: 12px; color: var(--secondary-text-color, #727272); }";
       this.shadowRoot.appendChild(style);
       this._form = document.createElement("ha-form");
       this._form.className = "hpfc-editor";
       this._form.addEventListener("value-changed", (event) => this._valueChanged(event));
       this.shadowRoot.appendChild(this._form);
+      this._diag = null;
     }
     const texts = this._texts;
     this._form.hass = this._hass;
@@ -9676,6 +10390,47 @@ class HeatpumpFlowCardEditor extends HTMLElement {
     }
     this._form.data = data;
     this._form.schema = this._schemaObject;
+    this._renderDiagnostics(texts);
+  }
+
+  /**
+   * The diagnostic report, one button under the form: what the card reads,
+   * with every entity and what it says, and what is missing - text for an
+   * issue, copied to the clipboard.
+   */
+  _renderDiagnostics(texts) {
+    if (!this._diag) {
+      this._diag = document.createElement("div");
+      this._diag.className = "hpfc-diag";
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "hpfc-diag-button";
+      button.addEventListener("click", () => this._copyDiagnostics());
+      const note = document.createElement("span");
+      note.className = "hpfc-diag-note";
+      this._diag.appendChild(button);
+      this._diag.appendChild(note);
+      this._diagButton = button;
+      this._diagNote = note;
+      this.shadowRoot.appendChild(this._diag);
+    }
+    this._diagButton.textContent = texts.diag_copy;
+    const state = this._diagState || "";
+    this._diagNote.textContent = state === "copied" ? texts.diag_copied : state === "failed" ? texts.diag_failed : "";
+  }
+
+  async _copyDiagnostics() {
+    const report = buildDiagnosticReport(normalizeConfig(this._config), this._hass, {
+      language: this._editorLanguage,
+      userAgent: typeof navigator !== "undefined" ? navigator.userAgent : "",
+    });
+    const copied = await copyText(report);
+    if (!copied) {
+      // eslint-disable-next-line no-console
+      console.info("heatpump-flow-card diagnostic report\n" + report);
+    }
+    this._diagState = copied ? "copied" : "failed";
+    this._renderDiagnostics(this._texts);
   }
 
   /** What the form's shape depends on: on what is set at all, never on a value. */
@@ -9791,6 +10546,19 @@ class HeatpumpFlowCardEditor extends HTMLElement {
     const schema = [
       { name: "title", selector: { text: {} } },
       {
+        name: "preset",
+        selector: {
+          select: {
+            mode: "dropdown",
+            options: [
+              { value: "", label: texts.preset_none },
+              ...Object.keys(PRESETS).map((value) => ({ value, label: texts[`presets_${value}`] || value })),
+            ],
+          },
+        },
+        description: texts.preset_hint,
+      },
+      {
         name: "layout",
         selector: {
           select: {
@@ -9810,6 +10578,7 @@ class HeatpumpFlowCardEditor extends HTMLElement {
           { name: "temperature_colors", selector: { boolean: {} } },
           { name: "controls", selector: { boolean: {} } },
           { name: "zoom", selector: { boolean: {} } },
+          { name: "timeline", selector: { boolean: {} }, description: texts.timeline_on },
         ],
       },
       { name: "flow_speed", selector: { number: { min: 0.1, max: 5, step: 0.1, mode: "slider" } } },
@@ -9902,13 +10671,21 @@ class HeatpumpFlowCardEditor extends HTMLElement {
     this._roomExtras = new Map();
     const layout = LAYOUT_PRESETS[config.layout] ? config.layout : "dual";
     const preset = LAYOUT_PRESETS[layout];
+    // An integration preset is read against the instance here and now: the
+    // form shows what it found under what the YAML says, and saves that as
+    // plain entities - the preset itself is a one-time filler.
+    const chosen = config.preset && PRESETS[config.preset] ? config.preset : "";
+    const found = chosen && this._hass ? resolvePreset(chosen, this._hass) : null;
+    if (found) config = mergePreset(found, config);
     const data = {
       title: config.title || "",
+      preset: chosen,
       layout,
       animation: config.animation !== false,
       temperature_colors: config.temperature_colors !== false,
       controls: config.controls !== false,
       zoom: config.zoom !== false,
+      timeline: config.timeline === true,
       flow_speed: config.flow_speed === undefined ? 1 : config.flow_speed,
       electrics_style: ["flow", "hub"].includes(config.electrics_style) ? config.electrics_style : "tiles",
     };
@@ -10022,11 +10799,13 @@ class HeatpumpFlowCardEditor extends HTMLElement {
     // Home Assistant's own `view_layout` and `grid_options` - survives the editor.
     const owned = [
       "title",
+      "preset",
       "layout",
       "animation",
       "temperature_colors",
       "controls",
       "zoom",
+      "timeline",
       "flow_speed",
       "electrics_style",
       "heatpump",
@@ -10040,12 +10819,16 @@ class HeatpumpFlowCardEditor extends HTMLElement {
     const config = { ...this._config };
     for (const key of owned) delete config[key];
     config.type = config.type || "custom:heatpump-flow-card";
+    // A preset chosen in the form is read against the instance and folded
+    // under what the form says; the saved card knows plain entities only.
+    const found = data.preset && PRESETS[data.preset] && this._hass ? resolvePreset(data.preset, this._hass) : null;
     if (data.title) config.title = data.title;
     config.layout = data.layout || "dual";
     if (data.animation === false) config.animation = false;
     if (data.temperature_colors === false) config.temperature_colors = false;
     if (data.controls === false) config.controls = false;
     if (data.zoom === false) config.zoom = false;
+    if (data.timeline === true) config.timeline = true;
     if (this._config.dim_inactive === false) config.dim_inactive = false;
     if (this._config.electrics === false) config.electrics = false;
     if (data.flow_speed !== undefined && Number(data.flow_speed) !== 1) {
@@ -10126,6 +10909,16 @@ class HeatpumpFlowCardEditor extends HTMLElement {
     }
     // A card that came without circuits, by its own word, keeps that word.
     config.circuits = !circuits.length && this._config && this._config.circuits === false ? false : circuits;
+    if (found) {
+      for (const key of ["heatpump", "buffer", "dhw", "pv"]) {
+        if (!found[key]) continue;
+        config[key] = {
+          ...found[key],
+          ...(config[key] && typeof config[key] === "object" ? config[key] : {}),
+        };
+      }
+      if (found.circuits && !circuits.length) config.circuits = found.circuits;
+    }
     return config;
   }
 
@@ -10147,8 +10940,14 @@ class HeatpumpFlowCardEditor extends HTMLElement {
 
   _valueChanged(event) {
     event.stopPropagation();
-    const data = event.detail.value;
+    let data = event.detail.value;
     if (!data) return;
+    const chosen = data.preset || "";
+    if (chosen !== (this._config.preset || "")) {
+      // A preset fills the form the moment it is chosen - and clears what it
+      // filled the moment it is taken away; everything else stays as it was.
+      data = this._toData({ ...this._config, preset: chosen || undefined });
+    }
     const config = this._toConfig(data);
     this._config = config;
     fireEvent(this, "config-changed", { config });
@@ -10159,6 +10958,22 @@ class HeatpumpFlowCardEditor extends HTMLElement {
 if (!customElements.get(EDITOR_TAG)) {
   customElements.define(EDITOR_TAG, HeatpumpFlowCardEditor);
 }
+
+/**
+ * For the demo and the tests: a day of states for one configuration, one
+ * character per minute, newest last - the record the card would have kept
+ * had it watched that plant.
+ */
+window.heatpumpFlowCardSeedTimeline = (config, cells) => {
+  const normalized = normalizeConfig(config);
+  const key = timelineKey({ ...normalized, timeline: true });
+  const minute = Math.floor(sparkNow() / 60000);
+  let entry = null;
+  for (let i = 0; i < cells.length; i++) {
+    entry = sampleTimeline(entry, minute - cells.length + 1 + i, cells[i]);
+  }
+  writeTimeline(key, entry);
+};
 
 /* =========================================================================
  * Card picker registration

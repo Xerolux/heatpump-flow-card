@@ -1,0 +1,24 @@
+# A card wired up by a preset: `preset: idm` reads what the IDM heat
+# pump integration (https://github.com/Xerolux/idm-heatpump-hass) publishes on
+# the instance - the heat pump with its mode and its readings, the buffer, the
+# hot water with its setpoint and its circulation, every heating circuit the
+# controller addresses - whatever the device is called, in the integration's
+# English names or in the controller's German words.
+#
+# Whatever the YAML says still wins, field by field, and a section switched
+# off stays off. In the visual editor the preset fills the form the moment it
+# is chosen, and the card is saved with plain entities.
+#
+# Nothing else is needed. The lines below are what you might still want to
+# say by hand:
+type: custom:heatpump-flow-card
+preset: idm
+title: IDM heat pump
+
+# the integration's PV surplus is found; a battery meter of your own is not
+pv:
+  battery: sensor.battery_soc
+
+# a second heat generator the integration counts, named where it is
+heatpump:
+  name: IDM Navigator
