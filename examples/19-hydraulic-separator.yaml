@@ -1,0 +1,57 @@
+# A hydraulic separator where the buffer would be (#64): a slim vessel that
+# only decouples the heat pump's loop from the heating circuits and stores
+# nothing. The two loops can have temperatures of their own (#44):
+#
+#   heatpump.intermediate_flow_temp / intermediate_return_temp
+#                           the heat pump's own loop, on its pipes
+#   heatpump.flow_temp / return_temp
+#                           the heating circuits' loop, at the separator's
+#                           outlet
+#
+# The hot water is charged by the heat pump itself, ahead of the separator
+# (`dhw.source: heatpump`), and its changeover valve is drawn on the hot
+# water's lane. `heatpump.defrost_in` counts down to the next defrost.
+type: custom:heatpump-flow-card
+layout: dhw-dual
+title: Hydraulic separator
+
+heatpump:
+  name: Heat pump
+  entity: switch.heat_pump
+  state_entity: binary_sensor.compressor
+  power: sensor.hp_power
+  cop: sensor.hp_cop
+  # the heat pump's own loop
+  intermediate_flow_temp: sensor.hp_circuit_flow
+  intermediate_return_temp: sensor.hp_circuit_return
+  # the heating circuits' loop
+  flow_temp: sensor.heating_flow
+  return_temp: sensor.heating_return
+  outside_temp: sensor.outside_temperature
+  defrost_in: sensor.next_defrost_in   # minutes, counted down by the controller
+
+buffer:
+  name: Hydraulic separator
+  separator: true                    # no storage: a vessel between the loops
+
+dhw:
+  name: Hot water
+  source: heatpump                   # charged ahead of the separator
+  changeover_valve: sensor.changeover_valve
+  temp: sensor.dhw_temperature
+  target_temp: number.dhw_setpoint
+  pump: binary_sensor.dhw_pump
+
+circuits:
+  - name: Radiators
+    type: radiator
+    flow_temp: sensor.circuit_a_flow
+    return_temp: sensor.circuit_a_return
+    room_temp: sensor.living_room_temperature
+    pump: binary_sensor.circuit_a_pump
+  - name: Underfloor heating
+    type: underfloor
+    flow_temp: sensor.circuit_b_flow
+    return_temp: sensor.circuit_b_return
+    room_temp: sensor.bathroom_temperature
+    pump: binary_sensor.circuit_b_pump

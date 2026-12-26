@@ -120,6 +120,25 @@ dhw:
 
 ![a combined storage](https://raw.githubusercontent.com/Xerolux/heatpump-flow-card/main/docs/images/combined-storage.png)
 
+## A hydraulic separator
+
+Where a plant has no buffer but a hydraulic separator between the heat pump's
+loop and the circuits, `buffer: { separator: true }` draws a slim vessel in the
+buffer's place — no layers, no charge, only the heat pump's flow in at the top
+and its return out at the bottom. With `dhw.source: heatpump` the changeover
+valve is drawn on the hot water's lane.
+
+```yaml
+layout: dhw-dual
+buffer:
+  separator: true
+dhw:
+  source: heatpump
+  changeover_valve: sensor.changeover_valve
+```
+
+![a hydraulic separator](https://raw.githubusercontent.com/Xerolux/heatpump-flow-card/main/docs/images/hydraulic-separator.png)
+
 ## Mixing and matching
 
 ```yaml

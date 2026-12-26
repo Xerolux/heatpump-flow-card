@@ -25,6 +25,7 @@ and can be pasted into a manual card editor as they are.
 =======
 | `17-hot-water-from-the-heat-pump.yaml` | A hydraulic station: hot water charged by the heat pump itself, ahead of the buffer, the buffer left to the heating circuits — and, commented, hot water without a tank |
 | `18-combined-storage.yaml` | A combined storage: one tank whose top zone holds the hot water, its lower zone the heating water, an element in the heating zone |
+| `19-hydraulic-separator.yaml` | A hydraulic separator instead of a buffer: the two loops with temperatures of their own, the hot water charged ahead of it, the defrost countdown |
 
 ## A combined storage
 
@@ -48,6 +49,25 @@ dhw:
 
 The rest of the file is an ordinary `dhw-dual` card with the changeover valve
 of #58 named.
+
+## A hydraulic separator
+
+![A hydraulic separator](https://raw.githubusercontent.com/Xerolux/heatpump-flow-card/main/docs/images/hydraulic-separator.png)
+
+`19-hydraulic-separator.yaml` is a plant without a buffer: a slim vessel
+decouples the heat pump's loop from the circuits, and each loop has its own
+pair of probes (#44). The hot water is charged by the heat pump itself, ahead
+of the separator, and its changeover valve is drawn on the hot water's lane:
+
+```yaml
+buffer:
+  separator: true
+dhw:
+  source: heatpump
+  changeover_valve: sensor.changeover_valve
+heatpump:
+  defrost_in: sensor.next_defrost_in     # minutes until the next defrost
+```
 
 ## Every circuit keeps its own state
 

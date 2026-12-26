@@ -126,6 +126,11 @@ the zone**
 
 ![combined storage](docs/images/combined-storage.png)
 
+**A hydraulic separator (#64) — no storage, a slim vessel between the heat
+pump's loop and the circuits; the changeover valve on the hot water's lane**
+
+![hydraulic separator](docs/images/hydraulic-separator.png)
+
 **`pv-dual` — with photovoltaics, without solar thermal**
 
 ![pv-dual](docs/images/pv-dual.png)
@@ -397,6 +402,7 @@ readable, so on a 4K or 8K panel it stops there and centres instead.
 | `thermal_power` | Thermal output, its own readout — a plain heat meter, or `{ calculate: true, power: sensor.hp_power, cop: sensor.hp_cop }` computes it from the draw times the COP (#41) |
 | `alarm`, `message` | A fault turns the panel's frame red; the controller's wording lands in the status strip below the plant |
 | `reason`, `smart_grid`, `cycles_today`, `defrosts_today` | Status strip below the plant: why it runs, the SG-Ready state, the day's compressor and defrost starts |
+| `defrost_in` | Minutes until the next defrost, as a status chip: “Defrost in: 38 min”. A bare count gets its unit; a controller that gives no number hides the chip |
 | `cop` (long form) | `{ calculate: true, thermal_power: sensor.heat_output, power: sensor.hp_power }` computes the COP in the card from two meters; `decimals` optional (default 2). A plain COP sensor still works |
 | `eer` | The cooling twin of the COP — a plain sensor, or `{ calculate: true, power: …, thermal_power: … }` from two meters |
 | `passive_cooling` | Binary sensor (or a status text of “natural/passive cooling”) — the fan stands still and the waves fall gently, because no compressor is running |
@@ -414,12 +420,19 @@ Without `state_entity` the card falls back to `power` > threshold, then
 
 ### `buffer`
 
-`name`, `entity`, `combined`, `top`, `middle`, `bottom`, `charge`, `heater`,
-`heater_power`, `heater_temp`, `heater_mode`
+`name`, `entity`, `combined`, `separator`, `top`, `middle`, `bottom`, `charge`,
+`heater`, `heater_power`, `heater_temp`, `heater_mode`
 
 The tank is filled with a gradient between the layer temperatures. `charge` is
 printed under the name. `buffer: false` connects the heat pump straight to the
 circuits.
+
+`separator: true` is a hydraulic separator instead of a storage tank: a slim
+vessel that only decouples the heat pump's loop from the heating circuits
+(#64). It has no layers and no charge — its colour is the heat pump's flow at
+the top and its return at the bottom — and whatever connects to the tank
+connects to its edges. With `dhw.source: heatpump` the changeover valve is
+drawn on the hot water's lane, its needle following `changeover_valve`.
 
 `combined: true` is a combined (layered) storage: one tank whose top zone holds
 the hot water and whose lower zone is the heating buffer (#64). The tank is
@@ -651,7 +664,7 @@ Celsius equivalent.
   in your browser, no Home Assistant needed
 * **[Wiki](https://github.com/Xerolux/heatpump-flow-card/wiki)** — installation,
   every option, controls, troubleshooting, development
-* **[Examples](examples)** — eighteen ready-made configurations, including a
+* **[Examples](examples)** — nineteen ready-made configurations, including a
   whole dashboard view
 
 ## Development

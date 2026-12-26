@@ -48,6 +48,7 @@ gezeichnet, ein Abschnitt auf `false` gar nicht.
 | `ref_subcooling` | Unterkühlung in Kelvin, Kondensation minus Flüssigkeitsleitung – hält das Kältemittel für das Expansionsventil sicher flüssig. `{ calculate: true }` nimmt `ref_condensation_temp` und `ref_liquid_temp`; `{ calculate: true, condensation: …, liquid: … }` nennt eigene Sensoren (#52) |
 | `ref_circuit` | `false` blendet den Kältekreis aus. Standardmäßig wird er gezeichnet, sobald einer der Kältekreis-Sensoren gesetzt ist |
 | `defrost` | Binärsensor, der die Abtau-Darstellung erzwingt, wenn der Statustext sie nicht hergibt |
+| `defrost_in` | Minuten bis zum nächsten Abtauen, als Status-Chip: „Abtauen in: 38 Min.“. Eine nackte Zahl bekommt ihre Einheit; meldet der Regler keine, verschwindet der Chip |
 | `cooling` | Binärsensor, der die Kühl-Darstellung erzwingt – ohne ihn genügt ein Status- oder Modustext „Kühlen“/“cooling“ (siehe unten) |
 | `passive_cooling` | Binärsensor (oder ein Statustext „natürliche/passive Kühlung“) – der Ventilator steht still und die Wellen fallen sanft: Es läuft kein Verdichter, nur das Kalte wird getragen |
 | `flow_rate` | Durchfluss durch die Wärmepumpe, als Pille unter der Vorlauftemperatur |
@@ -182,6 +183,17 @@ entscheiden – das Warmwasser liegt im Tank. Im `narrow` liegt das Panel über
 der Anlage, an dem einen Rohr, das aus der Zone aufsteigt. Liegt das Trinkwasser
 in einem Innentank in der Zone statt in einer Schlange, umreißt
 `dhw: { type: tank_in_tank }` diesen Tank in der Zone.
+
+**Hydraulikweiche (#64).** Hat eine Anlage keinen Puffer, sondern eine Weiche
+zwischen dem Kreis der Wärmepumpe und den Heizkreisen, zeichnet `separator:
+true` ein schlankes Gefäß an des Puffers Stelle. Es speichert nichts, hat also
+keine Schichten, keinen Ladezustand und keinen Heizstab: Der Vorlauf der
+Wärmepumpe kommt oben hinein, ihr Rücklauf verlässt es unten, die Heizkreise
+ziehen rechts – und genau dort zeigen die Temperaturen der beiden Kreise, wenn
+ein Zwischenkreis benannt ist (#44). Mit `dhw.source: heatpump` wird das
+Umschaltventil auf der Warmwasserbahn gezeichnet, ein Dreiwege-Symbol, dessen
+Nadel `changeover_valve` folgt: auf Warmwasser der Bahn zum Tank, auf Heizen
+zurück zum Puffer.
 
 ## dhw
 

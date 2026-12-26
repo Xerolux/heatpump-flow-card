@@ -46,6 +46,7 @@ empty, a section you set to `false` is not drawn at all.
 | `ref_subcooling` | Subcooling in kelvin, condensing minus liquid line — what keeps the refrigerant safely liquid for the expansion valve. `{ calculate: true }` takes `ref_condensation_temp` and `ref_liquid_temp`; `{ calculate: true, condensation: …, liquid: … }` names other sensors (#52) |
 | `ref_circuit` | `false` hides the refrigerant circuit. It is drawn by default as soon as one of the refrigerant sensors above is set |
 | `defrost` | Binary sensor that forces the defrost look, if the status text does not say it |
+| `defrost_in` | Minutes until the next defrost, as a status chip: “Defrost in: 38 min”. A bare count gets its unit; a controller that gives no number hides the chip |
 | `cooling` | Binary sensor that forces the cooling look — without it, a status or mode text of “cooling”/“Kühlen” is enough (see below) |
 | `passive_cooling` | Binary sensor (or a status text of “natural/passive cooling” / „natürliche oder passive Kühlung“) — the fan stands still and the waves fall gently: no compressor is running, only the cold is carried |
 | `flow_rate` | Flow rate through the heat pump, as a badge under the flow temperature |
@@ -125,6 +126,7 @@ tank flow.
 | `top`, `middle`, `bottom` | Layer temperatures — they fill the tank with a gradient and print as pills |
 | `charge` | Charge level, printed under the name |
 | `combined` | `true` is a combined (layered) storage: one tank whose top zone holds the hot water and whose lower zone is the heating buffer. The `dhw` section describes the top zone — its layer sensors are its pills, its name its label — and the hot-water panel shows a tap on a pipe out of the zone instead of a tank (#64) |
+| `separator` | `true` is a hydraulic separator instead of a storage tank: a slim vessel that only decouples the heat pump's loop from the heating circuits (#64). No layers, no charge, no element; its colour is the heat pump's flow at the top and its return at the bottom, and everything that connects to the tank connects to its edges. A combined storage wins where both are set |
 
 While the tank charges, a subtle shimmer rises through it — the tank tells
 the same story as the pipes that feed it.
@@ -177,6 +179,16 @@ water is in the tank. In `narrow` the panel sits above the plant, on the one
 pipe that rises from the zone. Where the drinking water sits in an inner tank
 inside the zone rather than in a coil, `dhw: { type: tank_in_tank }` outlines
 that tank in the zone.
+
+**A hydraulic separator (#64).** Where a plant has no buffer but a separator
+between the heat pump's loop and the circuits, `separator: true` draws a slim
+vessel in the buffer's place. It stores nothing, so it has no layers, no
+charge and no element: the heat pump's flow comes in at its top, its return
+leaves at the bottom, and the circuits draw from its right — which is where
+the two loops' own temperatures show when an intermediate circuit is named
+(#44). With `dhw.source: heatpump` the changeover valve is drawn on the hot
+water's lane, a three-way symbol whose needle follows `changeover_valve`:
+along the lane to the tank on hot water, back towards the buffer on heating.
 
 ## dhw
 

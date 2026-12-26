@@ -92,6 +92,14 @@ buffer:
   combined: true
 ```
 
+If your plant has no buffer at all but a hydraulic separator between the loops,
+`separator: true` draws the slim vessel instead of a tank:
+
+```yaml
+buffer:
+  separator: true
+```
+
 ## The day's energy is far too high
 
 Up to 1.15.0 the `today: true` chips and the `spf` added the recorder's running
