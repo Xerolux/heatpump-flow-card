@@ -7923,10 +7923,15 @@ test("a circuit's heat curve button opens sliders and writes only on release", a
     sliders[1].value = "-2.3";
     sliders[1].dispatchEvent(new Event("change", { bubbles: true }));
     const afterChange = window.serviceCalls.slice();
+    card.closeControl();
+    card.hass = window.makeHass("cs");
+    root.querySelector(".hpfc-curve-btn").dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    const czechTitle = root.querySelector(".hpfc-pop-title").textContent;
     card.remove();
-    return { before, afterInput, afterChange };
+    return { before, afterInput, afterChange, czechTitle };
   });
   assert.equal(result.before.title, "Heat curve");
+  assert.equal(result.czechTitle, "Ekvitermní křivka");
   assert.deepEqual(result.before.labels, ["Heat curve slope", "Heat curve shift"]);
   assert.deepEqual(result.before.values, ["1.2", "0.0 °C"]);
   assert.deepEqual(result.before.ranges, [

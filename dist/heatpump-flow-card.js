@@ -2438,6 +2438,9 @@ const TEXTS = {
   },
   cs: {
     heatpump: "Tepelné čerpadlo",
+    heat_curve: "Ekvitermní křivka",
+    heat_curve_slope: "Sklon ekvitermní křivky",
+    heat_curve_offset: "Posun ekvitermní křivky",
     boiler: "Kotel",
     pellet_boiler: "Peletový kotel",
     district_heat: "Dálkové vytápění",
@@ -5992,7 +5995,7 @@ function drawCircuit(scene, box, cfg) {
     label: `${cfg.name || fallbackName} – ${texts.pump}`,
     running,
   });
-  group.appendChild(svgText(cursor, baseY + 22, texts.pump, { "text-anchor": "middle", class: "hpfc-component-label" }));
+  group.appendChild(svgText(cursor, baseY + 24, texts.pump, { "text-anchor": "middle", class: "hpfc-component-label" }));
   const pumpText = svgText(cursor, baseY + 35, "", { "text-anchor": "middle", class: "hpfc-component-state" });
   group.appendChild(pumpText);
   scene.add(() => { setText(pumpText, pumpLabel(scene.hass(), cfg.pump)); });
@@ -10758,6 +10761,9 @@ const EDITOR_TEXTS = {
     preset_none: "Žádná — každá entita ručně",
     preset_hint: "Vyplní pole podle toho, co integrace na této instalaci publikuje; formulář zobrazí výsledek a uloží jej jako obyčejné entity. To, co nastavíte sami, má přednost.",
     presets_idm: "Tepelné čerpadlo IDM (Navigator, AERO, iPump)",
+    heat_curve: "Ekvitermní křivka",
+    heat_curve_slope: "Sklon ekvitermní křivky (number / input_number)",
+    heat_curve_offset: "Posun ekvitermní křivky (number / input_number)",
     diag_copy: "Kopírovat diagnostickou zprávu",
     diag_copied: "Zkopírováno — zpráva je ve schránce, připravená pro hlášení chyby.",
     diag_failed: "Schránka zde není dostupná; zpráva je místo toho v konzoli prohlížeče.",

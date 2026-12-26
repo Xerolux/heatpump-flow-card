@@ -38,7 +38,7 @@ const layouts = [
   "dhw-from-heatpump", "dhw-station", "combined-storage", "hydraulic-separator", "timeline", "boiler", "district-heating",
 ];
 // Every language the card speaks: its words are not the same length.
-const languages = ["en", "de", "fr", "it", "nl", "pl"];
+const languages = ["en", "de", "fr", "it", "nl", "pl", "cs"];
 const themes = ["light", "dark"];
 // The stress configurations, each in the languages with the longest words.
 const stressLanguages = ["en", "de", "fr", "pl"];
