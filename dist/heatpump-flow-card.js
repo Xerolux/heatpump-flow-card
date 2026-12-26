@@ -8560,10 +8560,13 @@ const EDITOR_TEXTS = {
     dhw_type: "Hot water made by",
     dhw_type_tank: "A storage tank",
     dhw_type_station: "A fresh-water station, without a tank",
+    dhw_type_tank_in_tank: "An inner tank in the combined storage",
     circuit_count: "Heating circuits",
     heatpump: "Heat pump",
     wood_stove: "Wood stove",
     buffer: "Buffer tank",
+    buffer_combined: "Combined storage",
+    buffer_combined_on: "One tank for hot water and heating: the hot water lives in the buffer's top zone, and the hot water section describes that zone.",
     dhw: "Domestic hot water",
     pv: "Photovoltaics",
     solar: "Solar thermal",
@@ -8694,10 +8697,13 @@ const EDITOR_TEXTS = {
     dhw_type: "Warmwasserbereitung",
     dhw_type_tank: "Speicher",
     dhw_type_station: "Frischwasserstation, ohne Speicher",
+    dhw_type_tank_in_tank: "Ein Tank im Kombispeicher",
     circuit_count: "Heizkreise",
     heatpump: "Wärmepumpe",
     wood_stove: "Holzofen",
     buffer: "Pufferspeicher",
+    buffer_combined: "Kombispeicher",
+    buffer_combined_on: "Ein Speicher für Warmwasser und Heizung: Das Warmwasser liegt in der oberen Zone des Pufferspeichers, der Warmwasser-Abschnitt beschreibt diese Zone.",
     dhw: "Warmwasser",
     pv: "Photovoltaik",
     solar: "Solarthermie",
@@ -8828,10 +8834,13 @@ const EDITOR_TEXTS = {
     dhw_type: "Eau chaude sanitaire produite par",
     dhw_type_tank: "Un ballon de stockage",
     dhw_type_station: "Une station d'eau fraîche, sans ballon",
+    dhw_type_tank_in_tank: "Un ballon intérieur dans le ballon combiné",
     circuit_count: "Circuits de chauffage",
     heatpump: "Pompe à chaleur",
     wood_stove: "Poêle à bois",
     buffer: "Ballon tampon",
+    buffer_combined: "Ballon combiné",
+    buffer_combined_on: "Un seul ballon pour l'eau chaude et le chauffage : l'eau chaude occupe la zone supérieure du ballon tampon, et la section eau chaude sanitaire décrit cette zone.",
     dhw: "Eau chaude sanitaire",
     pv: "Photovoltaïque",
     solar: "Solaire thermique",
@@ -8962,10 +8971,13 @@ const EDITOR_TEXTS = {
     dhw_type: "Acqua calda sanitaria prodotta da",
     dhw_type_tank: "Un serbatoio",
     dhw_type_station: "Una stazione per acqua fresca, senza serbatoio",
+    dhw_type_tank_in_tank: "Un serbatoio interno nel puffer combinato",
     circuit_count: "Circuiti di riscaldamento",
     heatpump: "Pompa di calore",
     wood_stove: "Stufa a legna",
     buffer: "Puffer",
+    buffer_combined: "Puffer combinato",
+    buffer_combined_on: "Un solo serbatoio per acqua calda e riscaldamento: l'acqua calda sta nella zona superiore del puffer, e la sezione acqua calda sanitaria descrive quella zona.",
     dhw: "Acqua calda sanitaria",
     pv: "Fotovoltaico",
     solar: "Solare termico",
@@ -9096,10 +9108,13 @@ const EDITOR_TEXTS = {
     dhw_type: "Warm tapwater gemaakt door",
     dhw_type_tank: "Een boiler",
     dhw_type_station: "Een verswaterstation, zonder boiler",
+    dhw_type_tank_in_tank: "Een binnenvat in het gecombineerde vat",
     circuit_count: "Verwarmingskringen",
     heatpump: "Warmtepomp",
     wood_stove: "Houtkachel",
     buffer: "Buffervat",
+    buffer_combined: "Gecombineerd vat",
+    buffer_combined_on: "Eén vat voor warm water en verwarming: het warm water zit in de bovenste zone van het buffervat, en het warmwateronderdeel beschrijft die zone.",
     dhw: "Warm tapwater",
     pv: "Zonnepanelen",
     solar: "Zonnewarmte",
@@ -9230,10 +9245,13 @@ const EDITOR_TEXTS = {
     dhw_type: "Ciepła woda użytkowa wytwarzana przez",
     dhw_type_tank: "Zasobnik",
     dhw_type_station: "Stację ciepłej wody użytkowej, bez zasobnika",
+    dhw_type_tank_in_tank: "Wewnętrzny zasobnik w zasobniku łączonym",
     circuit_count: "Obiegi grzewcze",
     heatpump: "Pompa ciepła",
     wood_stove: "Piec na drewno",
     buffer: "Zasobnik buforowy",
+    buffer_combined: "Zasobnik łączony",
+    buffer_combined_on: "Jeden zasobnik dla ciepłej wody i ogrzewania: ciepła woda znajduje się w górnej strefie zasobnika buforowego, a sekcja ciepłej wody opisuje tę strefę.",
     dhw: "Ciepła woda użytkowa",
     pv: "Fotowoltaika",
     solar: "Kolektory słoneczne",
@@ -9534,6 +9552,15 @@ class HeatpumpFlowCardEditor extends HTMLElement {
       if (key === "heatpump" && data.heatpump && data.heatpump.fan !== undefined) {
         rows.splice(2, 0, { name: "fan", selector: { boolean: {} } });
       }
+      // A combined storage (#64): one tank whose top zone holds the hot water.
+      if (key === "buffer") {
+        rows.splice(2, 0, {
+          name: "combined",
+          label: texts.buffer_combined,
+          selector: { boolean: {} },
+          description: texts.buffer_combined_on,
+        });
+      }
       // How the hot water is made (#64): a storage tank, or a fresh-water
       // station that heats the drinking water on demand.
       if (key === "dhw") {
@@ -9546,6 +9573,7 @@ class HeatpumpFlowCardEditor extends HTMLElement {
               options: [
                 { value: "tank", label: texts.dhw_type_tank },
                 { value: "station", label: texts.dhw_type_station },
+                { value: "tank_in_tank", label: texts.dhw_type_tank_in_tank },
               ],
             },
           },
@@ -9745,7 +9773,10 @@ class HeatpumpFlowCardEditor extends HTMLElement {
     // The hot water's source, spelled out: the form's select always has a value.
     data.dhw.source = config.dhw && config.dhw.source === "heatpump" ? "heatpump" : "buffer";
     // The type is always shown, so it always has a value.
-    data.dhw.type = config.dhw && config.dhw.type === "station" ? "station" : "tank";
+    data.dhw.type =
+      config.dhw && ["station", "tank_in_tank"].includes(config.dhw.type) ? config.dhw.type : "tank";
+    // And so is the buffer's switch.
+    data.buffer.combined = Boolean(config.buffer && config.buffer.combined === true);
 
     let circuits = config.circuits;
     if (typeof circuits === "number" && Number.isFinite(circuits)) {
@@ -9886,7 +9917,8 @@ class HeatpumpFlowCardEditor extends HTMLElement {
     // The hot water's source and type are only written down when they are not
     // the usual ones.
     if (config.dhw && config.dhw.source !== "heatpump") delete config.dhw.source;
-    if (config.dhw && config.dhw.type !== "station") delete config.dhw.type;
+    if (config.dhw && !["station", "tank_in_tank"].includes(config.dhw.type)) delete config.dhw.type;
+    if (config.buffer && config.buffer.combined !== true) delete config.buffer.combined;
 
     const circuits = [];
     for (let index = 1; index <= (data.circuit_count || 0); index++) {
