@@ -1841,6 +1841,12 @@ const TEXTS = {
     combined: "Combined storage",
     separator: "Hydraulic separator",
     defrost_in: "Defrost in",
+    tl_heat: "Heating",
+    tl_water: "Hot water",
+    tl_defrost: "Defrost",
+    tl_cool: "Cooling",
+    tl_idle: "Standby",
+    tl_now: "now",
     minutes_short: "min",
     heating_zone: "Heating",
     dhw: "Hot water",
@@ -1927,6 +1933,12 @@ const TEXTS = {
     combined: "Kombispeicher",
     separator: "Hydraulikweiche",
     defrost_in: "Abtauen in",
+    tl_heat: "Heizen",
+    tl_water: "Warmwasser",
+    tl_defrost: "Abtauen",
+    tl_cool: "Kühlen",
+    tl_idle: "Bereitschaft",
+    tl_now: "jetzt",
     minutes_short: "Min.",
     heating_zone: "Heizung",
     dhw: "Warmwasser",
@@ -2012,6 +2024,12 @@ const TEXTS = {
     combined: "Ballon combiné",
     separator: "Séparateur hydraulique",
     defrost_in: "Dégivrage dans",
+    tl_heat: "Chauffage",
+    tl_water: "Eau chaude",
+    tl_defrost: "Dégivrage",
+    tl_cool: "Refroidissement",
+    tl_idle: "Veille",
+    tl_now: "maintenant",
     minutes_short: "min",
     heating_zone: "Chauffage",
     dhw: "Eau chaude",
@@ -2097,6 +2115,12 @@ const TEXTS = {
     combined: "Puffer combinato",
     separator: "Separatore idraulico",
     defrost_in: "Sbrinamento tra",
+    tl_heat: "Riscaldamento",
+    tl_water: "Acqua calda",
+    tl_defrost: "Sbrinamento",
+    tl_cool: "Raffrescamento",
+    tl_idle: "Standby",
+    tl_now: "ora",
     minutes_short: "min",
     heating_zone: "Riscaldamento",
     dhw: "Acqua calda",
@@ -2182,6 +2206,12 @@ const TEXTS = {
     combined: "Gecombineerd vat",
     separator: "Hydraulische scheider",
     defrost_in: "Ontdooien over",
+    tl_heat: "Verwarmen",
+    tl_water: "Warm water",
+    tl_defrost: "Ontdooien",
+    tl_cool: "Koelen",
+    tl_idle: "Stand-by",
+    tl_now: "nu",
     minutes_short: "min",
     heating_zone: "Verwarming",
     dhw: "Warm water",
@@ -2267,6 +2297,12 @@ const TEXTS = {
     combined: "Zasobnik łączony",
     separator: "Separator hydrauliczny",
     defrost_in: "Odmrażanie za",
+    tl_heat: "Ogrzewanie",
+    tl_water: "Ciepła woda",
+    tl_defrost: "Odmrażanie",
+    tl_cool: "Chłodzenie",
+    tl_idle: "Czuwanie",
+    tl_now: "teraz",
     minutes_short: "min",
     heating_zone: "Ogrzewanie",
     dhw: "Ciepła woda",
@@ -2492,6 +2528,223 @@ function drawChip(scene, group, box, field, options) {
     setAttr(text, "x", box.x + box.w / 2 - (menu ? 7 : 0));
   });
   return chip;
+}
+
+/* =========================================================================
+ * The last 24 hours: what the plant did, minute by minute
+ * =========================================================================
+ * A dashboard sees its entities every time any of them changes, so the card
+ * can keep a minute-by-minute record of what the plant was doing while the
+ * dashboard was open - and keep it in the browser's storage, so that it
+ * survives a reload and adds up to a day. A stretch without a record (the
+ * dashboard was closed) takes the state of the minute before it: nothing
+ * pushed, so nothing changed as far as the card knows.
+ */
+
+const TIMELINE_MINUTES = 24 * 60;
+/** The strip, the hours under it and the legend below: what the row needs. */
+const TIMELINE_HEIGHT = 58;
+
+/** The states a minute can have, in the order the legend lists them, and the
+ * character each takes in the record - one per minute, so a day is 1,440. */
+const TIMELINE_STATES = ["heat", "water", "defrost", "cool", "idle"];
+const TIMELINE_CHARS = { heat: "h", water: "w", defrost: "d", cool: "c", idle: "i" };
+const TIMELINE_NAMES = Object.fromEntries(
+  Object.entries(TIMELINE_CHARS).map(([state, char]) => [char, state])
+);
+
+/**
+ * What the plant is doing this minute: defrosting, cooling or making hot
+ * water when its wording says so, then the changeover valve's verdict, and
+ * otherwise heating or standing still by its own running state.
+ */
+function plantState(hass, config, flags) {
+  const heatpump = config.heatpump || {};
+  const mode = heatPumpMode(hass, heatpump);
+  if (mode === "defrost" || mode === "cool" || mode === "water") return mode;
+  if (flags && flags.heatingPaused && flags.heatingPaused(hass)) return "water";
+  const running = flags && flags.heatpumpRunning ? flags.heatpumpRunning(hass) : heatPumpRunning(hass, heatpump);
+  return running ? "heat" : "idle";
+}
+
+/** The storage key of a card's record: what the card reads of its heat pump. */
+function timelineKey(config) {
+  const heatpump = config.heatpump || {};
+  const watched = ["state_entity", "power", "compressor", "mode", "status", "entity", "defrost"]
+    .map((key) => (heatpump[key] && heatpump[key].entity) || "")
+    .concat([(config.dhw && config.dhw.changeover_valve && config.dhw.changeover_valve.entity) || ""]);
+  const text = watched.join("|");
+  let hash = 0;
+  for (let i = 0; i < text.length; i++) hash = (hash * 31 + text.charCodeAt(i)) | 0;
+  return `heatpump-flow-card:timeline:${text}:${hash}`;
+}
+
+function readTimeline(key) {
+  try {
+    const raw = window.localStorage.getItem(key);
+    if (!raw) return null;
+    const entry = JSON.parse(raw);
+    if (!entry || !Number.isFinite(entry.start) || typeof entry.cells !== "string") return null;
+    return entry;
+  } catch (err) {
+    return null;
+  }
+}
+
+function writeTimeline(key, entry) {
+  try {
+    window.localStorage.setItem(key, JSON.stringify(entry));
+  } catch (err) {
+    // A storage that is full or forbidden loses the record, never the card.
+  }
+}
+
+/**
+ * Folds this minute's state into the record. The record is a start minute
+ * and one character per minute since; it never grows past a day, and a gap
+ * of more than a day starts it over rather than filling it with one state.
+ */
+function sampleTimeline(entry, minute, state) {
+  const char = TIMELINE_CHARS[state] || (state && TIMELINE_NAMES[state] ? state : TIMELINE_CHARS.idle);
+  if (!entry || minute - (entry.start + entry.cells.length - 1) >= TIMELINE_MINUTES) {
+    return { start: minute, cells: char };
+  }
+  const last = entry.start + entry.cells.length - 1;
+  let cells = entry.cells;
+  let start = entry.start;
+  if (minute > last) {
+    // nothing pushed in between: the state stood as far as the card knows
+    cells += cells[cells.length - 1].repeat(minute - last - 1) + char;
+  } else if (minute >= start) {
+    cells = cells.slice(0, minute - start) + char + cells.slice(minute - start + 1);
+  }
+  if (cells.length > TIMELINE_MINUTES) {
+    const cut = cells.length - TIMELINE_MINUTES;
+    start += cut;
+    cells = cells.slice(cut);
+  }
+  return { start, cells };
+}
+
+/** The runs of one state in the day that ends at `minute`, oldest first. */
+function timelineRuns(entry, minute) {
+  const runs = [];
+  if (!entry) return runs;
+  const from = minute - TIMELINE_MINUTES + 1;
+  let start = Math.max(entry.start, from);
+  const end = Math.min(entry.start + entry.cells.length - 1, minute);
+  while (start <= end) {
+    const state = TIMELINE_NAMES[entry.cells[start - entry.start]] || "idle";
+    let stop = start;
+    while (stop < end && entry.cells[stop - entry.start + 1] === state) stop++;
+    runs.push({ state, from: start, to: stop });
+    start = stop + 1;
+  }
+  return runs;
+}
+
+/** The minutes of one state in the day that ends at `minute`. */
+function timelineMinutes(entry, minute, state) {
+  return timelineRuns(entry, minute).reduce(
+    (sum, run) => sum + (run.state === state ? run.to - run.from + 1 : 0),
+    0
+  );
+}
+
+function hoursLabel(minutes) {
+  const hours = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+  return `${hours}:${String(rest).padStart(2, "0")}`;
+}
+
+/**
+ * The strip of the last 24 hours: a run of colour per state, the wall-clock
+ * hours under it and a legend with the time each state took. The record ends
+ * at the right edge; what lies before it is a day old.
+ */
+function drawTimeline(scene, box, config) {
+  const texts = textsFor(scene.hass());
+  const group = svgEl("g", { class: "hpfc-timeline" });
+  scene.root.appendChild(group);
+  const track = { x: box.x, y: box.y, w: box.w, h: 16 };
+  group.appendChild(
+    svgEl("rect", { x: track.x, y: track.y, width: track.w, height: track.h, rx: track.h / 2, class: "hpfc-tl-track" })
+  );
+  const runs = svgEl("g", { class: "hpfc-tl-runs" });
+  group.appendChild(runs);
+  const clipId = `hpfc-tl-clip-${++gradientCounter}`;
+  scene.defs.appendChild(
+    svgEl("clipPath", { id: clipId }, [
+      svgEl("rect", { x: track.x, y: track.y, width: track.w, height: track.h, rx: track.h / 2 }),
+    ])
+  );
+  runs.setAttribute("clip-path", `url(#${clipId})`);
+
+  // The hours: every sixth hour back from now, labelled with its wall-clock time.
+  const hourLabels = [];
+  for (let back = 0; back <= 24; back += 6) {
+    const x = track.x + track.w - (back / 24) * track.w;
+    if (back > 0) {
+      group.appendChild(
+        svgEl("line", { x1: x, y1: track.y + track.h, x2: x, y2: track.y + track.h + 4, class: "hpfc-tl-tick" })
+      );
+    }
+    const label = svgText(x, track.y + track.h + 15, "", {
+      class: "hpfc-tl-label",
+      "text-anchor": back === 0 ? "end" : back === 24 ? "start" : "middle",
+    });
+    group.appendChild(label);
+    hourLabels.push({ back, label });
+  }
+
+  const legend = TIMELINE_STATES.map((state) => {
+    const item = svgEl("g", { class: `hpfc-tl-item hpfc-tl-${state}` });
+    const swatch = svgEl("rect", { x: 0, y: 0, width: 8, height: 8, rx: 2 });
+    const text = svgText(12, 8, "", { class: "hpfc-tl-label" });
+    item.appendChild(swatch);
+    item.appendChild(text);
+    group.appendChild(item);
+    return { state, item, text, swatch };
+  });
+
+  let drawnKey = "";
+  scene.add(() => {
+    const hass = scene.hass();
+    const minute = Math.floor(sparkNow() / 60000);
+    const entry = scene.card._timeline;
+    const key = entry ? `${entry.start}:${entry.cells.length}:${entry.cells[entry.cells.length - 1]}` : "";
+    if (key !== drawnKey) {
+      drawnKey = key;
+      runs.innerHTML = "";
+      for (const run of timelineRuns(entry, minute)) {
+        const x = track.x + ((run.from - (minute - TIMELINE_MINUTES + 1)) / TIMELINE_MINUTES) * track.w;
+        const w = Math.max(0.6, ((run.to - run.from + 1) / TIMELINE_MINUTES) * track.w);
+        runs.appendChild(
+          svgEl("rect", { x, y: track.y, width: w, height: track.h, class: `hpfc-tl-cell hpfc-tl-${run.state}` })
+        );
+      }
+      // the legend, left to right, only for what the day held; a narrow card
+      // names the states without their hours, which would not fit beside them
+      let x = track.x;
+      const brief = box.w < 620;
+      for (const { state, item, text } of legend) {
+        const minutes = timelineMinutes(entry, minute, state);
+        setStyle(item, "display", minutes ? "" : "none");
+        if (!minutes) continue;
+        const name = texts[`tl_${state}`];
+        setText(text, brief ? name : `${name} ${hoursLabel(minutes)}`);
+        item.setAttribute("transform", `translate(${x} ${track.y + track.h + 22})`);
+        // 10 px type: about 5.6 units a character, and room for the swatch
+        x += 12 + String(name).length * 5.6 + (brief ? 12 : 7 * 5.6 + 14);
+      }
+    }
+    const now = new Date(sparkNow());
+    for (const { back, label } of hourLabels) {
+      const at = new Date(now.getTime() - back * 3600000);
+      setText(label, back === 0 ? texts.tl_now : String(at.getHours()).padStart(2, "0"));
+    }
+  });
+  return group;
 }
 
 /** Wording a controller uses when there is nothing to report. */
@@ -6055,6 +6308,9 @@ function normalizeConfig(raw) {
     controls: raw.controls !== false,
     dim_inactive: raw.dim_inactive !== false,
     zoom: raw.zoom !== false,
+    // The last 24 hours under the plant, kept in the browser while the
+    // dashboard is open.
+    timeline: raw.timeline === true,
     electrics: raw.electrics !== false,
     electrics_style: ["flow", "hub"].includes(raw.electrics_style) ? raw.electrics_style : "tiles",
     heatpump: normalizeSection(raw.heatpump || {}, SECTION_FIELDS.heatpump),
@@ -6555,8 +6811,12 @@ function buildNarrowScene(card, config) {
   const showElectrics = electrics.length > 1;
   const electricsHeight = busHeight(config, electrics);
 
+  const timelineH = config.timeline ? TIMELINE_HEIGHT + 4 : 0;
   const height =
-    stack.reduce((sum, item) => sum + item.h + G.gapY, 0) + cursorY + (showElectrics ? electricsHeight : 0);
+    stack.reduce((sum, item) => sum + item.h + G.gapY, 0) +
+    cursorY +
+    timelineH +
+    (showElectrics ? electricsHeight : 0);
 
   // ---- scene scaffolding ----------------------------------------------
   const svg = svgEl("svg", {
@@ -6717,6 +6977,12 @@ function buildNarrowScene(card, config) {
     item.outletY = item.y + item.h - 30;
     cursorY += item.h + G.gapY;
   });
+
+  // The last 24 hours close the column, under the consumers.
+  if (config.timeline) {
+    drawTimeline(scene, { x: G.pad, y: cursorY - G.gapY + 6, w: consumerW, h: TIMELINE_HEIGHT }, config);
+    cursorY += timelineH;
+  }
 
   // ---- pipes ------------------------------------------------------------
   const hpRight = hpX + G.hp.w;
@@ -7091,7 +7357,11 @@ function buildScene(card) {
   const stripAt = G.pad + contentH + (solarLanes ? laneB - laneBase + 35 : 4);
   const stripY = solarLanes ? stripAt + statusH - 4 + G.pad : G.pad + contentH + statusH + G.pad;
   const electricsHeight = busHeight(config, electrics);
-  const height = stripY + (showElectrics ? electricsHeight : 0);
+  // The last 24 hours follow the status strip, clear of the solar lanes and
+  // of the chips; the electrical side comes after them.
+  const timelineY = stripY;
+  const belowTimeline = stripY + (config.timeline ? TIMELINE_HEIGHT + 6 : 0);
+  const height = belowTimeline + (showElectrics ? electricsHeight : 0);
 
   // ---- scene scaffolding ----------------------------------------------
   const svg = svgEl("svg", {
@@ -7134,6 +7404,9 @@ function buildScene(card) {
       config.heatpump,
       { rows: statusRows }
     );
+  }
+  if (config.timeline) {
+    drawTimeline(scene, { x: G.pad, y: timelineY, w: width - G.pad * 2, h: TIMELINE_HEIGHT }, config);
   }
 
   // ---- nodes ------------------------------------------------------------
@@ -7667,7 +7940,7 @@ function buildScene(card) {
   // pump is not asking for any. Without them a single line to the heat pump
   // says enough - but only while the heat pump is actually drawing.
   if (showElectrics) {
-    drawElectrics(scene, { x: G.pad, y: stripY, w: width - G.pad * 2, h: electricsHeight }, electrics);
+    drawElectrics(scene, { x: G.pad, y: belowTimeline, w: width - G.pad * 2, h: electricsHeight }, electrics);
   } else if (pv) {
     drawPipe(scene, {
       points: [
@@ -8049,6 +8322,20 @@ ha-card.hpfc-has-title { padding-top: 4px; }
   stroke-width: 2.5px;
   stroke-linejoin: round;
 }
+/* the last 24 hours: a track with a run of colour per state, hours and a legend */
+.hpfc-tl-track { fill: var(--hpfc-stroke); opacity: 0.25; }
+.hpfc-tl-cell.hpfc-tl-heat { fill: #ef4444; }
+.hpfc-tl-cell.hpfc-tl-water { fill: #f97316; }
+.hpfc-tl-cell.hpfc-tl-defrost { fill: #93c5fd; }
+.hpfc-tl-cell.hpfc-tl-cool { fill: #3b82f6; }
+.hpfc-tl-cell.hpfc-tl-idle { fill: var(--hpfc-stroke); }
+.hpfc-tl-tick { stroke: var(--hpfc-stroke); stroke-width: 1; }
+.hpfc-tl-label { font-size: 10px; fill: var(--hpfc-muted); }
+.hpfc-tl-item rect { fill: var(--hpfc-stroke); }
+.hpfc-tl-item.hpfc-tl-heat rect { fill: #ef4444; }
+.hpfc-tl-item.hpfc-tl-water rect { fill: #f97316; }
+.hpfc-tl-item.hpfc-tl-defrost rect { fill: #93c5fd; }
+.hpfc-tl-item.hpfc-tl-cool rect { fill: #3b82f6; }
 /* the diverting valve on the hot water's lane; its needle turns while the
  * changeover valve says where the heat pump's water goes */
 .hpfc-diverter-body { fill: var(--hpfc-surface); stroke: var(--hpfc-stroke); stroke-width: 1.5; }
@@ -8224,6 +8511,10 @@ class HeatpumpFlowCard extends HTMLElement {
     this._watched = collectWatched(this._config);
     this._signature = null;
     this._scene = null;
+    // The day's record belongs to what the card reads of its heat pump.
+    this._timelineKey = this._config.timeline ? timelineKey(this._config) : null;
+    this._timeline = this._timelineKey ? readTimeline(this._timelineKey) : null;
+    this._timelineSampled = null;
     // A new configuration must not inherit another one's curves and answers.
     this._sparkStore = {};
     this._statsStore = {};
@@ -8257,11 +8548,32 @@ class HeatpumpFlowCard extends HTMLElement {
   connectedCallback() {
     if (this._config && this._hass && !this._scene) {
       this._render();
-      return;
+    } else {
+      // Re-measure text once the card is actually laid out.
+      this._update();
     }
-    // Re-measure text once the card is actually laid out.
-    this._update();
     this._watchVisibility();
+    // The day's record moves on with the minutes, whether or not anything
+    // pushes: a quiet plant is a minute of standby, not a gap.
+    if (this._config && this._config.timeline && !this._timelineTimer) {
+      this._timelineTimer = setInterval(() => {
+        if (!this._scene || !this._hass) return;
+        this._sampleTimeline();
+        this._update();
+      }, 60000);
+    }
+  }
+
+  /** Folds this minute's state of the plant into the day's record. */
+  _sampleTimeline() {
+    if (!this._timelineKey || !this._hass || !this._config) return;
+    const minute = Math.floor(sparkNow() / 60000);
+    const state = plantState(this._hass, this._config, this._scene ? this._scene.flags : null);
+    const stamped = `${minute}:${state}`;
+    if (stamped === this._timelineSampled) return;
+    this._timelineSampled = stamped;
+    this._timeline = sampleTimeline(this._timeline, minute, state);
+    writeTimeline(this._timelineKey, this._timeline);
   }
 
   /**
@@ -8338,6 +8650,8 @@ class HeatpumpFlowCard extends HTMLElement {
   _update(signature) {
     if (!this._scene || !this._hass) return;
     this._signature = signature !== undefined ? signature : entitySignature(this._hass, this._watched);
+    // Before the updaters run, so that the strip draws this minute's state.
+    this._sampleTimeline();
     for (const updater of this._scene.updaters) {
       try {
         updater();
@@ -8658,6 +8972,10 @@ class HeatpumpFlowCard extends HTMLElement {
     }
     this.closeControl();
     this.closeZoom();
+    if (this._timelineTimer) {
+      clearInterval(this._timelineTimer);
+      this._timelineTimer = null;
+    }
     if (this._observer) {
       this._observer.disconnect();
       this._observer = null;
@@ -10159,6 +10477,22 @@ class HeatpumpFlowCardEditor extends HTMLElement {
 if (!customElements.get(EDITOR_TAG)) {
   customElements.define(EDITOR_TAG, HeatpumpFlowCardEditor);
 }
+
+/**
+ * For the demo and the tests: a day of states for one configuration, one
+ * character per minute, newest last - the record the card would have kept
+ * had it watched that plant.
+ */
+window.heatpumpFlowCardSeedTimeline = (config, cells) => {
+  const normalized = normalizeConfig(config);
+  const key = timelineKey({ ...normalized, timeline: true });
+  const minute = Math.floor(sparkNow() / 60000);
+  let entry = null;
+  for (let i = 0; i < cells.length; i++) {
+    entry = sampleTimeline(entry, minute - cells.length + 1 + i, cells[i]);
+  }
+  writeTimeline(key, entry);
+};
 
 /* =========================================================================
  * Card picker registration
