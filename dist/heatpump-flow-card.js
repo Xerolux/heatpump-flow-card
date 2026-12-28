@@ -6734,75 +6734,243 @@ function normalizeConfig(raw) {
 const PRESET_CIRCUITS = "abcdefg";
 
 /**
- * The IDM heat pump integration (Xerolux/idm-heatpump-hass), both of its
- * naming schemes: the English one and the controller's own German words.
- * A rule is `domain:suffix`; an entity matches when its id is a `domain` and
- * ends in `_<suffix>`. In a suffix, `prefix` stands for the device name and
- * `circuit` for the letter of the circuit; a rule whose suffix is just
- * `prefix` names the device's own entity of that domain.
+ * The IDM heat pump integration (Xerolux/idm-heatpump-hass), in every naming
+ * it went through: the English scheme of its first days, the controller's own
+ * German words, and the English ones it publishes today. A rule is
+ * `domain:suffix`; an entity matches when its id is a `domain` and ends in
+ * `_<suffix>`. In a suffix, `prefix` stands for the device name and `circuit`
+ * for the letter of the circuit - `circuit` spelled the English scheme's way
+ * (`circuit_a`), `_hk` the controller's (`hk_a`), `{circuit}` the bare letter
+ * in a name of its own (`hc_d_flow_temp`, `pumpe_heizkreis_a_web`). A rule
+ * whose suffix is just `prefix` names the device's own entity of that domain,
+ * one with `heizkreis_{circuit}` in it a circuit's device of its own, whose
+ * id names the whole entity (#74). The rules of a field are tried in turn:
+ * the first that matches the instance wins.
  */
 const PRESETS = {
   idm: {
     heatpump: {
       entity: ["select:system_mode", "select:systembetriebsart"],
       mode: ["select:system_mode", "select:systembetriebsart"],
-      status: ["sensor:active_mode", "sensor:warmepumpen_betriebsart"],
-      state_entity: ["binary_sensor:kompressor"],
-      power: ["sensor:current_heating_power", "sensor:leistung"],
-      cop: ["sensor:calculated_cop", "sensor:cop"],
+      status: [
+        "sensor:active_mode",
+        "sensor:warmepumpen_betriebsart",
+        "sensor:heat_pump_operating_mode",
+      ],
+      state_entity: ["binary_sensor:kompressor", "binary_sensor:verdichter_1", "binary_sensor:compressor_1"],
+      power: [
+        "sensor:current_heating_power",
+        "sensor:leistung",
+        "sensor:elektrische_leistungsaufnahme_warmepumpe",
+        "sensor:heat_pump_power_consumption",
+      ],
+      thermal_power: [
+        "sensor:thermal_power_flow_sensor",
+        "sensor:thermische_leistung_durchflusssensor",
+        "sensor:thermische_momentanleistung",
+        "sensor:current_thermal_power",
+      ],
+      cop: [
+        "sensor:calculated_cop",
+        "sensor:cop",
+        "sensor:jahresarbeitszahl_cop_momentan",
+        "sensor:coefficient_of_performance_current",
+      ],
       compressor: ["sensor:compressor_status_1"],
-      flow_temp: ["sensor:hp_flow_temperature", "sensor:vorlauftemperatur_warmesenke_b125"],
-      return_temp: ["sensor:hp_return_temperature", "sensor:rucklauftemperatur_warmesenke_b124"],
-      intermediate_flow_temp: ["sensor:vorlauftemperatur_zwischenkreis_web"],
-      intermediate_return_temp: ["sensor:rucklauftemperatur_zwischenkreis_web"],
+      flow_temp: [
+        "sensor:hp_flow_temperature",
+        "sensor:vorlauftemperatur_warmesenke_b125",
+        "sensor:warmepumpen_vorlauftemperatur",
+        "sensor:heat_pump_flow_temperature",
+        "sensor:heat_sink_flow_temperature_b125",
+      ],
+      return_temp: [
+        "sensor:hp_return_temperature",
+        "sensor:rucklauftemperatur_warmesenke_b124",
+        "sensor:warmepumpen_rucklauftemperatur",
+        "sensor:heat_pump_return_temperature",
+        "sensor:heat_sink_return_temperature_b124",
+      ],
+      intermediate_flow_temp: [
+        "sensor:vorlauftemperatur_zwischenkreis_web",
+        "sensor:intermediate_circuit_flow_temperature_web",
+      ],
+      intermediate_return_temp: [
+        "sensor:rucklauftemperatur_zwischenkreis_web",
+        "sensor:intermediate_circuit_return_temperature_web",
+      ],
       outside_temp: ["sensor:outdoor_temperature", "sensor:aussentemperatur"],
-      aux_heat: ["binary_sensor:zweiter_warmeerzeuger_web"],
+      aux_heat: ["binary_sensor:zweiter_warmeerzeuger_web", "binary_sensor:second_heat_generator_web"],
       aux_heat_power: ["sensor:e_heizstab_leistung"],
-      alarm: ["binary_sensor:hp_sum_alarm"],
-      message: ["sensor:internal_message"],
-      reason: ["sensor:demand_reason_web"],
+      alarm: ["binary_sensor:hp_sum_alarm", "binary_sensor:summenstorung", "binary_sensor:collective_fault"],
+      message: ["sensor:internal_message", "sensor:interne_meldung"],
+      reason: ["sensor:demand_reason_web", "sensor:anforderungsgrund_web"],
       smart_grid: ["sensor:smart_grid_status"],
-      cycles_today: ["sensor:analysis_heat_pump_cycles_today"],
-      defrosts_today: ["sensor:analysis_defrost_starts_today"],
-      ref_discharge_temp: ["sensor:ref_discharge_temp"],
-      ref_condenser_temp: ["sensor:ref_condenser_temp"],
-      ref_liquid_temp: ["sensor:ref_liquid_temp"],
-      ref_suction_temp: ["sensor:ref_suction_temp"],
-      ref_condenser_pressure: ["sensor:ref_condenser_pressure"],
-      ref_suction_pressure: ["sensor:ref_suction_pressure"],
-      ref_condensation_temp: ["sensor:condenser_temperature"],
-      ref_evaporation_temp: ["sensor:evaporation_temperature"],
+      cycles_today: [
+        "sensor:analysis_heat_pump_cycles_today",
+        "sensor:warmepumpentakte_heute",
+        "sensor:heat_pump_cycles_today",
+      ],
+      defrosts_today: [
+        "sensor:analysis_defrost_starts_today",
+        "sensor:abtauvorgange_heute",
+        "sensor:defrost_cycles_today",
+      ],
+      flow_rate: ["sensor:heat_sink_flow_rate_b2", "sensor:durchfluss_warmesenke_b2"],
+      ref_discharge_temp: [
+        "sensor:ref_discharge_temp",
+        "sensor:heissgastemperatur_web",
+        "sensor:hot_gas_temperature_web",
+      ],
+      ref_condenser_temp: [
+        "sensor:ref_condenser_temp",
+        "sensor:kondensator_temperatur_web",
+        "sensor:condenser_temperature_web",
+      ],
+      ref_liquid_temp: [
+        "sensor:ref_liquid_temp",
+        "sensor:flussigkeitsleitung_temperatur_web",
+        "sensor:liquid_line_temperature_web",
+      ],
+      ref_suction_temp: [
+        "sensor:ref_suction_temp",
+        "sensor:verdampfer_austrittstemperatur_web",
+        "sensor:evaporator_outlet_temperature_web",
+      ],
+      ref_condenser_pressure: [
+        "sensor:ref_condenser_pressure",
+        "sensor:kondensator_druck_web",
+        "sensor:condenser_pressure_web",
+      ],
+      ref_suction_pressure: [
+        "sensor:ref_suction_pressure",
+        "sensor:verdampfer_druck_web",
+        "sensor:evaporator_pressure_web",
+      ],
+      ref_condensation_temp: ["sensor:condenser_temperature", "sensor:kondensationstemperatur_web"],
+      ref_evaporation_temp: [
+        "sensor:evaporator_temperature",
+        "sensor:verdampfungstemperatur_web",
+        "sensor:evaporation_temperature_web",
+      ],
     },
+    // the heating storage: its temperature alone - the cold storage's belongs
+    // to the cooling buffer below
     buffer: {
-      top: ["sensor:storage_tank_temperature", "sensor:speichersensor_s1_oben"],
-      bottom: ["sensor:cold_storage_temperature", "sensor:speichersensor_s4_unten"],
+      top: [
+        "sensor:storage_tank_temperature",
+        "sensor:speichersensor_s1_oben",
+        "sensor:warmespeichertemperatur",
+        "sensor:heat_storage_temperature",
+      ],
+      bottom: ["sensor:speichersensor_s4_unten"],
     },
     dhw: {
       entity: ["water_heater:prefix"],
       mode: ["water_heater:prefix"],
-      status: ["sensor:active_mode"],
-      temp: ["sensor:dhw_temp_top"],
-      top: ["sensor:dhw_temp_top"],
-      bottom: ["sensor:dhw_temp_bottom"],
-      target_temp: ["number:dhw_setpoint"],
-      circulation: ["binary_sensor:circulation_pump_status"],
-      flow_rate: ["sensor:hotwater_station_flow_web"],
-      boost: ["switch:demand_onetime_dhw"],
+      status: ["sensor:active_mode", "sensor:warmepumpen_betriebsart"],
+      temp: ["sensor:dhw_temp_top", "sensor:trinkwassererwarmer_oben"],
+      top: ["sensor:dhw_temp_top", "sensor:trinkwassererwarmer_oben"],
+      bottom: ["sensor:dhw_temp_bottom", "sensor:trinkwassererwarmer_unten"],
+      target_temp: ["number:dhw_setpoint", "number:warmwasser_sollwert", "number:hot_water_setpoint"],
+      circulation: [
+        "binary_sensor:circulation_pump_status",
+        "binary_sensor:warmwasser_zirkulationspumpe_web",
+        "binary_sensor:hot_water_circulation_pump_web",
+      ],
+      flow_rate: ["sensor:hotwater_station_flow_web", "sensor:warmwasserstation_durchfluss_web"],
+      boost: [
+        "switch:demand_onetime_dhw",
+        "switch:einmalige_ww_anforderung",
+        "switch:one_time_hot_water_demand",
+      ],
+      // the changeover valve between heating and hot water (#58)
+      changeover_valve: [
+        "sensor:valve_heating_hotwater_web",
+        "sensor:ventil_heizung_warmwasser_web",
+        "sensor:valve_heat_dhw",
+        "sensor:umschaltventil_heizen_warmwasser",
+      ],
     },
     pv: {
-      power: ["sensor:pv_surplus"],
+      power: ["sensor:pv_surplus", "sensor:pv_uberschuss"],
+    },
+    // the cold storage the heat pump cools into (#74): its temperature, the
+    // valve that routes the heat pump to it, and its pump. The valve words its
+    // position - "Kühlen"/"Cooling" - the way the heating/hot water one does.
+    cooling_buffer: {
+      top: ["sensor:cold_storage_temperature", "sensor:kaltespeichertemperatur"],
+      charging: [
+        "sensor:heating_cooling_valve_web",
+        "sensor:ventil_heizen_kuhlen_web",
+        "sensor:storage_changeover_valve_heating_cooling",
+        "sensor:umschaltventil_speicher_heizen_kuhlen",
+      ],
+      pump: ["sensor:isc_cold_storage_pump_m84", "sensor:isc_kaltespeicherpumpe_m84"],
     },
     // the circuits, by letter: `circuit_a` in the English scheme, `hk_a` in
-    // the controller's words
+    // the controller's words, `hc_d` in the integration's own - on a device
+    // of the circuit's own, the id names that device as well
     circuit: {
-      entity: ["climate:prefix_circuit"],
-      mode: ["select:circuit_mode", "climate:prefix_circuit"],
-      flow_temp: ["sensor:circuit_flow_temp", "sensor:vorlauftemperatur_hk"],
-      return_temp: ["sensor:circuit_return_temp", "sensor:rucklauftemperatur_hk"],
-      room_temp: ["sensor:circuit_room_temp", "sensor:raumtemperatur_hk"],
-      target_temp: ["number:circuit_room_setpoint_heat_normal"],
-      pump: ["binary_sensor:circuit_pump", "binary_sensor:heizkreispumpe_hk"],
-      valve: ["sensor:circuit_mixer", "sensor:mischer_hk"],
+      entity: ["climate:prefix_circuit", "climate:heizkreis_{circuit}_heizkreis_{circuit}"],
+      mode: [
+        "select:circuit_mode",
+        "select:betriebsart_hk",
+        "select:hc_{circuit}_mode",
+        "select:heating_circuit_operating_mode",
+        "climate:prefix_circuit",
+        "climate:heizkreis_{circuit}_heizkreis_{circuit}",
+      ],
+      flow_temp: [
+        "sensor:circuit_flow_temp",
+        "sensor:vorlauftemperatur_hk",
+        "sensor:heizkreis_{circuit}_hc_{circuit}_flow_temp",
+        "sensor:heating_circuit_flow_temperature",
+      ],
+      return_temp: [
+        "sensor:circuit_return_temp",
+        "sensor:rucklauftemperatur_hk",
+        "sensor:heizkreis_{circuit}_hc_{circuit}_return_temp",
+        "sensor:heating_circuit_return_temperature",
+      ],
+      room_temp: [
+        "sensor:circuit_room_temp",
+        "sensor:raumtemperatur_hk",
+        "sensor:heizkreis_{circuit}_hc_{circuit}_room_temp",
+        "sensor:heating_circuit_room_temperature",
+      ],
+      target_temp: [
+        "number:circuit_room_setpoint_heat_normal",
+        "number:raumsoll_heizen_normal_hk",
+        "number:hc_{circuit}_room_setpoint_heat_normal",
+        "number:heating_circuit_room_setpoint_heating_normal",
+      ],
+      pump: [
+        "binary_sensor:circuit_pump",
+        "binary_sensor:heizkreispumpe_hk",
+        "binary_sensor:pumpe_heizkreis_{circuit}_web",
+        "binary_sensor:heizkreis_{circuit}_pumpe_heizkreis_{circuit}_web",
+        "binary_sensor:heating_circuit_pump_web",
+      ],
+      valve: [
+        "sensor:circuit_mixer",
+        "sensor:mischer_hk",
+        "sensor:mischer_heizkreis_{circuit}_web",
+        "sensor:heizkreis_{circuit}_mischer_heizkreis_{circuit}_web",
+        "sensor:heating_circuit_mixer_web",
+      ],
+      heat_curve_slope: [
+        "number:circuit_heating_curve",
+        "number:heizkurve_hk",
+        "number:hc_{circuit}_heating_curve",
+        "number:heating_circuit_heating_curve",
+      ],
+      heat_curve_offset: [
+        "number:circuit_parallel_shift",
+        "number:parallelverschiebung_hk",
+        "number:hc_{circuit}_parallel_shift",
+        "number:heating_circuit_parallel_shift",
+      ],
     },
   },
 };
@@ -6826,12 +6994,17 @@ function presetEntity(hass, rules, prefix, letter) {
       if (prefix && hass.states[id]) return id;
       continue;
     }
-    // the English scheme words a circuit `circuit_a`, the controller's `hk_a`
-    const namesDevice = suffix.includes("prefix");
-    suffix = suffix
-      .replace(/circuit(?=_|$)/g, `circuit_${letter}`)
-      .replace(/_hk(?=$|_)/g, `_hk_${letter}`)
-      .replace("prefix", prefix);
+    // A rule spells a circuit's letter the way the integration does (see
+    // PRESETS): `circuit` as the English scheme's word, `_hk` as the
+    // controller's, `{circuit}` as the bare letter in a name. One pass over
+    // the rule, so a letter put in is not taken for a word to replace again -
+    // `heating_circuit_pump_web` has the word once and means it once.
+    const namesDevice = suffix.includes("prefix") || suffix.startsWith("heizkreis_{circuit}");
+    suffix = suffix.replace(
+      /\{circuit\}|circuit(?=_|$)|_hk(?=$|_)/g,
+      (token) => (token === "{circuit}" ? letter : token === "_hk" ? `_hk_${letter}` : `circuit_${letter}`)
+    );
+    if (prefix) suffix = suffix.replace("prefix", prefix);
     const local = (id) => id.slice(domain.length + 1);
     // Behind the one device the preset goes by, the entity is named exactly;
     // a rule with the device name in it names the whole id after the domain.
@@ -6894,9 +7067,11 @@ function resolvePreset(name, hass) {
     return Object.keys(out).length ? out : null;
   };
   const resolved = {};
-  for (const key of ["heatpump", "buffer", "dhw", "pv"]) {
+  for (const key of ["heatpump", "buffer", "dhw", "pv", "cooling_buffer"]) {
     const found = section(preset[key]);
-    if (found) resolved[key] = found;
+    // a cold storage is drawn only where its temperature is published: a valve
+    // or pump alone may be the controller's for a plant that has none
+    if (found && (key !== "cooling_buffer" || found.top || found.temp)) resolved[key] = found;
   }
   const circuits = [];
   for (const letter of PRESET_CIRCUITS) {
@@ -7285,8 +7460,11 @@ function coldBottomOf(cfg) {
  * the heat pump running with its water not routed to the hot water, and the
  * plant cooling - or an explicit `charging` signal, which a heat pump without
  * any signal of its own leaves to speak alone, the way the hot water's valve
- * is left to. A cooling request with the heat pump standing still moves
- * nothing; without any cooling signal the path stays inactive for good.
+ * is left to. A `charging` valve that words its position - "Kühlen", "Cooling",
+ * "Heizen" - names the side it routes to, as the hot water's changeover valve
+ * does; a binary one just says on or off. A cooling request with the heat pump
+ * standing still moves nothing; without any cooling signal the path stays
+ * inactive for good.
  */
 function coolingCharge(scene, cfg) {
   const heatpump = scene.config.heatpump || {};
@@ -7297,7 +7475,9 @@ function coolingCharge(scene, cfg) {
   return (hass) => {
     if (scene.flags.heatingPaused && scene.flags.heatingPaused(hass)) return false;
     if (cfg.charging && cfg.charging.entity) {
-      return isActive(hass, cfg.charging) && (!signalled || running(hass));
+      const side = modeCategory(hass, cfg.charging);
+      const cooling = side ? side === "cool" : isActive(hass, cfg.charging);
+      return cooling && (!signalled || running(hass));
     }
     return running(hass) && Boolean(scene.flags.heatpumpCooling && scene.flags.heatpumpCooling(hass));
   };

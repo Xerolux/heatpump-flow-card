@@ -7591,6 +7591,189 @@ test("a preset wires a card up from what its integration publishes", async () =>
   assert.match(report, /Layout: dual/);
   assert.match(report, /power: sensor\.navigator_current_heating_power \(2140 W\)/);
   assert.match(report, /Problems \(1\):\n  - heatpump\.alarm: binary_sensor\.navigator_hp_sum_alarm \(unavailable\)/);
+  // The cold storage is the cooling buffer's (#74), not the heating storage's bottom.
+  assert.equal(config.cooling_buffer.top.entity, "sensor.navigator_cold_storage_temperature");
+  assert.equal(config.buffer.bottom, undefined);
+  assert.deepEqual(pageErrors, []);
+});
+
+// What the IDM integration publishes today (#74): the heat pump's device
+// named in the controller's German words, one heating circuit on it, a second
+// on a device of its own in the integration's English ones - and a cold
+// storage with its valve and pump. Entity ids only; the values are a heating
+// day with the heat pump cooling into the buffer.
+const IDM_CURRENT_STATES = {
+  "select.alm6_15_systembetriebsart": { state: "automatic", attributes: {} },
+  "sensor.alm6_15_warmepumpen_betriebsart": { state: "Cooling", attributes: {} },
+  "binary_sensor.alm6_15_verdichter_1": { state: "on", attributes: {} },
+  "sensor.alm6_15_elektrische_leistungsaufnahme_warmepumpe": { state: "1.35", attributes: { unit_of_measurement: "kW" } },
+  "sensor.alm6_15_thermische_leistung_durchflusssensor": { state: "3.2", attributes: { unit_of_measurement: "kW" } },
+  "sensor.alm6_15_jahresarbeitszahl_cop_momentan": { state: "2.37", attributes: {} },
+  "sensor.alm6_15_warmepumpen_vorlauftemperatur": { state: "16.2", attributes: { unit_of_measurement: "°C" } },
+  "sensor.alm6_15_warmepumpen_rucklauftemperatur": { state: "19.8", attributes: { unit_of_measurement: "°C" } },
+  "sensor.alm6_15_vorlauftemperatur_zwischenkreis_web": { state: "unavailable", attributes: {} },
+  "sensor.alm6_15_rucklauftemperatur_zwischenkreis_web": { state: "unavailable", attributes: {} },
+  "sensor.alm6_15_aussentemperatur": { state: "31.0", attributes: { unit_of_measurement: "°C" } },
+  "binary_sensor.alm6_15_zweiter_warmeerzeuger_web": { state: "off", attributes: {} },
+  "sensor.alm6_15_e_heizstab_leistung": { state: "0.0", attributes: { unit_of_measurement: "kW" } },
+  "binary_sensor.alm6_15_summenstorung": { state: "off", attributes: {} },
+  "sensor.alm6_15_interne_meldung": { state: "000 - Keine Meldung", attributes: {} },
+  "sensor.alm6_15_smart_grid_status": { state: "Yellow", attributes: {} },
+  "sensor.alm6_15_warmepumpentakte_heute": { state: "7", attributes: {} },
+  "sensor.alm6_15_abtauvorgange_heute": { state: "0", attributes: {} },
+  "sensor.alm6_15_durchfluss_warmesenke_b2": { state: "24.5", attributes: { unit_of_measurement: "L/min" } },
+  "sensor.alm6_15_heissgastemperatur_web": { state: "64.2", attributes: { unit_of_measurement: "°C" } },
+  "sensor.alm6_15_warmespeichertemperatur": { state: "47.4", attributes: { unit_of_measurement: "°C" } },
+  "sensor.alm6_15_trinkwassererwarmer_oben": { state: "48.0", attributes: { unit_of_measurement: "°C" } },
+  "sensor.alm6_15_trinkwassererwarmer_unten": { state: "48.2", attributes: { unit_of_measurement: "°C" } },
+  "number.alm6_15_warmwasser_sollwert": { state: "52.0", attributes: { unit_of_measurement: "°C" } },
+  "water_heater.alm6_15": { state: "heat_pump", attributes: { current_temperature: 48.0, temperature: 52 } },
+  "binary_sensor.alm6_15_warmwasser_zirkulationspumpe_web": { state: "off", attributes: {} },
+  "sensor.alm6_15_warmwasserstation_durchfluss_web": { state: "0.0", attributes: { unit_of_measurement: "L/min" } },
+  "switch.alm6_15_einmalige_ww_anforderung": { state: "off", attributes: {} },
+  "sensor.alm6_15_ventil_heizung_warmwasser_web": { state: "Heizen", attributes: {} },
+  "sensor.alm6_15_pv_uberschuss": { state: "0.0", attributes: { unit_of_measurement: "kW" } },
+  // the cold storage (#74)
+  "sensor.alm6_15_kaltespeichertemperatur": { state: "16.5", attributes: { unit_of_measurement: "°C" } },
+  "sensor.alm6_15_ventil_heizen_kuhlen_web": { state: "Kühlen", attributes: {} },
+  "sensor.alm6_15_isc_kaltespeicherpumpe_m84": { state: "60", attributes: { unit_of_measurement: "%" } },
+  // heating circuit A, the controller's words on the heat pump's device
+  "select.alm6_15_betriebsart_hk_a": { state: "normal", attributes: {} },
+  "sensor.alm6_15_vorlauftemperatur_hk_a": { state: "16.8", attributes: { unit_of_measurement: "°C" } },
+  "sensor.alm6_15_raumtemperatur_hk_a": { state: "24.0", attributes: { unit_of_measurement: "°C" } },
+  "number.alm6_15_raumsoll_heizen_normal_hk_a": { state: "21.0", attributes: {} },
+  "number.alm6_15_heizkurve_hk_a": { state: "0.32", attributes: {} },
+  "number.alm6_15_parallelverschiebung_hk_a": { state: "20.0", attributes: {} },
+  "binary_sensor.alm6_15_pumpe_heizkreis_a_web": { state: "on", attributes: {} },
+  "sensor.alm6_15_mischer_heizkreis_a_web": { state: "Aus", attributes: {} },
+  // heating circuit D, on a device of its own in the integration's English words
+  "climate.heizkreis_d_heizkreis_d": { state: "heat", attributes: { hvac_action: "idle", current_temperature: 21.3, temperature: 21 } },
+  "select.alm6_15_hc_d_mode": { state: "normal", attributes: {} },
+  "sensor.heizkreis_d_hc_d_flow_temp": { state: "31.5", attributes: { unit_of_measurement: "°C" } },
+  "sensor.heizkreis_d_hc_d_room_temp": { state: "21.3", attributes: { unit_of_measurement: "°C" } },
+  "number.alm6_15_hc_d_room_setpoint_heat_normal": { state: "21.0", attributes: {} },
+  "number.alm6_15_hc_d_heating_curve": { state: "0.5", attributes: {} },
+  "binary_sensor.heizkreis_d_pumpe_heizkreis_d_web": { state: "off", attributes: {} },
+  "sensor.heizkreis_d_mischer_heizkreis_d_web": { state: "Aus", attributes: {} },
+};
+
+test("the IDM preset follows the integration's current names, cooling buffer included (#74)", async () => {
+  await page.goto(`${previewUrl}?layout=dual`);
+  const result = await page.evaluate((states) => {
+    const mount = (hass) => {
+      const card = document.createElement("heatpump-flow-card");
+      card.setConfig({ type: "custom:heatpump-flow-card", preset: "idm" });
+      card.hass = hass;
+      document.body.appendChild(card);
+      return card;
+    };
+    const hass = window.makeHass("de");
+    hass.states = { ...hass.states, ...states };
+    const card = mount(hass);
+    const config = card._config;
+    const root = card.shadowRoot;
+    const group = (part) => root.querySelector(`.hpfc-pipe-group[data-part="${part}"]`);
+    const flowing = (part) => (group(part) ? !group(part).classList.contains("hpfc-stopped") : null);
+    const read = () => ({
+      tanks: root.querySelectorAll(".hpfc-nodes > .hpfc-tank").length,
+      circuits: root.querySelectorAll(".hpfc-circuit").length,
+      dhw: Boolean(root.querySelector(".hpfc-dhw")),
+      error: Boolean(root.querySelector(".hpfc-error")),
+      hpMode: root.querySelector(".hpfc-heatpump .hpfc-chip text").textContent,
+      coldBranch: flowing("flow-hp-cold"),
+      coldTank: Boolean(root.querySelector('.hpfc-nodes > .hpfc-tank[data-part="cooling-buffer"].hpfc-cooling')),
+    });
+    const drawn = read();
+    // The valve back on heating: the word alone decides, the plant's status stays "Cooling" in name only here.
+    hass.states = { ...hass.states, "sensor.alm6_15_ventil_heizen_kuhlen_web": { state: "Heizen", attributes: {} } };
+    card.hass = { ...hass };
+    const valveHeating = read();
+    card.remove();
+    // Without the cold storage's temperature, its valve and pump alone draw
+    // no tank: they may be the controller's for a plant that has none.
+    const noTemp = { ...hass, states: { ...hass.states } };
+    delete noTemp.states["sensor.alm6_15_kaltespeichertemperatur"];
+    const bare = mount(noTemp);
+    const withoutTank = {
+      cooling: bare._config.cooling_buffer,
+      tanks: bare.shadowRoot.querySelectorAll(".hpfc-nodes > .hpfc-tank").length,
+    };
+    bare.remove();
+    return { config, drawn, valveHeating, withoutTank };
+  }, IDM_CURRENT_STATES);
+
+  const { config } = result;
+  const entity = (field) => field && field.entity;
+  // The heat pump, in the controller's German words.
+  assert.equal(entity(config.heatpump.mode), "select.alm6_15_systembetriebsart");
+  assert.equal(entity(config.heatpump.status), "sensor.alm6_15_warmepumpen_betriebsart");
+  assert.equal(entity(config.heatpump.state_entity), "binary_sensor.alm6_15_verdichter_1");
+  assert.equal(entity(config.heatpump.power), "sensor.alm6_15_elektrische_leistungsaufnahme_warmepumpe");
+  assert.equal(entity(config.heatpump.thermal_power), "sensor.alm6_15_thermische_leistung_durchflusssensor");
+  assert.equal(entity(config.heatpump.cop), "sensor.alm6_15_jahresarbeitszahl_cop_momentan");
+  assert.equal(entity(config.heatpump.flow_temp), "sensor.alm6_15_warmepumpen_vorlauftemperatur");
+  assert.equal(entity(config.heatpump.return_temp), "sensor.alm6_15_warmepumpen_rucklauftemperatur");
+  assert.equal(entity(config.heatpump.outside_temp), "sensor.alm6_15_aussentemperatur");
+  assert.equal(entity(config.heatpump.alarm), "binary_sensor.alm6_15_summenstorung");
+  assert.equal(entity(config.heatpump.message), "sensor.alm6_15_interne_meldung");
+  assert.equal(entity(config.heatpump.cycles_today), "sensor.alm6_15_warmepumpentakte_heute");
+  assert.equal(entity(config.heatpump.defrosts_today), "sensor.alm6_15_abtauvorgange_heute");
+  assert.equal(entity(config.heatpump.flow_rate), "sensor.alm6_15_durchfluss_warmesenke_b2");
+  // The storage, the hot water with its changeover valve, the roof.
+  assert.equal(entity(config.buffer.top), "sensor.alm6_15_warmespeichertemperatur");
+  assert.equal(config.buffer.bottom, undefined, "the cold storage is not the heating storage's bottom");
+  assert.equal(entity(config.dhw.temp), "sensor.alm6_15_trinkwassererwarmer_oben");
+  assert.equal(entity(config.dhw.bottom), "sensor.alm6_15_trinkwassererwarmer_unten");
+  assert.equal(entity(config.dhw.target_temp), "number.alm6_15_warmwasser_sollwert");
+  assert.equal(entity(config.dhw.circulation), "binary_sensor.alm6_15_warmwasser_zirkulationspumpe_web");
+  assert.equal(entity(config.dhw.flow_rate), "sensor.alm6_15_warmwasserstation_durchfluss_web");
+  assert.equal(entity(config.dhw.boost), "switch.alm6_15_einmalige_ww_anforderung");
+  assert.equal(entity(config.dhw.changeover_valve), "sensor.alm6_15_ventil_heizung_warmwasser_web");
+  assert.equal(entity(config.pv.power), "sensor.alm6_15_pv_uberschuss");
+  // The cooling buffer (#74): its temperature, the valve that routes the heat
+  // pump to it, and its pump.
+  assert.equal(entity(config.cooling_buffer.top), "sensor.alm6_15_kaltespeichertemperatur");
+  assert.equal(entity(config.cooling_buffer.charging), "sensor.alm6_15_ventil_heizen_kuhlen_web");
+  assert.equal(entity(config.cooling_buffer.pump), "sensor.alm6_15_isc_kaltespeicherpumpe_m84");
+  // Circuit A on the heat pump's device, in German; circuit D on a device of
+  // its own, in English.
+  assert.equal(config.circuits.length, 2);
+  const [a, d] = config.circuits;
+  assert.equal(entity(a.mode), "select.alm6_15_betriebsart_hk_a");
+  assert.equal(entity(a.flow_temp), "sensor.alm6_15_vorlauftemperatur_hk_a");
+  assert.equal(entity(a.room_temp), "sensor.alm6_15_raumtemperatur_hk_a");
+  assert.equal(entity(a.target_temp), "number.alm6_15_raumsoll_heizen_normal_hk_a");
+  assert.equal(entity(a.pump), "binary_sensor.alm6_15_pumpe_heizkreis_a_web");
+  assert.equal(entity(a.valve), "sensor.alm6_15_mischer_heizkreis_a_web");
+  assert.equal(entity(a.heat_curve_slope), "number.alm6_15_heizkurve_hk_a");
+  assert.equal(entity(a.heat_curve_offset), "number.alm6_15_parallelverschiebung_hk_a");
+  // a section's `entity` is the plain id
+  assert.equal(d.entity, "climate.heizkreis_d_heizkreis_d");
+  assert.equal(entity(d.mode), "select.alm6_15_hc_d_mode");
+  assert.equal(entity(d.flow_temp), "sensor.heizkreis_d_hc_d_flow_temp");
+  assert.equal(entity(d.room_temp), "sensor.heizkreis_d_hc_d_room_temp");
+  assert.equal(entity(d.target_temp), "number.alm6_15_hc_d_room_setpoint_heat_normal");
+  assert.equal(entity(d.pump), "binary_sensor.heizkreis_d_pumpe_heizkreis_d_web");
+  assert.equal(entity(d.valve), "sensor.heizkreis_d_mischer_heizkreis_d_web");
+  assert.equal(entity(d.heat_curve_slope), "number.alm6_15_hc_d_heating_curve");
+  // The card draws it all: the storage, the hot water and the cold buffer as
+  // three tanks, two circuits, no error - and the valve's word "Kühlen"
+  // charges the buffer while the compressor runs.
+  assert.deepEqual(result.drawn, {
+    tanks: 3,
+    circuits: 2,
+    dhw: true,
+    error: false,
+    hpMode: "Kühlen",
+    coldBranch: true,
+    coldTank: true,
+  });
+  // The valve back on heating: nothing charges the buffer, whatever the status says.
+  assert.equal(result.valveHeating.coldBranch, false);
+  assert.equal(result.valveHeating.coldTank, false);
+  // A plant with the valve and pump but no cold storage drawn: no second tank.
+  assert.equal(result.withoutTank.cooling || null, null);
+  assert.equal(result.withoutTank.tanks, 2);
   assert.deepEqual(pageErrors, []);
 });
 
