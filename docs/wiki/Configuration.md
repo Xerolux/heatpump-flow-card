@@ -38,15 +38,31 @@ card's fields are called there, matched by the end of the entity id, and
 preset: idm
 ```
 
-The IDM heat pump integration (Xerolux/idm-heatpump-hass), both of its naming
-schemes: the heat pump with its mode, its status and its readings (power, COP,
-flow, return, outside, compressor, the intermediate circuit where there is
-one, faults, the demand reason, the smart-grid state, the day's counts, the
-refrigerant circuit), the buffer with its two probes, the hot water with its
-tank, its setpoint, its circulation and its station's flow rate, the PV
-surplus, and a heating circuit for every letter the controller addresses with
-something of its own. The device name does not matter; where several devices
-carry the same integration, the one with the most telling entities is taken.
+The IDM heat pump integration (Xerolux/idm-heatpump-hass), in every naming it
+went through — the English scheme of its first days, the controller's own
+German words, and the English names it publishes today. Wired up: the heat
+pump with its mode, its status and its readings (electrical and thermal power,
+COP, flow, return, outside, the compressor, the intermediate circuit where
+there is one, the second heat generator and the heating rod, faults and
+messages, the demand reason, the smart-grid state, the day's counts, the flow
+rate, the refrigerant circuit), the buffer with its probes, the hot water with
+its tank, its setpoint, its circulation, its station's flow rate, its one-time
+boost and the changeover valve between heating and hot water, the PV surplus,
+and a heating circuit for every letter the controller addresses with something
+of its own — its pump, its mixer and its heating curve included, whether it
+lives on the heat pump's device or on a device of its own
+(`sensor.heizkreis_d_hc_d_flow_temp`).
+
+A cold storage is the **cooling buffer** ([#74](https://github.com/Xerolux/heatpump-flow-card/issues/74)):
+its temperature, the heating/cooling valve and its pump are found, and the
+second tank is drawn — but only where the cold storage's temperature is
+published, since a valve or pump alone may be the controller's for a plant
+that has none. The valve words its position ("Kühlen", "Cooling") the way the
+hot water's changeover valve does, and that word decides whether the heat pump
+is shown charging the cold tank.
+
+The device name does not matter; where several devices carry the same
+integration, the one with the most telling entities is taken.
 
 Whatever the YAML says still wins, field by field, and a section switched off
 stays off (`dhw: false`). In the visual editor the preset fills the form the

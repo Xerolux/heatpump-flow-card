@@ -32,10 +32,12 @@ changes shipped with the next tagged release.
 - **A cooling buffer beside the heating storage (#74).** A second tank for chilled water, drawn under the storage in both scenes: the heat pump charges it while it cools, a circuit draws from it while it cools too. Decided independently: hot water can be made while a circuit draws stored cold, nothing flowing between the tanks.
 - **Two signals route it, both optional.** `charging` says the heat pump is charging the buffer now; `pump`, or a circuit's `cooling_pump`, says a circuit draws from it now. A cooling request alone moves nothing, and without any cooling signal the cold path stays inactive.
 - **Try it in the [live demo](https://xerolux.github.io/heatpump-flow-card/).** Choose the *cooling buffer* layout: the heat pump makes hot water while the underfloor circuit draws the cold it stored. `examples/23-cooling-buffer.yaml` shows the plant from the issue.
+- **The IDM preset finds the cold storage too.** `preset: idm` wires a plant's cold storage as the cooling buffer — its temperature, the heating/cooling valve and its pump — wherever that temperature is published, and learns the hot water's changeover valve and each circuit's heating curve.
 
 ### 🐛 Bugfixes
 
 - Heating-curve sliders cancel a pending write and refresh if the entity disappears, becomes unavailable, or changes its limits, step or unit during a drag.
+- **The IDM preset on installations named in today's words.** It only knew the integration's first English names and a few German ones: a circuit got no pump or mixer, a circuit on a device of its own was missed, and the cold storage's temperature was taken for the heating storage's bottom. Every naming the integration went through is found now.
 
 ## [1.30.0] - 2026-12-26
 

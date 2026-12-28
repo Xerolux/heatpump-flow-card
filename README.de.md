@@ -277,10 +277,12 @@ preset: idm          # die IDM-Wärmepumpe: Navigator, AERO, iPump
 ```
 
 Die Wärmepumpe mit Betriebsart und Werten, der Pufferspeicher, das Warmwasser
-mit Sollwert und Zirkulation, jeder Heizkreis, den der Regler anspricht – in
-den englischen Namen der Integration oder in den deutschen Worten des
-Reglers. Was das YAML sagt, gewinnt weiterhin Feld für Feld, und ein
-abgeschalteter Abschnitt bleibt aus.
+mit Sollwert, Zirkulation und Umschaltventil, jeder Heizkreis, den der Regler
+anspricht – mit Pumpe, Mischer und Heizkurve, am Gerät der Wärmepumpe oder an
+einem eigenen Gerät – und, wo die Anlage einen Kältespeicher hat, der
+Kühlpuffer mit seinem Ventil und seiner Pumpe; in jeder Benennung, die die
+Integration durchlaufen hat, englisch wie deutsch. Was das YAML sagt, gewinnt
+weiterhin Feld für Feld, und ein abgeschalteter Abschnitt bleibt aus.
 
 ## Die letzten 24 Stunden
 

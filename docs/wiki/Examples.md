@@ -231,7 +231,7 @@ The entity id prefix follows the device name you gave the integration, so
 `20-preset-idm.yaml` is the card above without its entity lists. An
 integration names its entities the same way on every installation, except for
 the device name in front, so `preset: idm` finds them by what they are called —
-in the integration's English names or in the controller's German words:
+in every naming the integration went through, English or German:
 
 ```yaml
 type: custom:heatpump-flow-card

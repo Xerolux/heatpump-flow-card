@@ -264,10 +264,12 @@ preset: idm          # the IDM heat pump: Navigator, AERO, iPump
 ```
 
 The heat pump with its mode and its readings, the buffer, the hot water with
-its setpoint and its circulation, every heating circuit the controller
-addresses, in the integration's English names or in the controller's German
-words. Whatever the YAML says still wins, field by field, and a section
-switched off stays off.
+its setpoint, its circulation and its changeover valve, every heating circuit
+the controller addresses — pump, mixer and heating curve included, on the heat
+pump's device or on a device of its own — and, where the plant has a cold
+storage, the cooling buffer with its valve and pump; in every naming the
+integration went through, English or German. Whatever the YAML says still
+wins, field by field, and a section switched off stays off.
 
 ## The last 24 hours
 

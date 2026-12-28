@@ -40,16 +40,31 @@ Felder der Karte dort heißen – abgeglichen am Ende der Entitäts-ID –, und
 preset: idm
 ```
 
-Die IDM-Wärmepumpen-Integration (Xerolux/idm-heatpump-hass), mit beiden
-Benennungsschemata: die Wärmepumpe mit Betriebsart, Status und Werten (Leistung,
-COP, Vorlauf, Rücklauf, außen, Verdichter, der Zwischenkreis, wo es ihn gibt,
-Störungen, die Anforderungsursache, der Smart-Grid-Zustand, die Zähler des
-Tages, der Kältekreis), der Pufferspeicher mit seinen zwei Fühlern, das
-Warmwasser mit Speicher, Sollwert, Zirkulation und dem Durchfluss der Station,
-der PV-Überschuss und je ein Heizkreis für jeden Buchstaben, den der Regler mit
-etwas Eigenem anspricht. Der Gerätename spielt keine Rolle; tragen mehrere
-Geräte dieselbe Integration, wird das mit den meisten kennzeichnenden Entitäten
-genommen.
+Die IDM-Wärmepumpen-Integration (Xerolux/idm-heatpump-hass), in jeder
+Benennung, die sie durchlaufen hat – dem englischen Schema ihrer ersten Tage,
+den deutschen Worten des Reglers und den englischen Namen, die sie heute
+veröffentlicht. Verdrahtet werden: die Wärmepumpe mit Betriebsart, Status und
+Werten (elektrische und thermische Leistung, COP, Vorlauf, Rücklauf, außen,
+Verdichter, der Zwischenkreis, wo es ihn gibt, der zweite Wärmeerzeuger und der
+Heizstab, Störungen und Meldungen, die Anforderungsursache, der
+Smart-Grid-Zustand, die Zähler des Tages, der Durchfluss, der Kältekreis), der
+Pufferspeicher mit seinen Fühlern, das Warmwasser mit Speicher, Sollwert,
+Zirkulation, dem Durchfluss der Station, der einmaligen Anforderung und dem
+Umschaltventil zwischen Heizen und Warmwasser, der PV-Überschuss und je ein
+Heizkreis für jeden Buchstaben, den der Regler mit etwas Eigenem anspricht –
+mit Pumpe, Mischer und Heizkurve, ob er am Gerät der Wärmepumpe liegt oder an
+einem Gerät seiner eigenen (`sensor.heizkreis_d_hc_d_flow_temp`).
+
+Ein Kältespeicher ist der **Kühlpuffer** ([#74](https://github.com/Xerolux/heatpump-flow-card/issues/74)):
+seine Temperatur, das Ventil Heizen/Kühlen und seine Pumpe werden gefunden, und
+der zweite Speicher wird gezeichnet – aber nur, wo die Temperatur des
+Kältespeichers veröffentlicht wird, denn Ventil oder Pumpe allein können die
+des Reglers für eine Anlage ohne einen sein. Das Ventil benennt seine Stellung
+(„Kühlen“) so wie das Umschaltventil des Warmwassers, und dieses Wort
+entscheidet, ob die Wärmepumpe beim Laden des kalten Speichers gezeigt wird.
+
+Der Gerätename spielt keine Rolle; tragen mehrere Geräte dieselbe Integration,
+wird das mit den meisten kennzeichnenden Entitäten genommen.
 
 Was das YAML sagt, gewinnt weiterhin Feld für Feld, und ein abgeschalteter
 Abschnitt bleibt aus (`dhw: false`). Im visuellen Editor füllt die Vorbelegung
