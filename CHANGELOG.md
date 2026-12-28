@@ -23,7 +23,15 @@ changes shipped with the next tagged release.
 
 ### ⚠️ Upgrade notes
 
-- **No configuration changes.** Existing heat curve controls continue to work.
+- **Existing configurations keep working.** The cooling buffer is drawn only when a card configures it, and existing heat curve controls continue to work as before.
+- **One new optional section.** `cooling_buffer` takes a `buffer` beside it; the buffer's `charging` and `pump` and a circuit's `cooling_pump` are optional signals that say where the water goes.
+- **Hot water in a combined storage is no longer a rail consumer.** It draws from the storage's top zone, so the wide scene now leaves its distributor to the heating circuits, as the narrow scene already did.
+
+### ✨ New
+
+- **A cooling buffer beside the heating storage (#74).** A second tank for chilled water, drawn under the storage in both scenes: the heat pump charges it while it cools, a circuit draws from it while it cools too. Decided independently: hot water can be made while a circuit draws stored cold, nothing flowing between the tanks.
+- **Two signals route it, both optional.** `charging` says the heat pump is charging the buffer now; `pump`, or a circuit's `cooling_pump`, says a circuit draws from it now. A cooling request alone moves nothing, and without any cooling signal the cold path stays inactive.
+- **Try it in the [live demo](https://xerolux.github.io/heatpump-flow-card/).** Choose the *cooling buffer* layout: the heat pump makes hot water while the underfloor circuit draws the cold it stored. `examples/23-cooling-buffer.yaml` shows the plant from the issue.
 
 ### 🐛 Bugfixes
 

@@ -52,6 +52,10 @@ live values right where they belong on the drawing.
 * **Any heat source.** `heatpump.kind` draws what makes the heat where it is
   not a heat pump — a boiler's flame, a pellet boiler with its tray, a district
   heating exchanger — on every layout, the rest of the plant unchanged.
+* **A cooling buffer beside the heating storage.** `cooling_buffer` draws a
+  second tank for chilled water: the heat pump charges it while it cools, a
+  circuit draws from it while it cools too — two decisions taken
+  independently, so hot water can be made while a circuit draws stored cold.
 * **A preset for the IDM heat pump.** `preset: idm` wires a card up from what
   the integration publishes, whatever the device is called — in the visual
   editor it fills the form the moment it is chosen.
@@ -169,6 +173,12 @@ its heat to the house's**
 here passively, so the fan stands still and an EER replaces the COP**
 
 ![cooling](docs/images/cooling.png)
+
+**A cooling buffer (#74) — a second tank for chilled water under the combined
+storage: the heat pump makes hot water while the underfloor circuit draws the
+cold it stored, and nothing flows between the tanks**
+
+![a cooling buffer](docs/images/cooling-buffer.png)
 
 **`narrow` — the same plant in one column, for dashboard columns half a phone
 wide**
@@ -447,6 +457,7 @@ readable, so on a 4K or 8K panel it stops there and centres instead.
 | `pv` | object \| `false` | `full` only | Photovoltaics |
 | `solar` | object \| `false` | `full` only | Solar thermal |
 | `wood_stove` | object \| `false` | off | A second, hand-fed heat source — see below |
+| `cooling_buffer` | object \| `false` | off | A second tank for chilled water beside the `buffer` — see below |
 | `circuits` | list \| number | 1–2 circuits | Heating circuits, up to 7 (A–G); a plain count builds that many placeholder circuits |
 
 ### `heatpump`
@@ -542,6 +553,37 @@ the reading, and a stratification sensor named becomes a readout of its own.
 `source` still decides where the station takes its heat from. With a combined
 storage, `type: tank_in_tank` outlines the inner tank that holds the drinking
 water inside the hot-water zone.
+
+### `cooling_buffer`
+
+`name`, `entity`, `top`, `middle`, `bottom`, `temp`, `charging`, `pump`
+
+A second tank for chilled water beside the heating storage (#74), drawn under
+it in the wide and the narrow scene. The heat pump charges it while it cools,
+a circuit draws from it while it cools too — two decisions the card takes
+independently, so hot water can be made while a circuit draws stored cold,
+with nothing flowing between the tanks. It takes a `buffer`: without a heating
+storage there is nothing to stand beside.
+
+The layers fill the tank the way the heating storage's do, a pill each;
+`temp` is one reading where no layer is named. Two signals route it, each
+optional:
+
+* `charging` — a binary sensor that says the heat pump is charging the cooling
+  buffer *now*, such as a heating/cooling valve's position. Without it the
+  card reads the plant: the heat pump running and cooling, its water not
+  routed to the hot water. A cooling request with the heat pump standing
+  still moves nothing, and without any cooling signal the cold path stays
+  inactive for good.
+* `pump` — a binary sensor that says the circuits draw from the cooling buffer
+  *now*. A circuit's own `cooling_pump` comes first; without either, a
+  running circuit that the card already reads as cooling draws cold — a
+  circuit whose waves fall should not appear to drink from the hot tank.
+
+Hot water never draws cold. On the rails, a stretch moves only for a running
+consumer whose way from its tank crosses it, and the pipes take their colour
+from the tank a circuit draws from. While the buffer charges, its bubbles sink
+— cold settles. See [the example](examples/23-cooling-buffer.yaml).
 
 ### `pv` / `solar`
 
@@ -662,6 +704,7 @@ itself to circuits directly.
 | `room_temp`, `target_temp`, `humidity` | Extra values (four are shown) |
 | `mode` | Operating mode chip (`select`, `climate`, or a plain sensor) |
 | `pump` | Circulation pump; also decides whether the circuit is flowing |
+| `cooling_pump` | Binary sensor: this circuit draws from the `cooling_buffer` right now (#74) |
 | `valve` | Mixing valve, shown as a percentage under the valve symbol |
 | `rooms` | Every room on the circuit, listed under the values: a status dot for its demand, its name and its temperature (#60) |
 
@@ -724,7 +767,7 @@ Celsius equivalent.
   in your browser, no Home Assistant needed
 * **[Wiki](https://github.com/Xerolux/heatpump-flow-card/wiki)** — installation,
   every option, controls, troubleshooting, development
-* **[Examples](examples)** — twenty-two ready-made configurations, including a
+* **[Examples](examples)** — twenty-three ready-made configurations, including a
   whole dashboard view
 
 ## Development

@@ -29,6 +29,17 @@ and can be pasted into a manual card editor as they are.
 | `20-preset-idm.yaml` | Wired up by a preset: `preset: idm` reads what the IDM integration publishes, whatever the device is called — and what the YAML says still wins |
 | `21-district-heating.yaml` | A district heating station instead of a heat pump: the exchanger in the outdoor unit's ring, the network's flow among the readouts |
 | [`22-heating-curve.yaml`](https://github.com/Xerolux/heatpump-flow-card/blob/main/examples/22-heating-curve.yaml) | Set the slope and parallel shift of a radiator circuit. Replace the example IDs with the writable entities for your own circuit. |
+| [`23-cooling-buffer.yaml`](https://github.com/Xerolux/heatpump-flow-card/blob/main/examples/23-cooling-buffer.yaml) | A cooling buffer beside a combined storage: the heat pump charges either tank, one reversible underfloor circuit draws from either — hot water while the circuit draws stored cold (#74) |
+
+## A cooling buffer
+
+![A cooling buffer](https://raw.githubusercontent.com/Xerolux/heatpump-flow-card/main/docs/images/cooling-buffer.png)
+
+A second tank for chilled water under the heating storage, in the wide and the
+narrow scene. The heat pump charges it while it cools, a circuit draws from it
+while it cools too — two decisions the card takes independently, so hot water
+can be made while a circuit draws stored cold, with nothing flowing between
+the tanks. See [Configuration](Configuration#cooling_buffer).
 
 ## A combined storage
 

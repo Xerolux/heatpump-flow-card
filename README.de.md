@@ -55,6 +55,11 @@ die Live-Werte genau dort dar, wo sie hingehören.
   es keine Wärmepumpe ist – die Flamme eines Kessels, einen Pelletkessel mit
   seiner Schale, einen Fernwärmetauscher –, in jedem Layout, der Rest der Anlage
   unverändert.
+* **Ein Kühlpuffer neben dem Heizspeicher.** `cooling_buffer` zeichnet einen
+  zweiten Tank für Kaltwasser: Die Wärmepumpe lädt ihn, während sie kühlt, ein
+  Heizkreis entnimmt ihm Wasser, während er kühlt – zwei Entscheidungen, die
+  die Karte unabhängig voneinander trifft, sodass Warmwasser bereitet werden
+  kann, während ein Kreis gespeicherte Kälte abruft.
 * **Eine Vorbelegung für die IDM-Wärmepumpe.** `preset: idm` verdrahtet eine
   Karte mit dem, was die Integration veröffentlicht – wie das Gerät auch
   heißt; im visuellen Editor füllt sie das Formular, sobald sie gewählt ist.
@@ -176,6 +181,13 @@ Wellen – hier passiv, der Ventilator steht still und eine EER ersetzt die
 Arbeitszahl**
 
 ![kühlen](docs/images/cooling.png)
+
+**Ein Kühlpuffer (#74) – ein zweiter Tank für Kaltwasser unter dem
+Kombispeicher: Die Wärmepumpe bereitet Warmwasser, während der
+Fußbodenheizkreis gespeicherte Kälte abruft, und zwischen den Speichern fließt
+nichts**
+
+![Kühlpuffer](docs/images/cooling-buffer.png)
 
 **`narrow` – dieselbe Anlage in einer Spalte, für Dashboard-Spalten halber
 Handybreite**
@@ -462,6 +474,7 @@ Designgröße würde die Zeichnung nur größer, nicht lesbarer – auf einem 4K
 | `pv` | object \| `false` | nur `full` | Photovoltaik |
 | `solar` | object \| `false` | nur `full` | Solarthermie |
 | `wood_stove` | object \| `false` | aus | Zweiter, von Hand beschickter Wärmeerzeuger — siehe unten |
+| `cooling_buffer` | object \| `false` | aus | Ein zweiter Tank für Kaltwasser neben dem `buffer` – siehe unten |
 | `circuits` | Liste \| number | 1–2 Kreise | Heizkreise, bis zu 7 (A–G); eine nackte Zahl erzeugt so viele Platzhalter-Kreise |
 
 ### `heatpump`
@@ -559,6 +572,38 @@ benannter Schichtsensor wird zum eigenen Wert. `source` entscheidet weiter,
 woher die Station ihre Wärme nimmt. Bei einem Kombispeicher umreißt
 `type: tank_in_tank` den Innentank, der das Trinkwasser in der Warmwasserzone
 hält.
+
+### `cooling_buffer`
+
+`name`, `entity`, `top`, `middle`, `bottom`, `temp`, `charging`, `pump`
+
+Ein zweiter Tank für Kaltwasser neben dem Heizspeicher (#74), im breiten wie
+im schmalen Layout unter diesem gezeichnet. Die Wärmepumpe lädt ihn, während
+sie kühlt, ein Heizkreis entnimmt ihm Wasser, während er kühlt – zwei
+Entscheidungen, die die Karte unabhängig voneinander trifft, sodass Warmwasser
+bereitet werden kann, während ein Kreis gespeicherte Kälte abruft, ohne dass
+zwischen den Speichern etwas fließt. Er braucht einen `buffer`: Ohne
+Heizspeicher gibt es nichts, woran er stehen könnte.
+
+Die Schichten füllen den Tank wie beim Heizspeicher, eine Pille je Sensor;
+`temp` ist ein einzelner Wert, wo keine Schicht genannt ist. Zwei Signale
+lenken ihn, beide optional:
+
+* `charging` – ein Binärsensor, der sagt, dass die Wärmepumpe den Kühlpuffer
+  *gerade* lädt, etwa die Stellung des Heiz-/Kühlventils. Ohne ihn liest die
+  Karte die Anlage: Die Wärmepumpe läuft und kühlt, ihr Wasser ist nicht auf
+  Warmwasser gerichtet. Eine Kälteanforderung bei stehender Wärmepumpe bewegt
+  nichts, und ohne jedes Kühlsignal bleibt der kalte Pfad für sich inaktiv.
+* `pump` – ein Binärsensor, der sagt, dass die Heizkreise *gerade* aus dem
+  Kühlpuffer ziehen. Der `cooling_pump` des Kreises kommt zuerst; ohne beides
+  zieht ein laufender Kreis, den die Karte ohnehin als kühlend liest, kalt –
+  ein Kreis, dessen Wellen fallen, sollte nicht am heißen Speicher trinken.
+
+Warmwasser zieht nie kalt. Auf den Verteilern bewegt sich ein Abschnitt nur
+für einen laufenden Verbraucher, dessen Weg von seinem Speicher ihn kreuzt,
+und die Rohre färben nach dem Speicher, aus dem der Kreis zieht. Während der
+Puffer geladen wird, sinken seine Blasen – Kälte setzt sich ab. Siehe das
+[Beispiel](examples/23-cooling-buffer.yaml).
 
 ### `pv` / `solar`
 
@@ -681,6 +726,7 @@ Solarthermie-Kreis, nicht aber direkt die Heizkreise.
 | `room_temp`, `target_temp`, `humidity` | Weitere Werte (vier werden angezeigt) |
 | `mode` | Chip mit der Betriebsart (`select`, `climate` oder einfacher Sensor) |
 | `pump` | Umwälzpumpe, bestimmt auch, ob der Kreis durchströmt wird |
+| `cooling_pump` | Binärsensor: Dieser Heizkreis zieht gerade aus dem `cooling_buffer` (#74) |
 | `valve` | Mischer, wird als Prozentwert unter dem Symbol angezeigt |
 | `rooms` | Jeder Raum am Kreis, unter den Werten aufgeführt: ein Statuspunkt für seine Anforderung, sein Name und seine Temperatur (#60) |
 
@@ -745,7 +791,7 @@ ihrem Celsius-Pendant gefärbt.
   Karte im Browser, ganz ohne Home Assistant
 * **[Wiki](https://github.com/Xerolux/heatpump-flow-card/wiki)** – Installation,
   alle Optionen, Bedienung, Problemlösung, Entwicklung
-* **[Beispiele](examples)** – zweiundzwanzig fertige Konfigurationen, darunter ein
+* **[Beispiele](examples)** – dreiundzwanzig fertige Konfigurationen, darunter ein
   komplettes Dashboard
 
 ## Entwicklung

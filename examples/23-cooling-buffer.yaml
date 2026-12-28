@@ -1,0 +1,51 @@
+# A cooling buffer beside a combined storage (#74): an iDM heat pump with a
+# Hygienik combined tank, a fresh-water station, a separate cooling buffer and
+# one reversible underfloor circuit.
+#
+# The heat pump charges either tank; the circuit draws from either. The card
+# takes the two decisions independently, so it can show hot water being made
+# while the circuit draws the cold it stored - with nothing flowing between
+# the tanks.
+type: custom:heatpump-flow-card
+layout: dhw-dual
+
+heatpump:
+  entity: select.system_mode
+  status: sensor.active_mode
+  state_entity: binary_sensor.kompressor
+  flow_temp: sensor.hp_flow_temperature
+  return_temp: sensor.hp_return_temperature
+
+buffer:
+  name: Combined storage
+  combined: true
+  top: sensor.storage_tank_temperature
+  bottom: sensor.speichersensor_s4_unten
+
+dhw:
+  name: Hot water
+  # drinking water heated on demand by the station, from the storage's top zone
+  type: station
+  temp: sensor.dhw_temp_top
+  top: sensor.dhw_temp_top
+  bottom: sensor.dhw_temp_bottom
+  target_temp: number.dhw_setpoint
+  pump: binary_sensor.hotwater_station_pump
+
+cooling_buffer:
+  name: Cooling buffer
+  top: sensor.cold_storage_temperature
+  # the heating/cooling valve's position says where the heat pump's water goes;
+  # without it the card reads the heat pump running and cooling
+  charging: binary_sensor.heating_cooling_valve_on_cooling
+
+circuits:
+  - name: Underfloor
+    type: underfloor
+    entity: climate.heating_circuit_a
+    pump: binary_sensor.heating_circuit_a_pump
+    # the circuit's own word that it draws from the cooling buffer; without it
+    # a running circuit that the card reads as cooling draws cold
+    cooling_pump: binary_sensor.heating_circuit_a_cooling
+    flow_temp: sensor.heating_circuit_a_flow
+    return_temp: sensor.heating_circuit_a_return

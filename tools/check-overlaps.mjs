@@ -319,7 +319,7 @@ const stressConfig = (name) => {
       status: "sensor.hp_status_cool",
     };
     config.buffer.name = "Kombispeicher Heizungswasser Süd";
-    config.cooling_buffer = { ...config.cooling_buffer, name: "Kältepufferspeicher Nord" };
+    config.cooling_buffer = { ...config.cooling_buffer, name: "Kältespeicher Nord" };
     return config;
   }
   // hot water without a tank (#64): a fresh-water station with every field the

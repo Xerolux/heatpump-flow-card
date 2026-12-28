@@ -23,6 +23,7 @@ empty, a section you set to `false` is not drawn at all.
 | `dhw` | object \| `false` | `full` only | Domestic hot water |
 | `pv` | object \| `false` | `full` only | Photovoltaics |
 | `solar` | object \| `false` | `full` only | Solar thermal |
+| `cooling_buffer` | object \| `false` | off | A second tank for chilled water beside the `buffer` — see below |
 | `circuits` | list | 1–2 | Heating circuits, up to **seven** (A–G) |
 
 ## Presets
@@ -332,6 +333,57 @@ booster after the station. `source` decides where the station takes its heat
 from exactly as for a tank: usually the buffer, straight from the heat pump
 where the plant has it plumbed that way.
 
+## cooling_buffer
+
+`name`, `entity`, `top`, `middle`, `bottom`, `temp`, `charging`, `pump`
+
+A second tank for chilled water beside the heating storage (#74), drawn under
+it in the wide and the narrow scene. It takes a `buffer`: without a heating
+storage there is nothing to stand beside.
+
+```yaml
+cooling_buffer:
+  name: Cooling buffer
+  top: sensor.cold_storage_top
+  bottom: sensor.cold_storage_bottom
+  charging: binary_sensor.heating_cooling_valve_on_cooling
+circuits:
+  - type: underfloor
+    pump: binary_sensor.circuit_pump
+    cooling_pump: binary_sensor.circuit_draws_cold
+```
+
+The heat pump charges it while it cools, a circuit draws from it while it
+cools too — two decisions the card takes independently, so hot water can be
+made while a circuit draws stored cold, with nothing flowing between the
+tanks.
+
+| Field | Meaning |
+| --- | --- |
+| `top`, `middle`, `bottom` | Layer temperatures: a pill each, and the tank's gradient between them. None named draws three empty pills, as the heating storage does |
+| `temp` | One reading, shown as a single pill where no layer is named |
+| `charging` | Binary: the heat pump is charging the cooling buffer *now* — a heating/cooling valve's position, for instance. Without it the card reads the plant: the heat pump running and cooling, its water not routed to the hot water |
+| `pump` | Binary: the circuits draw from the cooling buffer *now* |
+
+A circuit's `cooling_pump` says that *this* circuit draws cold; it comes
+before the buffer's `pump`, and both come before what the card already reads
+of a cooling circuit — a `climate` entity's `hvac_action: cooling`, the mode's
+cool wording, a calling room that says it cools, else the plant. A circuit
+whose waves already fall should not appear to drink from the hot tank.
+
+Two rules hold throughout:
+
+- **Running comes first.** A cooling request with the heat pump or the
+  circuit's pump standing still moves nothing.
+- **A missing signal says nothing.** Without any cooling signal the cold path
+  stays inactive for good; the card never implies a valve position.
+
+Hot water never draws cold. On the rails, a stretch moves only for a running
+consumer whose way from its tank's port crosses it, and a circuit's pipes take
+their colour from the tank it draws from. While the buffer charges, its
+bubbles sink — cold settles. The plant from the issue is
+[examples/23-cooling-buffer.yaml](../../examples/23-cooling-buffer.yaml).
+
 ## pv and solar
 
 | Section | Options |
@@ -480,6 +532,7 @@ circuits:
 | `room_temp`, `target_temp`, `humidity` | Extra values — four columns are drawn |
 | `target_bar` | `true` draws a vertical deviation bar between `room_temp` and `target_temp`: the target is the middle, the reading fills downward (blue) or upward (red), and ±2 °C spans the whole height. `{ range: 3 }` widens the span (#53) |
 | `pump` | Circulation pump; also decides whether the circuit flows |
+| `cooling_pump` | Binary sensor: this circuit draws from the `cooling_buffer` right now — see [cooling_buffer](#cooling_buffer) (#74) |
 | `valve` | Mixing valve, printed as a percentage under the symbol |
 | `heat_curve_slope`, `heat_curve_offset` | Optional `number` / `input_number` entities for the circuit's heating curve slope and parallel shift. When at least one is set, a button appears on the circuit and opens a popover with a slider for each configured value. Min, max, step and unit come from the entity's attributes; the value is written on slider release only. `controls: false` opens more-info for the first configured entity, and `unavailable` / `unknown` states show `–` and cannot be written |
 | `rooms` | Every room on the circuit, listed under the values: a status dot for its demand, its name and its temperature, two rooms to a line. A circuit without a pump of its own runs while one of them calls for heat (#60) |

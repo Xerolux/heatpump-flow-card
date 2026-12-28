@@ -25,6 +25,7 @@ gezeichnet, ein Abschnitt auf `false` gar nicht.
 | `solar` | object \| `false` | nur `full` | Solarthermie |
 | `electrics_style` | string | `tiles` | `flow` zeichnet den Strombus als runde Knoten auf einer dünnen Linie |
 | `wood_stove` | object \| `false` | aus | Zweiter, von Hand beschickter Wärmeerzeuger — siehe unten |
+| `cooling_buffer` | object \| `false` | aus | Ein zweiter Tank für Kaltwasser neben dem `buffer` – siehe unten |
 | `circuits` | Liste \| number | 1–2 | Heizkreise, bis zu **sieben** (A–G); eine nackte Zahl erzeugt so viele Platzhalter-Kreise |
 
 ## Vorbelegungen
@@ -322,6 +323,59 @@ oder `threshold` – zählt der Tank als laufend, während Wasser gezapft wird),
 Neben dem Tank zeigt das Panel `temp`, `target_temp`, `charge` und `pump` als
 Werte: drei, oder vier, wo das Panel breit genug ist.
 
+## cooling_buffer
+
+`name`, `entity`, `top`, `middle`, `bottom`, `temp`, `charging`, `pump`
+
+Ein zweiter Tank für Kaltwasser neben dem Heizspeicher (#74), im breiten wie
+im schmalen Layout unter diesem gezeichnet. Er braucht einen `buffer`: Ohne
+Heizspeicher gibt es nichts, woran er stehen könnte.
+
+```yaml
+cooling_buffer:
+  name: Kühlpuffer
+  top: sensor.cold_storage_top
+  bottom: sensor.cold_storage_bottom
+  charging: binary_sensor.heating_cooling_valve_on_cooling
+circuits:
+  - type: underfloor
+    pump: binary_sensor.circuit_pump
+    cooling_pump: binary_sensor.circuit_draws_cold
+```
+
+Die Wärmepumpe lädt ihn, während sie kühlt, ein Heizkreis entnimmt ihm Wasser,
+während er kühlt – zwei Entscheidungen, die die Karte unabhängig voneinander
+trifft, sodass Warmwasser bereitet werden kann, während ein Kreis gespeicherte
+Kälte abruft, ohne dass zwischen den Speichern etwas fließt.
+
+| Feld | Bedeutung |
+| --- | --- |
+| `top`, `middle`, `bottom` | Schichttemperaturen: eine Pille je Sensor, dazwischen der Farbverlauf des Tanks. Kein Sensor genannt, bleiben drei leere Pillen, wie beim Heizspeicher |
+| `temp` | Ein einzelner Wert, als eine Pille, wo keine Schicht genannt ist |
+| `charging` | Binär: Die Wärmepumpe lädt den Kühlpuffer *gerade* – etwa die Stellung des Heiz-/Kühlventils. Ohne ihn liest die Karte die Anlage: Die Wärmepumpe läuft und kühlt, ihr Wasser ist nicht auf Warmwasser gerichtet |
+| `pump` | Binär: Die Heizkreise ziehen *gerade* aus dem Kühlpuffer |
+
+Der `cooling_pump` eines Kreises sagt, dass *dieser* Kreis kalt zieht; er kommt
+vor dem `pump` des Puffers, und beide kommen vor dem, was die Karte ohnehin
+von einem kühlenden Kreis liest – das `hvac_action: cooling` einer `climate`-Entität,
+das Kühlsignal in der Betriebsart, ein anfordernder Raum, der kühlt, sonst die
+Anlage. Ein Kreis, dessen Wellen bereits fallen, sollte nicht am heißen Speicher
+trinken.
+
+Zwei Regeln gelten durchgehend:
+
+- **Laufen kommt zuerst.** Eine Kälteanforderung bei stehender Wärmepumpe oder
+  stehender Kreispumpe bewegt nichts.
+- **Ein fehlendes Signal sagt nichts.** Ohne jedes Kühlsignal bleibt der kalte
+  Pfad für sich inaktiv; die Karte unterstellt nie eine Ventilstellung.
+
+Warmwasser zieht nie kalt. Auf den Verteilern bewegt sich ein Abschnitt nur
+für einen laufenden Verbraucher, dessen Weg von seinem Speicheranschluss ihn
+kreuzt, und die Rohre eines Kreises färben nach dem Speicher, aus dem er zieht.
+Während der Puffer geladen wird, sinken seine Blasen – Kälte setzt sich ab. Die
+Anlage aus dem Issue steht in
+[examples/23-cooling-buffer.yaml](../../examples/23-cooling-buffer.yaml).
+
 ## pv und solar
 
 | Abschnitt | Optionen |
@@ -370,6 +424,7 @@ circuits:
 | `heat_curve_slope`, `heat_curve_offset` | Steigung und Parallelverschiebung der Heizkurve. Wähle je Wert eine `number`- oder `input_number`-Entität. Ein Feld reicht für das Kurvensymbol. Die Regler übernehmen Grenzen, Schrittweite und Einheit der Entität. |
 | `target_bar` | `true` zeichnet einen senkrechten Abweichungsbalken zwischen `room_temp` und `target_temp`: Der Sollwert ist die Mitte, der Istwert füllt nach unten (blau) oder oben (rot), und ±2 °C füllen die ganze Höhe. `{ range: 3 }` vergrößert die Spanne (#53) |
 | `pump` | Umwälzpumpe, bestimmt auch, ob der Kreis durchströmt wird |
+| `cooling_pump` | Binärsensor: Dieser Heizkreis zieht gerade aus dem `cooling_buffer` – siehe [cooling_buffer](#cooling_buffer) (#74) |
 | `valve` | Mischer: Prozentwert oder Ansteuerung `Öffnet` / `Schließt` / `Hält` |
 | `rooms` | Jeder Raum am Kreis, unter den Werten aufgeführt: ein Statuspunkt für seine Anforderung, sein Name und seine Temperatur, zwei Räume pro Zeile. Ein Kreis ohne eigene Pumpe läuft, solange einer von ihnen anfordert (#60) |
 
