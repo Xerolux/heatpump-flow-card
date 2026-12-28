@@ -7529,15 +7529,30 @@ function buildNarrowScene(card, config) {
   // combined storage is the taller of the two and stands a little lower, so
   // that it is centred in the row beside the heat pump.
   const combinedMin = combinedTankHeight(config);
+  const cooling = coolingBuffer(config);
   const bufH = config.buffer
     ? combined
       ? Math.min(Math.max(hpHeight - 4, combinedMin), Math.max(400, hpHeight - 4))
       : Math.min(hpHeight - 4, G.buffer.max)
     : 0;
-  const topH = Math.max(hpHeight, bufH);
+  // Two tanks in the column (#74): the cooling buffer as tall as the storage,
+  // and at least tall enough for the heat pump's panel to fit the stack.
+  const coldMin = Math.max(COOLING_MIN, hpHeight - 178);
+  const coldH = cooling ? Math.max(bufH, coldMin) : 0;
+  const stackH = bufH + (cooling ? G.gapY + coldH : 0);
+  const topH = Math.max(hpHeight, stackH);
   const hpX = G.pad;
-  const hpY = rowTop + Math.max(0, (topH - hpHeight) / 2);
-  const bufY = combined ? rowTop + 2 + Math.max(0, (topH - bufH) / 2) : hpY + 2;
+  const rowCentre = rowTop + Math.max(0, (topH - hpHeight) / 2);
+  const bufY = cooling
+    ? rowTop + 2 + Math.max(0, (topH - stackH) / 2)
+    : combined
+      ? rowTop + 2 + Math.max(0, (topH - bufH) / 2)
+      : rowCentre + 2;
+  // The heat pump on the span of both tanks, lowered if need be so that its
+  // return port sits below the storage's: the hot return then reaches the port
+  // from above and the cold one from below (#74).
+  const hpY = cooling ? Math.max(rowCentre, bufY + bufH - 56 + 12 - 130) : rowCentre;
+  const coldY = cooling ? bufY + bufH + G.gapY : null;
   // A hydraulic separator is a slim vessel in the buffer's column: whatever
   // connects to the tank connects to its edges, the column keeps its width.
   const separator = separatorTank(config);
@@ -7661,6 +7676,10 @@ function buildNarrowScene(card, config) {
   const feedsBuffer = directDhw
     ? (hass) => heatpump.running(hass) && !(scene.flags.heatingPaused && scene.flags.heatingPaused(hass))
     : heatpump.running;
+  // With a cooling buffer the heat pump's water goes to one tank or the
+  // other (#74): the storage while it heats, the cooling buffer while it cools.
+  const chargesCold = cooling ? coolingCharge(scene, config.cooling_buffer) : null;
+  const feedsHeating = (hass) => feedsBuffer(hass) && !(chargesCold && chargesCold(hass));
 
   if (config.buffer) {
     const texts = textsFor(scene.hass());
@@ -7712,8 +7731,8 @@ function buildNarrowScene(card, config) {
           ? { label: texts.charge, field: config.buffer.charge }
           : null,
       coil: false,
-      // a separator stores nothing and never shimmers
-      charging: separator ? undefined : feedsBuffer,
+      // a separator stores nothing and never shimmer
+      charging: separator ? undefined : feedsHeating,
       entity: config.buffer.entity,
       tap_action: config.buffer.tap_action,
       // its water is the heat pump's: the flow comes in at the top, the
@@ -7727,6 +7746,31 @@ function buildNarrowScene(card, config) {
     });
   }
 
+  // The cooling buffer under the storage (#74), the same tank as in the wide
+  // scene: its layers as pills, or its one reading, and the shimmer while the
+  // heat pump charges it - its bubbles sinking, for cold settles.
+  if (cooling) {
+    const coldCfg = config.cooling_buffer;
+    const texts = textsFor(scene.hass());
+    const keys = ["top", "middle", "bottom"];
+    const named = keys.filter((key) => coldCfg[key]);
+    const coldLayers = named.length
+      ? named.map((key) => ({ label: texts[key], field: coldCfg[key] }))
+      : coldCfg.temp
+        ? [{ label: texts.temp, field: coldCfg.temp }]
+        : keys.map((key) => ({ label: texts[key], field: undefined }));
+    const drawn = drawTank(scene, { x: bufX, y: coldY, w: G.buffer.w, h: coldH }, coldCfg, {
+      title: coldCfg.name || texts.cooling_buffer,
+      titleWidth: G.buffer.w + 24,
+      layers: coldLayers,
+      charging: chargesCold,
+      entity: coldCfg.entity,
+      tap_action: coldCfg.tap_action,
+    });
+    drawn.group.setAttribute("data-part", "cooling-buffer");
+    scene.add(() => drawn.group.classList.toggle("hpfc-cooling", chargesCold(scene.hass())));
+  }
+
   stack.forEach((item) => {
     const box = { x: G.pad, y: cursorY, w: consumerW, h: item.h };
     // the flow badge sits inside the hot-water panel here, at its right edge
@@ -7736,6 +7780,20 @@ function buildNarrowScene(card, config) {
         : drawCircuit(scene, box, item.cfg);
     drawn.group.setAttribute("data-part", item.kind === "dhw" ? "dhw" : `circuit-${item.number}`);
     item.running = drawn.running;
+    // Which tank a consumer draws from (#74), decided per update - the cooling
+    // buffer while a circuit draws cold, the heating storage otherwise.
+    item.drawsCold =
+      cooling && item.kind === "circuit"
+        ? circuitDrawsCold(scene, item.cfg, drawn.running, drawn.cooling, config.cooling_buffer)
+        : () => false;
+    item.flowSource = (hass) =>
+      item.drawsCold(hass) ? coldTopOf(config.cooling_buffer) : config.buffer ? config.buffer.top : config.heatpump.flow_temp;
+    item.returnSink = (hass) =>
+      item.drawsCold(hass)
+        ? coldBottomOf(config.cooling_buffer)
+        : config.buffer
+          ? config.buffer.bottom
+          : config.heatpump.return_temp;
     item.y = cursorY;
     item.inletY = item.y + 40;
     item.outletY = item.y + item.h - 30;
@@ -7762,8 +7820,85 @@ function buildNarrowScene(card, config) {
   const railFlowY = zones ? Math.max(bufferFlowY, zones.splitY + 24) : bufferFlowY;
   const mid = hpRight + 30;
   const split = intermediateSplit(config);
+  const coldFlowY = cooling ? coldY + 56 : null;
+  const coldReturnY = cooling ? coldY + coldH - 56 : null;
+  const hpFlowField = split.flow ? config.heatpump.intermediate_flow_temp : config.heatpump.flow_temp;
+  const hpReturnField = split.return ? config.heatpump.intermediate_return_temp : config.heatpump.return_temp;
 
-  if (config.buffer) {
+  if (config.buffer && cooling) {
+    // The same split as in the wide scene (#74): stubs that move while either
+    // tank is charged, and the branches leaving them at the heat pump's ports.
+    drawPipe(scene, {
+      points: [
+        [hpRight, hpFlowY],
+        [mid, hpFlowY],
+      ],
+      role: "flow",
+      part: "flow-hp",
+      from: hpFlowField,
+      to: hpFlowField,
+      active: feedsBuffer,
+    });
+    drawPipe(scene, {
+      points: [
+        [mid + 26, hpReturnY],
+        [hpRight, hpReturnY],
+      ],
+      role: "return",
+      part: "return-hp",
+      from: hpReturnField,
+      to: hpReturnField,
+      active: feedsBuffer,
+    });
+    drawPipe(scene, {
+      points: [
+        [mid, hpFlowY],
+        [mid, bufferFlowY],
+        [tankX, bufferFlowY],
+      ],
+      role: "flow",
+      part: "flow-hp-hot",
+      from: hpFlowField,
+      to: config.buffer.top,
+      active: feedsHeating,
+    });
+    drawPipe(scene, {
+      points: [
+        [tankX, bufferReturnY],
+        [mid + 26, bufferReturnY],
+        [mid + 26, hpReturnY],
+      ],
+      role: "return",
+      part: "return-hp-hot",
+      from: config.buffer.bottom,
+      to: hpReturnField,
+      active: feedsHeating,
+    });
+    drawPipe(scene, {
+      points: [
+        [mid, hpFlowY],
+        [mid, coldFlowY],
+        [bufX, coldFlowY],
+      ],
+      role: "flow",
+      part: "flow-hp-cold",
+      from: hpFlowField,
+      to: coldTopOf(config.cooling_buffer),
+      active: chargesCold,
+    });
+    drawPipe(scene, {
+      points: [
+        [bufX, coldReturnY],
+        [mid + 26, coldReturnY],
+        [mid + 26, hpReturnY],
+      ],
+      role: "return",
+      part: "return-hp-cold",
+      from: coldBottomOf(config.cooling_buffer),
+      to: hpReturnField,
+      active: chargesCold,
+    });
+  } else if (config.buffer) {
     drawPipe(scene, {
       points: [
         [hpRight, hpFlowY],
@@ -7901,6 +8036,10 @@ function buildNarrowScene(card, config) {
     const railFlow = config.buffer ? config.buffer.top : config.heatpump.flow_temp;
     const railReturn = config.buffer ? config.buffer.bottom : config.heatpump.return_temp;
     if (config.buffer) {
+      // A trunk moves while any consumer draws from its tank (#74).
+      const supplies = (cold) => (hass) =>
+        stack.some((item) => item.running(hass) && item.drawsCold(hass) === cold);
+      const firstOf = (cold) => (hass) => stack.find((item) => item.drawsCold(hass) === cold);
       drawPipe(scene, {
         points: [
           [source, railFlowY],
@@ -7909,7 +8048,7 @@ function buildNarrowScene(card, config) {
         role: "flow",
         part: "flow-trunk",
         from: railFlow,
-        active: anyConsumer,
+        active: supplies(false),
       });
       drawPipe(scene, {
         points: [
@@ -7918,32 +8057,92 @@ function buildNarrowScene(card, config) {
         ],
         role: "return",
         part: "return-trunk",
-        from: returnOf(stack[0]),
+        from: (hass) => {
+          const item = firstOf(false)(hass);
+          return item ? returnOf(item) : railReturn;
+        },
         to: railReturn,
-        active: anyConsumer,
+        active: supplies(false),
+      });
+      if (cooling) {
+        const coldRight = bufX + G.buffer.w;
+        drawPipe(scene, {
+          points: [
+            [coldRight, coldFlowY],
+            [flowRailX, coldFlowY],
+          ],
+          role: "flow",
+          part: "flow-trunk-cold",
+          from: coldTopOf(config.cooling_buffer),
+          active: supplies(true),
+        });
+        drawPipe(scene, {
+          points: [
+            [returnRailX, coldReturnY],
+            [coldRight, coldReturnY],
+          ],
+          role: "return",
+          part: "return-trunk-cold",
+          from: (hass) => {
+            const item = firstOf(true)(hass);
+            return item ? returnOf(item) : coldBottomOf(config.cooling_buffer);
+          },
+          to: coldBottomOf(config.cooling_buffer),
+          active: supplies(true),
+        });
+      }
+    }
+    if (cooling) {
+      // Two tanks feed the rails (#74): a stretch moves only for a running
+      // consumer whose way from its tank's port crosses it.
+      drawSpine(scene, {
+        x: flowRailX,
+        role: "flow",
+        part: "flow-spine",
+        items: stack,
+        at: (item) => item.inletY,
+        entries: [
+          { y: railFlowY, serves: (item, hass) => !item.drawsCold(hass) },
+          { y: coldFlowY, serves: (item, hass) => item.drawsCold(hass) },
+        ],
+        from: (item, hass) => item.flowSource(hass),
+      });
+      drawSpine(scene, {
+        x: returnRailX,
+        role: "return",
+        part: "return-spine",
+        items: stack,
+        at: (item) => item.outletY,
+        entries: [
+          { y: bufferReturnY, serves: (item, hass) => !item.drawsCold(hass) },
+          { y: coldReturnY, serves: (item, hass) => item.drawsCold(hass) },
+        ],
+        from: (item) => returnOf(item),
+        to: (item, hass) => item.returnSink(hass),
+      });
+    } else {
+      drawSpine(scene, {
+        x: flowRailX,
+        sourceY: railFlowY,
+        role: "flow",
+        part: "flow-spine",
+        segment: "lower",
+        items: stack.slice().sort((a, b) => a.inletY - b.inletY),
+        at: (item) => item.inletY,
+        from: () => railFlow,
+      });
+      drawSpine(scene, {
+        x: returnRailX,
+        sourceY: bufferReturnY,
+        role: "return",
+        part: "return-spine",
+        segment: "lower",
+        items: stack.slice().sort((a, b) => a.outletY - b.outletY),
+        at: (item) => item.outletY,
+        from: returnOf,
+        to: () => railReturn,
       });
     }
-    drawSpine(scene, {
-      x: flowRailX,
-      sourceY: railFlowY,
-      role: "flow",
-      part: "flow-spine",
-      segment: "lower",
-      items: stack.slice().sort((a, b) => a.inletY - b.inletY),
-      at: (item) => item.inletY,
-      from: () => railFlow,
-    });
-    drawSpine(scene, {
-      x: returnRailX,
-      sourceY: bufferReturnY,
-      role: "return",
-      part: "return-spine",
-      segment: "lower",
-      items: stack.slice().sort((a, b) => a.outletY - b.outletY),
-      at: (item) => item.outletY,
-      from: returnOf,
-      to: () => railReturn,
-    });
   }
   stack.forEach((item) => {
     const part = item.kind === "dhw" ? "dhw" : `circuit-${item.number}`;
@@ -7955,7 +8154,8 @@ function buildNarrowScene(card, config) {
       ],
       role: "flow",
       part: `flow-${part}`,
-      from: config.buffer ? config.buffer.top : config.heatpump.flow_temp,
+      // the tank the consumer draws from, where there are two (#74)
+      from: cooling ? (hass) => item.flowSource(hass) : config.buffer ? config.buffer.top : config.heatpump.flow_temp,
       to: item.cfg.flow_temp || item.cfg.temp,
       active: item.running,
     });
@@ -7967,7 +8167,7 @@ function buildNarrowScene(card, config) {
       role: "return",
       part: `return-${part}`,
       from: returnOf(item),
-      to: config.buffer ? config.buffer.bottom : config.heatpump.return_temp,
+      to: cooling ? (hass) => item.returnSink(hass) : config.buffer ? config.buffer.bottom : config.heatpump.return_temp,
       active: item.running,
     });
     if (item.kind === "dhw" && item.cfg.flow_rate && item.cfg.flow_rate.entity) {

@@ -8417,3 +8417,60 @@ test("the rails carry each consumer's water from the tank it draws from (#74)", 
   assert.equal(F(result.explicitCharging.rails), "00111100");
   assert.deepEqual(pageErrors, []);
 });
+
+test("the narrow scene stacks the cooling buffer under the storage too (#74)", async () => {
+  await page.goto(`${previewUrl}?layout=full`);
+  const result = await page.evaluate(
+    ({ mount, plant, states }) => {
+      const mountCard = (0, eval)(mount);
+      const narrow = { ...plant, layout: "narrow" };
+      const read = (extra) => {
+        const view = mountCard(narrow, { ...states, ...(extra || {}) });
+        const root = view.card.shadowRoot;
+        const groups = (part) => [...root.querySelectorAll(`.hpfc-pipe-group[data-part="${part}"]`)];
+        const flowing = (part) => (groups(part)[0] ? !groups(part)[0].classList.contains("hpfc-stopped") : null);
+        const anyFlowing = (part) => groups(part).some((group) => !group.classList.contains("hpfc-stopped"));
+        const out = {
+          ...view.out,
+          rails: ["flow-trunk", "return-trunk", "flow-trunk-cold", "return-trunk-cold", "flow-circuit-1", "return-circuit-1", "flow-dhw", "return-dhw"].map(flowing),
+          spines: [anyFlowing("flow-spine"), anyFlowing("return-spine")],
+        };
+        view.dispose();
+        return out;
+      };
+      return {
+        cooling: read({}),
+        heating: read({
+          "binary_sensor.hp_cooling": { state: "off", attributes: {} },
+          "select.cooling_circuit_mode": { state: "heat", attributes: {} },
+        }),
+        // the heat pump heating while the circuit still draws the cold it stored
+        storedCold: read({ "binary_sensor.hp_cooling": { state: "off", attributes: {} } }),
+      };
+    },
+    { mount: MOUNT_COOLING_CARD_SOURCE, plant: COOLING_PLANT, states: COOLING_STATES }
+  );
+  const near = (a, b, why) => assert.ok(Math.abs(a - b) < 0.6, `${why}: ${a} vs ${b}`);
+  const F = (list) => list.map((on) => (on ? 1 : 0)).join("");
+  const { cooling } = result;
+  // One column, the same stack: the heat pump beside both tanks, the storage above the cooling buffer.
+  near(cooling.cold.x, cooling.hot.x, "the same column");
+  assert.ok(cooling.hot.y + cooling.hot.h < cooling.cold.y, "the storage above");
+  assert.ok(cooling.hp.x + cooling.hp.w < cooling.cold.x, "the heat pump to the left");
+  assert.ok(cooling.hot.y + cooling.hot.h - 56 < cooling.hp.y + 130, "the storage's return port above the heat pump's");
+  assert.ok(cooling.hp.y + 130 < cooling.cold.y + cooling.cold.h - 56, "the heat pump's return port above the cooling buffer's");
+  assert.ok(cooling.hp.y + cooling.hp.h <= cooling.cold.y + cooling.cold.h + 0.6, "the panel fits the stack");
+  near(cooling.coldFlow.end.x, cooling.cold.x, "the cold branch arrives at the buffer");
+  near(cooling.coldFlow.end.y, cooling.cold.y + 30, "at its flow port");
+  near(cooling.cold.h, cooling.hot.h, "the column gives the cooling buffer the storage's height");
+  // The same two decisions, taken the same way.
+  assert.equal(F(cooling.flows), "110011", "cooling");
+  assert.equal(F(cooling.rails), "00111100", "cold trunk and circuit branches move");
+  assert.deepEqual(cooling.spines, [true, true]);
+  assert.equal(F(result.heating.flows), "111100", "heating");
+  assert.equal(F(result.heating.rails), "11001100", "the hot trunk moves, the cold one stands still");
+  // Stored cold while the heat pump heats: the circuit's branch from the buffer, the heat pump's from the storage.
+  assert.equal(F(result.storedCold.flows), "111100", "the heat pump heats");
+  assert.equal(F(result.storedCold.rails), "00111100", "and the circuit draws the cold it stored");
+  assert.deepEqual(pageErrors, []);
+});
