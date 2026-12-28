@@ -1825,8 +1825,14 @@ function drawPipe(scene, options) {
   scene.add(() => {
     const hass = scene.hass();
     const colored = scene.config.temperature_colors !== false;
-    const cFrom = colored ? tempColor(tempCelsius(hass, options.from)) : null;
-    const cTo = colored ? tempColor(tempCelsius(hass, options.to)) : null;
+    // `from` and `to` may also be resolvers: a pipe whose water comes from one
+    // tank or the other, decided per update (#74).
+    const cFrom = colored
+      ? tempColor(tempCelsius(hass, typeof options.from === "function" ? options.from(hass) : options.from))
+      : null;
+    const cTo = colored
+      ? tempColor(tempCelsius(hass, typeof options.to === "function" ? options.to(hass) : options.to))
+      : null;
     const start = cFrom || fallback;
     const end = cTo || start;
     setAttr(stopA, "stop-color", start);
@@ -7382,6 +7388,7 @@ function drawHeatPumpTemperatures(scene, config, unit, tank) {
  * beyond it.
  */
 function drawSpine(scene, options) {
+  if (options.entries) return drawManifold(scene, options);
   const { x, sourceY, role, part, segment, at, from, to } = options;
   const running = (items) => (hass) => items.some((item) => item.running(hass));
   let startY = sourceY;
@@ -7403,6 +7410,67 @@ function drawSpine(scene, options) {
     }
     startY = endY;
   });
+}
+
+/**
+ * A rail with more than one entry (#74): the heating storage and the cooling
+ * buffer both feed it, each at its own port. The rail is a manifold - a
+ * stretch between two consecutive points, an entry or a branch, carries water
+ * only for a consumer whose way from the entry that serves it crosses that
+ * stretch, and only while that consumer runs. Its colour is the source side's
+ * of the crosser whose branch lies nearest to the stretch, and its dots run
+ * the way the water does. `entries` are `{ y, serves(item, hass) }`;
+ * `from(item, hass)` and `to(item, hass)` name the two ends' colours, the
+ * source first - the tank for a flow, the consumer for a return.
+ */
+function drawManifold(scene, options) {
+  const { x, role, part, segment, items, at, entries, from, to } = options;
+  // One consumer's way: from the entry that serves it to its branch.
+  const way = (item, hass) => {
+    const entry = entries.find((candidate) => candidate.serves(item, hass));
+    const end = at(item);
+    return entry ? { lo: Math.min(entry.y, end), hi: Math.max(entry.y, end), entryY: entry.y, end } : null;
+  };
+  const through = (lo, hi) => (hass) =>
+    items
+      .map((item) => ({ item, way: way(item, hass) }))
+      .filter(({ way }) => way && way.lo <= lo + 0.5 && way.hi >= hi - 0.5);
+  const levels = [...new Set([...entries.map((entry) => entry.y), ...items.map(at)])].sort((a, b) => a - b);
+  for (let index = 0; index < levels.length - 1; index++) {
+    const lo = levels[index];
+    const hi = levels[index + 1];
+    if (hi - lo < 1) continue;
+    const crossing = through(lo, hi);
+    const nearest = (hass) =>
+      crossing(hass).sort((a, b) => Math.abs(at(a.item) - lo) - Math.abs(at(b.item) - lo))[0];
+    const firstRunning = (hass) => crossing(hass).find(({ item }) => item.running(hass));
+    drawPipe(scene, {
+      points: [
+        [x, lo],
+        [x, hi],
+      ],
+      role,
+      part,
+      segment,
+      from: (hass) => {
+        const one = nearest(hass);
+        return one ? from(one.item, hass) : null;
+      },
+      to: to
+        ? (hass) => {
+            const one = nearest(hass);
+            return one ? to(one.item, hass) : undefined;
+          }
+        : undefined,
+      active: (hass) => crossing(hass).some(({ item }) => item.running(hass)),
+      // Water runs from the source to the sink: an entry for a flow, the
+      // consumer for a return. The path is drawn top to bottom.
+      reverse: (hass) => {
+        const one = firstRunning(hass);
+        return one ? (role === "return" ? one.way.end > one.way.entryY : one.way.entryY > one.way.end) : false;
+      },
+    });
+  }
 }
 
 /**
@@ -8277,6 +8345,8 @@ function buildScene(card) {
       tap_action: coldCfg.tap_action,
     });
     drawn.group.setAttribute("data-part", "cooling-buffer");
+    // Cold settles: while the buffer charges, its bubbles sink instead of rising.
+    scene.add(() => drawn.group.classList.toggle("hpfc-cooling", chargesCold(scene.hass())));
   }
 
   consumers.forEach((item) => {
@@ -8289,6 +8359,21 @@ function buildScene(card) {
     item.running = drawn.running;
     item.inletY = item.y + 40;
     item.outletY = item.y + item.h - 30;
+    // Which tank a consumer draws from (#74), decided per update: the cooling
+    // buffer while a circuit draws cold, the heating storage otherwise. Hot
+    // water never draws cold.
+    item.drawsCold =
+      cooling && item.kind === "circuit"
+        ? circuitDrawsCold(scene, item.cfg, drawn.running, drawn.cooling, config.cooling_buffer)
+        : () => false;
+    item.flowSource = (hass) =>
+      item.drawsCold(hass) ? coldTopOf(config.cooling_buffer) : config.buffer ? config.buffer.top : config.heatpump.flow_temp;
+    item.returnSink = (hass) =>
+      item.drawsCold(hass)
+        ? coldBottomOf(config.cooling_buffer)
+        : config.buffer
+          ? config.buffer.bottom
+          : config.heatpump.return_temp;
   });
 
   // ---- pipes ------------------------------------------------------------
@@ -8504,6 +8589,10 @@ function buildScene(card) {
 
   // distribution spines and branches
   if (config.buffer && railConsumers.length) {
+    // A trunk moves while any rail consumer draws from its tank (#74).
+    const supplies = (cold) => (hass) =>
+      railConsumers.some((item) => item.running(hass) && item.drawsCold(hass) === cold);
+    const firstOf = (cold) => (hass) => railConsumers.find((item) => item.drawsCold(hass) === cold);
     drawPipe(scene, {
       points: [
         [tankRight, railFlowY],
@@ -8512,7 +8601,7 @@ function buildScene(card) {
       role: "flow",
       part: "flow-trunk",
       from: config.buffer.top,
-      active: anyConsumer,
+      active: supplies(false),
     });
     drawPipe(scene, {
       points: [
@@ -8521,10 +8610,40 @@ function buildScene(card) {
       ],
       role: "return",
       part: "return-trunk",
-      from: returnOf(railConsumers[0]),
+      from: (hass) => {
+        const item = firstOf(false)(hass);
+        return item ? returnOf(item) : config.buffer.bottom;
+      },
       to: config.buffer.bottom,
-      active: anyConsumer,
+      active: supplies(false),
     });
+    if (cooling) {
+      const coldRight = bufX + G.buffer.w;
+      drawPipe(scene, {
+        points: [
+          [coldRight, coldFlowY],
+          [flowRailX, coldFlowY],
+        ],
+        role: "flow",
+        part: "flow-trunk-cold",
+        from: coldTopOf(config.cooling_buffer),
+        active: supplies(true),
+      });
+      drawPipe(scene, {
+        points: [
+          [returnRailX, coldReturnY],
+          [coldRight, coldReturnY],
+        ],
+        role: "return",
+        part: "return-trunk-cold",
+        from: (hass) => {
+          const item = firstOf(true)(hass);
+          return item ? returnOf(item) : coldBottomOf(config.cooling_buffer);
+        },
+        to: coldBottomOf(config.cooling_buffer),
+        active: supplies(true),
+      });
+    }
   }
 
   // A distributor can have consumers above and below the source connection,
@@ -8551,48 +8670,78 @@ function buildScene(card) {
     (item) => item.outletY
   );
 
-  drawSpine(scene, {
-    x: flowRailX,
-    sourceY: railFlowY,
-    role: "flow",
-    part: "flow-spine",
-    segment: "upper",
-    items: flowAbove,
-    at: (item) => item.inletY,
-    from: () => railFlow,
-  });
-  drawSpine(scene, {
-    x: flowRailX,
-    sourceY: railFlowY,
-    role: "flow",
-    part: "flow-spine",
-    segment: "lower",
-    items: flowBelow,
-    at: (item) => item.inletY,
-    from: () => railFlow,
-  });
-  drawSpine(scene, {
-    x: returnRailX,
-    sourceY: bufferReturnY,
-    role: "return",
-    part: "return-spine",
-    segment: "upper",
-    items: returnAbove,
-    at: (item) => item.outletY,
-    from: returnOf,
-    to: () => railReturn,
-  });
-  drawSpine(scene, {
-    x: returnRailX,
-    sourceY: bufferReturnY,
-    role: "return",
-    part: "return-spine",
-    segment: "lower",
-    items: returnBelow,
-    at: (item) => item.outletY,
-    from: returnOf,
-    to: () => railReturn,
-  });
+  if (cooling) {
+    // Two tanks feed the rails (#74): a stretch moves only for a running
+    // consumer whose way from its tank's port crosses it.
+    drawSpine(scene, {
+      x: flowRailX,
+      role: "flow",
+      part: "flow-spine",
+      items: railConsumers,
+      at: (item) => item.inletY,
+      entries: [
+        { y: railFlowY, serves: (item, hass) => !item.drawsCold(hass) },
+        { y: coldFlowY, serves: (item, hass) => item.drawsCold(hass) },
+      ],
+      from: (item, hass) => item.flowSource(hass),
+    });
+    drawSpine(scene, {
+      x: returnRailX,
+      role: "return",
+      part: "return-spine",
+      items: railConsumers,
+      at: (item) => item.outletY,
+      entries: [
+        { y: bufferReturnY, serves: (item, hass) => !item.drawsCold(hass) },
+        { y: coldReturnY, serves: (item, hass) => item.drawsCold(hass) },
+      ],
+      from: (item) => returnOf(item),
+      to: (item, hass) => item.returnSink(hass),
+    });
+  } else {
+    drawSpine(scene, {
+      x: flowRailX,
+      sourceY: railFlowY,
+      role: "flow",
+      part: "flow-spine",
+      segment: "upper",
+      items: flowAbove,
+      at: (item) => item.inletY,
+      from: () => railFlow,
+    });
+    drawSpine(scene, {
+      x: flowRailX,
+      sourceY: railFlowY,
+      role: "flow",
+      part: "flow-spine",
+      segment: "lower",
+      items: flowBelow,
+      at: (item) => item.inletY,
+      from: () => railFlow,
+    });
+    drawSpine(scene, {
+      x: returnRailX,
+      sourceY: bufferReturnY,
+      role: "return",
+      part: "return-spine",
+      segment: "upper",
+      items: returnAbove,
+      at: (item) => item.outletY,
+      from: returnOf,
+      to: () => railReturn,
+    });
+    drawSpine(scene, {
+      x: returnRailX,
+      sourceY: bufferReturnY,
+      role: "return",
+      part: "return-spine",
+      segment: "lower",
+      items: returnBelow,
+      at: (item) => item.outletY,
+      from: returnOf,
+      to: () => railReturn,
+    });
+  }
 
   consumers.forEach((item) => {
     const part = item.kind === "dhw" ? "dhw" : `circuit-${item.number}`;
@@ -8685,7 +8834,8 @@ function buildScene(card) {
         ],
         role: "flow",
         part: `flow-${part}`,
-        from: config.buffer ? config.buffer.top : config.heatpump.flow_temp,
+        // the tank the consumer draws from, where there are two (#74)
+        from: cooling ? (hass) => item.flowSource(hass) : config.buffer ? config.buffer.top : config.heatpump.flow_temp,
         to: item.cfg.flow_temp || item.cfg.temp,
         active: item.running,
       });
@@ -8697,7 +8847,7 @@ function buildScene(card) {
         role: "return",
         part: `return-${part}`,
         from: returnOf(item),
-        to: config.buffer ? config.buffer.bottom : config.heatpump.return_temp,
+        to: cooling ? (hass) => item.returnSink(hass) : config.buffer ? config.buffer.bottom : config.heatpump.return_temp,
         active: item.running,
       });
     }
@@ -9143,6 +9293,8 @@ ha-card.hpfc-has-title { padding-top: 4px; }
 /* tank charging shimmer and the dripping tap ----------------------------- */
 .hpfc-bubbles circle { fill: #ffffff; opacity: 0; }
 .hpfc-bubbles.hpfc-on circle { animation: hpfc-rise 2.6s ease-out infinite; }
+/* A cooling buffer charges with cold, which settles: its bubbles sink (#74). */
+.hpfc-tank.hpfc-cooling .hpfc-bubbles circle { animation-direction: reverse; }
 .hpfc-drops circle { fill: #38bdf8; opacity: 0; }
 .hpfc-drops.hpfc-on circle { animation: hpfc-drop 1.4s linear infinite; }
 @keyframes hpfc-drop {

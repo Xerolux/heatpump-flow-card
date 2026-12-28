@@ -8311,3 +8311,109 @@ test("a cooling buffer stacks under the heating storage and the heat pump feeds 
   assert.equal(result.withoutBuffer.cooling, false);
   assert.deepEqual(pageErrors, []);
 });
+
+test("the rails carry each consumer's water from the tank it draws from (#74)", async () => {
+  await page.goto(`${previewUrl}?layout=full`);
+  const result = await page.evaluate(
+    ({ mount, plant, states }) => {
+      const mountCard = (0, eval)(mount);
+      const read = (patch, extra) => {
+        const view = mountCard({ ...plant, ...patch }, { ...states, ...(extra || {}) });
+        const root = view.card.shadowRoot;
+        const groups = (part) => [...root.querySelectorAll(`.hpfc-pipe-group[data-part="${part}"]`)];
+        const first = (part) => groups(part)[0];
+        // A pipe's colour is the first stop of its gradient, which lives in the defs.
+        const colour = (part) => {
+          if (!first(part)) return null;
+          const id = first(part).querySelector(".hpfc-pipe").getAttribute("stroke").slice(5, -1);
+          return root.querySelector(`#${id} stop`).getAttribute("stop-color");
+        };
+        const flowing = (part) => (first(part) ? !first(part).classList.contains("hpfc-stopped") : null);
+        const anyFlowing = (part) => groups(part).some((group) => !group.classList.contains("hpfc-stopped"));
+        const cold = root.querySelector('.hpfc-nodes > .hpfc-tank[data-part="cooling-buffer"]');
+        const out = {
+          ...view.out,
+          // [hot trunk, hot return trunk, cold trunk, cold return trunk, circuit flow, circuit return, dhw flow, dhw return]
+          rails: ["flow-trunk", "return-trunk", "flow-trunk-cold", "return-trunk-cold", "flow-circuit-1", "return-circuit-1", "flow-dhw", "return-dhw"].map(flowing),
+          spines: [anyFlowing("flow-spine"), anyFlowing("return-spine")],
+          circuitColour: colour("flow-circuit-1"),
+          hotTrunkColour: colour("flow-trunk"),
+          coldTrunkColour: colour("flow-trunk-cold"),
+          tankCooling: cold.classList.contains("hpfc-cooling"),
+        };
+        view.dispose();
+        return out;
+      };
+      const off = (entity) => ({ [entity]: { state: "off", attributes: {} } });
+      const on = (entity) => ({ [entity]: { state: "on", attributes: {} } });
+      return {
+        // The heat pump cools into the buffer, the circuit draws it, nobody draws heat.
+        coolingIntoCold: read({}),
+        // The issue's case: hot water is being made through the changeover
+        // valve while the circuit draws the cold it stored.
+        storedCold: read(
+          { heatpump: { ...plant.heatpump, cooling: undefined, status: "sensor.hp_active_mode" }, dhw: { ...plant.dhw, changeover_valve: "binary_sensor.dhw_valve" } },
+          on("binary_sensor.dhw_valve")
+        ),
+        // A cooling request with the circuit's pump standing still.
+        circuitOff: read({}, off("binary_sensor.cooling_circuit_pump")),
+        circuitHeating: read({}, { "select.cooling_circuit_mode": { state: "heat", attributes: {} } }),
+        ownPump: read(
+          { circuits: [{ ...plant.circuits[0], mode: undefined, cooling_pump: "binary_sensor.circuit_draws_cold" }] },
+          off("binary_sensor.circuit_draws_cold")
+        ),
+        tankPump: read(
+          { circuits: [{ ...plant.circuits[0], mode: undefined }], cooling_buffer: { ...plant.cooling_buffer, pump: "binary_sensor.cooling_pump" } },
+          off("binary_sensor.cooling_pump")
+        ),
+        noCoolingSignal: read(
+          { heatpump: { ...plant.heatpump, cooling: undefined }, circuits: [{ ...plant.circuits[0], mode: undefined }] },
+          off("binary_sensor.hp_cooling")
+        ),
+        explicitCharging: read(
+          { cooling_buffer: { ...plant.cooling_buffer, charging: "binary_sensor.hp_valve_cooling" } },
+          { ...off("binary_sensor.hp_cooling"), ...on("binary_sensor.hp_valve_cooling") }
+        ),
+      };
+    },
+    { mount: MOUNT_COOLING_CARD_SOURCE, plant: COOLING_PLANT, states: COOLING_STATES }
+  );
+  const F = (list) => list.map((on) => (on ? 1 : 0)).join("");
+
+  // The heat pump cools into the buffer and the circuit draws it: the cold
+  // trunk moves, the hot one stands still, the buffer charges.
+  assert.equal(F(result.coolingIntoCold.rails), "00111100", "cold trunk and circuit branches move, nothing hot");
+  assert.deepEqual(result.coolingIntoCold.spines, [true, true]);
+  assert.equal(result.coolingIntoCold.tankCooling, true, "the cooling buffer charges - its bubbles sink");
+  assert.equal(result.coolingIntoCold.circuitColour, result.coolingIntoCold.coldTrunkColour, "the branch is the cooling buffer's colour");
+
+  // The issue's case: the changeover valve sends the heat pump to the hot
+  // water, so the storage is charged and the hot water drawn from it - while
+  // the circuit's branch still comes from the cooling buffer. Nothing joins
+  // the two tanks, and nothing charges the cold one.
+  const stored = result.storedCold;
+  assert.equal(F(stored.flows), "111100", "the heat pump heats, it does not charge the cooling buffer");
+  assert.equal(F(stored.rails), "11111111", "hot water from the storage, cold water from the buffer");
+  assert.equal(stored.tankCooling, false, "nothing charges the cooling buffer now");
+  assert.equal(stored.circuitColour, stored.coldTrunkColour, "the circuit's branch is the cooling buffer's colour");
+  assert.notEqual(stored.circuitColour, stored.hotTrunkColour, "and not the storage's");
+
+  // A cooling request with the circuit's pump standing still moves nothing.
+  assert.equal(F(result.circuitOff.rails), "00000000");
+  assert.deepEqual(result.circuitOff.spines, [false, false]);
+  // The same circuit heating draws from the storage instead.
+  assert.equal(F(result.circuitHeating.rails), "11001100", "the hot trunk moves, the cold one stands still");
+  assert.equal(result.circuitHeating.circuitColour, result.circuitHeating.hotTrunkColour, "the branch is the storage's colour");
+  assert.equal(result.circuitHeating.tankCooling, true, "the two decisions are independent: the heat pump still charges the buffer");
+  // A circuit's own signal beats its mode; so does the tank's pump; without
+  // any cooling signal nothing draws cold.
+  for (const key of ["ownPump", "tankPump", "noCoolingSignal"]) {
+    assert.equal(F(result[key].rails), "11001100", key);
+    assert.equal(result[key].circuitColour, result[key].hotTrunkColour, key);
+  }
+  // An explicit charging signal charges the buffer while the plant does not say it cools.
+  assert.equal(result.explicitCharging.flows[4], true, "the cold branch moves on the valve's word");
+  assert.equal(result.explicitCharging.tankCooling, true);
+  assert.equal(F(result.explicitCharging.rails), "00111100");
+  assert.deepEqual(pageErrors, []);
+});
