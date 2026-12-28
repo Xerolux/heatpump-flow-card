@@ -8474,3 +8474,62 @@ test("the narrow scene stacks the cooling buffer under the storage too (#74)", a
   assert.equal(F(result.storedCold.rails), "00111100", "and the circuit draws the cold it stored");
   assert.deepEqual(pageErrors, []);
 });
+
+test("the editor offers the cooling buffer and keeps it (#74)", async () => {
+  await page.goto(`${previewUrl}?layout=full`);
+  const result = await page.evaluate((plant) => {
+    const editor = document.createElement("heatpump-flow-card-editor");
+    editor.setConfig(plant);
+    editor.hass = window.makeHass("de");
+    const data = editor._toData(plant);
+    const schema = editor._schema(data, editor._texts);
+    const section = schema.find((row) => row.name === "cooling_buffer");
+    const toggle = schema.find((row) => row.name === "show_cooling_buffer");
+    const circuitRow = schema
+      .find((row) => row.name === "circuit_1")
+      .schema.find((row) => row.name === "cooling_pump");
+    const roundTrip = editor._toConfig(data);
+    const plain = editor._toData({ ...plant, cooling_buffer: undefined });
+    const plainSchema = editor._schema(plain, editor._texts);
+    const noBuffer = editor._toData({ ...plant, buffer: false });
+    const noBufferSchema = editor._schema(noBuffer, editor._texts);
+    const noBufferConfig = editor._toConfig(noBuffer);
+    return {
+      shown: data.show_cooling_buffer,
+      sectionTitle: section && section.title,
+      fields: section && section.schema.find((row) => row.type === "grid").schema.map((row) => row.name),
+      toggle: toggle && { label: editor._texts[toggle.name], description: toggle.description },
+      circuitLabel: circuitRow && editor._texts[circuitRow.name],
+      roundTrip: roundTrip.cooling_buffer,
+      circuit: roundTrip.circuits[0].cooling_pump,
+      plain: {
+        shown: plain.show_cooling_buffer,
+        section: Boolean(plainSchema.find((row) => row.name === "cooling_buffer")),
+        toggle: Boolean(plainSchema.find((row) => row.name === "show_cooling_buffer")),
+        circuitRow: Boolean(plainSchema.find((row) => row.name === "circuit_1").schema.find((row) => row.name === "cooling_pump")),
+        written: "cooling_buffer" in editor._toConfig(plain),
+      },
+      noBuffer: {
+        shown: noBuffer.show_cooling_buffer,
+        section: Boolean(noBufferSchema.find((row) => row.name === "cooling_buffer")),
+        written: "cooling_buffer" in noBufferConfig,
+      },
+    };
+  }, {
+    ...COOLING_PLANT,
+    circuits: [{ ...COOLING_PLANT.circuits[0], cooling_pump: "binary_sensor.circuit_draws_cold" }],
+  });
+  assert.equal(result.shown, true);
+  assert.equal(result.sectionTitle, "Kühlpuffer");
+  assert.deepEqual(result.fields, ["top", "middle", "bottom", "temp", "charging", "pump"]);
+  assert.equal(result.toggle.label, "Kühlpuffer anzeigen");
+  assert.ok(result.toggle.description.length > 20, "the switch says what the tank does");
+  assert.equal(result.circuitLabel, "Entnimmt dem Kühlpuffer");
+  assert.deepEqual(result.roundTrip, COOLING_PLANT.cooling_buffer);
+  assert.equal(result.circuit, "binary_sensor.circuit_draws_cold");
+  // A card without a cooling buffer does not gain one, and is not offered the rows.
+  assert.deepEqual(result.plain, { shown: false, section: false, toggle: true, circuitRow: false, written: false });
+  // Without a storage there is nothing to stand beside.
+  assert.deepEqual(result.noBuffer, { shown: false, section: false, written: false });
+  assert.deepEqual(pageErrors, []);
+});

@@ -6918,7 +6918,7 @@ function resolvePreset(name, hass) {
 /** A preset's configuration under the YAML's: what the YAML says wins, field by field. */
 function mergePreset(resolved, raw) {
   const merged = { ...resolved, ...raw };
-  for (const key of ["heatpump", "buffer", "dhw", "pv", "solar", "wood_stove"]) {
+  for (const key of ["heatpump", "buffer", "dhw", "pv", "solar", "wood_stove", "cooling_buffer"]) {
     if (resolved[key] && raw[key] && typeof raw[key] === "object") {
       merged[key] = { ...resolved[key], ...raw[key] };
     }
@@ -6943,7 +6943,7 @@ function buildDiagnosticReport(config, hass, extra) {
   lines.push(`Home Assistant ${version}; language ${more.language || "unknown"}`);
   lines.push(`Layout: ${config.layout}${more.viewBox ? `, drawing ${more.viewBox}` : ""}`);
   lines.push(
-    `Sections: ${["buffer", "dhw", "pv", "solar", "wood_stove"].map((key) => `${key} ${config[key] ? "on" : "off"}`).join(", ")}; circuits ${config.circuits.length}`
+    `Sections: ${["buffer", "dhw", "pv", "solar", "wood_stove", "cooling_buffer"].map((key) => `${key} ${config[key] ? "on" : "off"}`).join(", ")}; circuits ${config.circuits.length}`
   );
   if (config.dhw) {
     const valve = config.dhw.changeover_valve && config.dhw.changeover_valve.entity;
@@ -6953,6 +6953,7 @@ function buildDiagnosticReport(config, hass, extra) {
   }
   if (config.buffer && config.buffer.combined) lines.push("Buffer: a combined storage");
   if (config.buffer && config.buffer.separator) lines.push("Buffer: a hydraulic separator");
+  if (config.cooling_buffer) lines.push("Cooling buffer: a second tank beside the storage");
   lines.push(`Timeline: ${config.timeline ? "on" : "off"}`);
   const sourceKind = heatSourceKind(config);
   lines.push(
@@ -6984,7 +6985,7 @@ function buildDiagnosticReport(config, hass, extra) {
       lines.push(`  ${field}: ${text}`);
     }
   };
-  for (const key of ["heatpump", "buffer", "dhw", "pv", "solar", "wood_stove"]) {
+  for (const key of ["heatpump", "buffer", "dhw", "pv", "solar", "wood_stove", "cooling_buffer"]) {
     if (config[key]) list(key, config[key]);
   }
   config.circuits.forEach((circuit, index) => {
@@ -7116,6 +7117,7 @@ function collectWatched(config) {
     config.buffer,
     config.dhw,
     config.wood_stove,
+    config.cooling_buffer,
     ...config.circuits,
   ];
   for (const section of sections) {
@@ -10417,6 +10419,12 @@ const EDITOR_TEXTS = {
     buffer_combined: "Combined storage",
     buffer_combined_on: "One tank for hot water and heating: the hot water lives in the buffer's top zone, and the hot water section describes that zone.",
     buffer_separator: "Hydraulic separator",
+    show_cooling_buffer: "Show cooling buffer",
+    cooling_buffer: "Cooling buffer",
+    cooling_buffer_on:
+      "A second tank for chilled water beside the heating storage: the heat pump charges it while it cools, and a circuit draws from it while it cools too.",
+    charging: "Charging (heat pump → cooling buffer)",
+    cooling_pump: "Draws from the cooling buffer",
     buffer_separator_on: "No storage, a slim vessel that only decouples the heat pump from the circuits: its water is the heat pump's flow at the top and return at the bottom.",
     dhw: "Domestic hot water",
     pv: "Photovoltaics",
@@ -10577,6 +10585,12 @@ const EDITOR_TEXTS = {
     buffer_combined: "Kombispeicher",
     buffer_combined_on: "Ein Speicher für Warmwasser und Heizung: Das Warmwasser liegt in der oberen Zone des Pufferspeichers, der Warmwasser-Abschnitt beschreibt diese Zone.",
     buffer_separator: "Hydraulikweiche",
+    show_cooling_buffer: "Kühlpuffer anzeigen",
+    cooling_buffer: "Kühlpuffer",
+    cooling_buffer_on:
+      "Ein zweiter Tank für Kaltwasser neben dem Heizspeicher: Die Wärmepumpe lädt ihn, während sie kühlt, und ein Heizkreis entnimmt ihm Wasser, während er kühlt.",
+    charging: "Laden (Wärmepumpe → Kühlpuffer)",
+    cooling_pump: "Entnimmt dem Kühlpuffer",
     buffer_separator_on: "Kein Speicher, ein schlankes Gefäß, das nur die Wärmepumpe von den Heizkreisen entkoppelt: sein Wasser ist der Vorlauf der Wärmepumpe oben, der Rücklauf unten.",
     dhw: "Warmwasser",
     pv: "Photovoltaik",
@@ -10737,6 +10751,12 @@ const EDITOR_TEXTS = {
     buffer_combined: "Ballon combiné",
     buffer_combined_on: "Un seul ballon pour l'eau chaude et le chauffage : l'eau chaude occupe la zone supérieure du ballon tampon, et la section eau chaude sanitaire décrit cette zone.",
     buffer_separator: "Séparateur hydraulique",
+    show_cooling_buffer: "Afficher le ballon de froid",
+    cooling_buffer: "Ballon de froid",
+    cooling_buffer_on:
+      "Un second ballon d'eau glacée à côté du ballon de chauffage : la pompe à chaleur le charge pendant qu'elle refroidit, et un circuit y puise pendant qu'il refroidit aussi.",
+    charging: "Charge (pompe à chaleur → ballon de froid)",
+    cooling_pump: "Puise dans le ballon de froid",
     buffer_separator_on: "Pas de stockage : un vase mince qui ne fait que découpler la pompe à chaleur des circuits ; son eau est le départ de la pompe à chaleur en haut, le retour en bas.",
     dhw: "Eau chaude sanitaire",
     pv: "Photovoltaïque",
@@ -10897,6 +10917,12 @@ const EDITOR_TEXTS = {
     buffer_combined: "Puffer combinato",
     buffer_combined_on: "Un solo serbatoio per acqua calda e riscaldamento: l'acqua calda sta nella zona superiore del puffer, e la sezione acqua calda sanitaria descrive quella zona.",
     buffer_separator: "Separatore idraulico",
+    show_cooling_buffer: "Mostra il puffer di raffreddamento",
+    cooling_buffer: "Puffer di raffreddamento",
+    cooling_buffer_on:
+      "Un secondo serbatoio di acqua fredda accanto al puffer di riscaldamento: la pompa di calore lo carica mentre raffredda, e un circuito attinge da esso mentre raffredda a sua volta.",
+    charging: "Carica (pompa di calore → puffer di raffreddamento)",
+    cooling_pump: "Attinge dal puffer di raffreddamento",
     buffer_separator_on: "Nessun accumulo: un vaso sottile che sola la pompa di calore dai circuiti; la sua acqua è il mandato della pompa di calore in alto, il ritorno in basso.",
     dhw: "Acqua calda sanitaria",
     pv: "Fotovoltaico",
@@ -11057,6 +11083,12 @@ const EDITOR_TEXTS = {
     buffer_combined: "Gecombineerd vat",
     buffer_combined_on: "Eén vat voor warm water en verwarming: het warm water zit in de bovenste zone van het buffervat, en het warmwateronderdeel beschrijft die zone.",
     buffer_separator: "Hydraulische scheider",
+    show_cooling_buffer: "Koelbuffervat tonen",
+    cooling_buffer: "Koelbuffervat",
+    cooling_buffer_on:
+      "Een tweede tank voor koud water naast de verwarmingsbuffer: de warmtepomp laadt hem terwijl ze koelt, en een circuit put uit hem terwijl het ook koelt.",
+    charging: "Laden (warmtepomp → koelbuffervat)",
+    cooling_pump: "Put uit het koelbuffervat",
     buffer_separator_on: "Geen opslag: een slank vat dat alleen de warmtepomp van de kringen ontkoppelt; zijn water is de aanvoer van de warmtepomp boven, het retour onder.",
     dhw: "Warm tapwater",
     pv: "Zonnepanelen",
@@ -11217,6 +11249,12 @@ const EDITOR_TEXTS = {
     buffer_combined: "Zasobnik łączony",
     buffer_combined_on: "Jeden zasobnik dla ciepłej wody i ogrzewania: ciepła woda znajduje się w górnej strefie zasobnika buforowego, a sekcja ciepłej wody opisuje tę strefę.",
     buffer_separator: "Separator hydrauliczny",
+    show_cooling_buffer: "Pokaż bufor chłodniczy",
+    cooling_buffer: "Bufor chłodniczy",
+    cooling_buffer_on:
+      "Drugi zbiornik na schłodzoną wodę obok zasobnika grzewczego: pompa ciepła ładuje go, gdy chłodzi, a obieg pobiera z niego wodę, gdy również chłodzi.",
+    charging: "Ładowanie (pompa ciepła → bufor chłodniczy)",
+    cooling_pump: "Pobiera z bufora chłodniczego",
     buffer_separator_on: "Bez magazynowania: smukłe naczynie, które tylko oddziela pompę ciepła od obiegów; jego woda to zasilanie pompy u góry, powrót na dole.",
     dhw: "Ciepła woda użytkowa",
     pv: "Fotowoltaika",
@@ -11380,6 +11418,12 @@ const EDITOR_TEXTS = {
     buffer_combined: "Kombinovaná nádrž",
     buffer_combined_on: "Jedna nádrž pro teplou vodu i topení: teplá voda je v horní zóně nádrže a sekce teplé vody tuto zónu popisuje.",
     buffer_separator: "Hydraulický oddělovač",
+    show_cooling_buffer: "Zobrazit chladicí buffer",
+    cooling_buffer: "Chladicí buffer",
+    cooling_buffer_on:
+      "Druhá nádrž na chlazenou vodu vedle topinné nádrže: tepelné čerpadlo ji nabíjí, když chladí, a okruh z ní čerpá, když také chladí.",
+    charging: "Nabíjení (tepelné čerpadlo → chladicí buffer)",
+    cooling_pump: "Čerpá z chladicího bufferu",
     buffer_separator_on: "Bez akumulace, štíhlá nádoba, která pouze hydraulicky odděluje tepelné čerpadlo od okruhů: její voda je přívod z čerpadla nahoře a zpátečka dole.",
     dhw: "Teplá voda",
     pv: "Fotovoltaika",
@@ -11550,6 +11594,7 @@ const EDITOR_SECTIONS = {
   pv: ["power", "battery", "battery_power", "grid_power", "wallbox", "house", "grid"],
   solar: ["collector_temp", "pump", "yield", "return_temp", "flow_temp"],
   wood_stove: ["state_entity", "status", "flow_temp", "return_temp"],
+  cooling_buffer: ["top", "middle", "bottom", "temp", "charging", "pump"],
 };
 const EDITOR_CIRCUIT_FIELDS = [
   "flow_temp",
@@ -11573,6 +11618,7 @@ const SECTION_ICONS = {
   pellet: "mdi:fire",
   district: "mdi:home-city",
   buffer: "mdi:storage-tank",
+  cooling_buffer: "mdi:snowflake",
   dhw: "mdi:water-boiler",
   pv: "mdi:solar-power-variant",
   solar: "mdi:solar-panel",
@@ -11701,7 +11747,9 @@ class HeatpumpFlowCardEditor extends HTMLElement {
       ),
       fan: data.heatpump.fan !== undefined,
       kind: data.heatpump.kind,
-      shows: ["buffer", "dhw", "pv", "solar", "wood_stove"].map((key) => Boolean(data[`show_${key}`])),
+      shows: ["buffer", "dhw", "pv", "solar", "wood_stove", "cooling_buffer"].map((key) =>
+        Boolean(data[`show_${key}`])
+      ),
       preserved: Object.keys(this._preserved).sort(),
       circuits: data.circuit_count || 0,
       rooms: Array.from({ length: data.circuit_count || 0 }, (_, index) => data[`circuit_${index + 1}`].rooms_count || 0),
@@ -11885,8 +11933,16 @@ class HeatpumpFlowCardEditor extends HTMLElement {
       },
     ];
 
-    for (const key of ["buffer", "dhw", "pv", "solar", "wood_stove"]) {
-      schema.push({ name: `show_${key}`, selector: { boolean: {} } });
+    for (const key of ["buffer", "dhw", "pv", "solar", "wood_stove", "cooling_buffer"]) {
+      // The cooling buffer stands beside the heating storage (#74): nothing
+      // to show while the storage is switched off, and its switch says what
+      // the tank does.
+      if (key === "cooling_buffer" && !data.show_buffer) continue;
+      schema.push(
+        key === "cooling_buffer"
+          ? { name: `show_${key}`, selector: { boolean: {} }, description: texts.cooling_buffer_on }
+          : { name: `show_${key}`, selector: { boolean: {} } }
+      );
       if (data[`show_${key}`]) {
         schema.push({
           name: key,
@@ -11926,6 +11982,11 @@ class HeatpumpFlowCardEditor extends HTMLElement {
             schema: EDITOR_CIRCUIT_FIELDS.map((field) => ({ name: field, selector: { entity: {} } })),
           },
           { name: "target_bar", selector: { boolean: {} } },
+          // Which tank a circuit draws from (#74) - a question only with a
+          // cooling buffer to draw from.
+          ...(data.show_buffer && data.show_cooling_buffer
+            ? [{ name: "cooling_pump", selector: entitySelector }]
+            : []),
           // The rooms of the circuit (#60): how many, then a line per room.
           { name: "rooms_count", selector: { number: { min: 0, max: MAX_ROOMS, step: 1, mode: "box" } } },
           ...Array.from({ length: Math.min(data[`circuit_${index}`].rooms_count || 0, MAX_ROOMS) }, (_, room) => ({
@@ -12001,12 +12062,14 @@ class HeatpumpFlowCardEditor extends HTMLElement {
     if (data.heatpump.fan !== undefined) data.heatpump.fan = data.heatpump.fan !== false;
     // What makes the heat is always shown, so it always has a value.
     data.heatpump.kind = heatSourceKind(config);
-    for (const key of ["buffer", "dhw", "pv", "solar", "wood_stove"]) {
+    for (const key of ["buffer", "dhw", "pv", "solar", "wood_stove", "cooling_buffer"]) {
       const raw = config[key];
       data[`show_${key}`] =
         raw === false || raw === null ? false : raw !== undefined ? true : preset.sections.includes(key);
       data[key] = simplify(typeof raw === "object" ? raw : {}, key);
     }
+    // A cooling buffer without a heating storage beside it (#74) is not shown.
+    data.show_cooling_buffer = data.show_cooling_buffer && data.show_buffer;
     // The hot water's source, spelled out: the form's select always has a value.
     data.dhw.source = config.dhw && config.dhw.source === "heatpump" ? "heatpump" : "buffer";
     // The type is always shown, so it always has a value.
@@ -12097,6 +12160,7 @@ class HeatpumpFlowCardEditor extends HTMLElement {
       "pv",
       "solar",
       "wood_stove",
+      "cooling_buffer",
       "circuits",
     ];
     const config = { ...this._config };
@@ -12155,9 +12219,10 @@ class HeatpumpFlowCardEditor extends HTMLElement {
     // fan belongs to the outdoor unit alone.
     if (heatSourceKind(config) === "heatpump") delete config.heatpump.kind;
     else delete config.heatpump.fan;
-    for (const key of ["buffer", "dhw", "pv", "solar", "wood_stove"]) {
+    for (const key of ["buffer", "dhw", "pv", "solar", "wood_stove", "cooling_buffer"]) {
       if (!data[`show_${key}`]) {
-        if (preset.sections.includes(key)) config[key] = false;
+        // No layout draws a cooling buffer, so its absence needs no word (#74).
+        if (key !== "cooling_buffer" && preset.sections.includes(key)) config[key] = false;
         continue;
       }
       config[key] = clean(data[key], key);
