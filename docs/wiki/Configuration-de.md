@@ -335,6 +335,12 @@ Wasser gezapft wird – drei Tropfen fallen im Takt darunter; über 0,5 l/min �
 oder `threshold` – zählt der Tank als laufend, während Wasser gezapft wird),
 `charge`, `heater`, `heater_power`.
 
+Die Kopfzeile des Panels trägt den Titel, danach den Modus-Chip und den
+Boost-Chip; sind beide Chips konfiguriert, wird die Verbraucherspalte um 24
+Pixel breiter, damit der Titel des Panels neben ihnen ganz bleibt
+(„Warmwasser“, „Warm water“). Ein eigener Name, der dann immer noch nicht
+passt, wird mit Auslassungspunkten gekürzt – frei bis an die Chips heran.
+
 Neben dem Tank zeigt das Panel `temp`, `target_temp`, `charge` und `pump` als
 Werte: drei, oder vier, wo das Panel breit genug ist.
 

@@ -306,7 +306,12 @@ along the lane to the tank on hot water, back towards the buffer on heating.
 | `charge` | Charge level |
 
 The panel shows `temp`, `target_temp`, `charge` and `pump` as readouts beside
-the tank: three, or four where the panel is wide enough.
+the tank: three, or four where the panel is wide enough. Its header carries
+the title, then the mode chip and the boost chip; where both chips are
+configured, the consumers' column takes 24 pixels more, so the panel's title
+keeps its word beside them - the German and the Dutch one are the longest of
+the card's own words. A name of your own that still does not fit is shortened
+with an ellipsis, short of the chips.
 
 **Hot water from the heat pump (#64).** Usually the buffer sits between the
 heat pump and everything it serves, and the hot-water tank hangs off the

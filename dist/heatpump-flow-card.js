@@ -6072,11 +6072,16 @@ function drawCircuit(scene, box, cfg) {
 function drawDhw(scene, box, cfg, options) {
   const opts = options || {};
   const texts = textsFor(scene.hass());
+  // What the header's right side takes: the status dot's room, then the mode
+  // chip and the boost chip with their gap - the title gets the rest, eight
+  // pixels short of the first chip.
+  const headerChips = (cfg.mode ? 114 : 0) + (cfg.boost ? 66 + (cfg.mode ? 8 : 0) : 0);
+  const headerRight = cfg.mode || cfg.boost ? 28 : 44;
   const group = drawPanel(scene, box, cfg.name || texts.dhw, {
     entity: cfg.entity,
     tap_action: cfg.tap_action,
     hold_action: cfg.hold_action,
-    titleWidth: box.w - 44 - (cfg.mode ? 126 : 0) - (cfg.boost ? 74 : 0),
+    titleWidth: box.w - 14 - 8 - headerChips - headerRight,
   });
   group.classList.add("hpfc-dhw");
 
@@ -8394,7 +8399,12 @@ function buildScene(card) {
     return buildNarrowScene(card, config);
   }
   const G = GEOMETRY;
-  const consumerWidth = config.dense ? 268 : 304;
+  // The hot water's header carries its title between its mode and its boost.
+  // Where both chips are there, the column takes the room the three need:
+  // German's "Warmwasser" was cut short to "Warmw…" beside them.
+  const hotWater = config.dhw || {};
+  const headerRoom = hotWater.mode && hotWater.mode.entity && hotWater.boost && hotWater.boost.entity ? 24 : 0;
+  const consumerWidth = (config.dense ? 268 : 304) + headerRoom;
   // A combined storage keeps its hot water in the tank's top zone: the
   // hot-water panel has no tank to grow, the tank does (#64).
   const combined = combinedStorage(config);

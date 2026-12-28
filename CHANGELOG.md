@@ -19,6 +19,16 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 Versions whose heading is not a link were never tagged on their own; their
 changes shipped with the next tagged release.
 
+## [Unreleased]
+
+### ⚠️ Upgrade notes
+
+- **Existing configurations keep working.** Only a hot water panel with both a mode and a boost chip gets a column 24 pixels wider; nothing else moves.
+
+### 🐛 Bugfixes
+
+- **The hot water's title beside mode and boost.** With both chips in the header, German's "Warmwasser" and Dutch's "Warm water" were cut short ("Warmw…"). The consumers' column now takes the room for both, and the title is fitted to the chips' exact edge; a name of your own is still shortened, short of the chips.
+
 ## [1.31.0] - 2026-12-28
 
 Draw a cold storage beside the heating storage, and let the IDM preset find every installation it is named in. Thanks to @dschense for the cooling buffer (#74).

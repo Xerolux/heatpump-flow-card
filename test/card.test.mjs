@@ -8325,6 +8325,66 @@ test("the editor offers heat curve fields and keeps them on a round-trip", async
   assert.deepEqual(pageErrors, []);
 });
 
+/* ---- the hot water's header: its title between its mode and its boost ---- */
+
+const MOUNT_HOT_WATER_HEADER = (lang, dhw, extra) => {
+  const host = document.createElement("div");
+  host.style.width = "900px";
+  const card = document.createElement("heatpump-flow-card");
+  card.setConfig({
+    type: "custom:heatpump-flow-card",
+    heatpump: { power: "sensor.wp_leistung" },
+    buffer: { top: "sensor.buffer_top" },
+    ...extra,
+    dhw: { entity: "water_heater.wp", temp: "sensor.dhw_top", target_temp: "number.dhw_soll", ...dhw },
+  });
+  card.hass = window.makeHass(lang);
+  host.appendChild(card);
+  document.body.appendChild(host);
+  const root = card.shadowRoot;
+  const panel = root.querySelector(".hpfc-dhw");
+  const pb = panel.querySelector("rect").getBBox();
+  const title = panel.querySelector(".hpfc-title");
+  const tb = title.getBBox();
+  const chips = [...panel.querySelectorAll(".hpfc-chip rect")].map((rect) => rect.getBBox());
+  const result = {
+    panelW: Math.round(pb.width),
+    width: Math.round(root.querySelector("svg.hpfc-svg").viewBox.baseVal.width),
+    title: title.textContent,
+    titleEnd: Math.round(tb.x + tb.width - pb.x),
+    firstChip: Math.round(Math.min(...chips.map((chip) => chip.x)) - pb.x),
+  };
+  host.remove();
+  return result;
+};
+
+test("the hot water's title keeps its word beside its mode and its boost", async () => {
+  await page.goto(`${previewUrl}?layout=dual`);
+  const mount = (lang, dhw, extra) =>
+    page.evaluate(`(${MOUNT_HOT_WATER_HEADER})(${JSON.stringify(lang)}, ${JSON.stringify(dhw)}, ${JSON.stringify(extra || {})})`);
+  // German's "Warmwasser" is the longest of the card's own words for the panel
+  // - too long for the column as it was beside the two chips.
+  const both = { mode: "water_heater.wp", boost: "button.dhw_boost" };
+  const de = await mount("de", both);
+  assert.equal(de.title, "Warmwasser");
+  assert.ok(de.titleEnd + 4 <= de.firstChip, `the title ends at ${de.titleEnd}, the mode chip starts at ${de.firstChip}`);
+  const en = await mount("en", both);
+  assert.equal(en.title, "Hot water");
+  // The column takes the room for the two chips; with one of them it is as it was.
+  const modeOnly = await mount("de", { mode: "water_heater.wp" });
+  assert.equal(modeOnly.title, "Warmwasser");
+  assert.equal(modeOnly.panelW, 304);
+  assert.equal(de.panelW, 304 + 24);
+  assert.ok(de.width > modeOnly.width);
+  const boostOnly = await mount("de", { boost: "button.dhw_boost" });
+  assert.equal(boostOnly.panelW, 304);
+  // A name of the user's own is still cut short - short of the chips.
+  const own = await mount("de", { ...both, name: "Brauchwarmwasserspeicher Nord" });
+  assert.ok(own.title.endsWith("…"), own.title);
+  assert.ok(own.titleEnd + 4 <= own.firstChip);
+  assert.deepEqual(pageErrors, []);
+});
+
 /* ---- a cooling buffer beside the heating storage (#74) -------------------- */
 
 const MOUNT_COOLING_CARD = (config, states) => {
