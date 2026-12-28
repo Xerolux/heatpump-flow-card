@@ -1873,6 +1873,8 @@ const TEXTS = {
     buffer: "Buffer tank",
     combined: "Combined storage",
     separator: "Hydraulic separator",
+    cooling_buffer: "Cooling buffer",
+    temp: "Temp",
     defrost_in: "Defrost in",
     tl_heat: "Heating",
     tl_water: "Hot water",
@@ -1971,6 +1973,8 @@ const TEXTS = {
     buffer: "Pufferspeicher",
     combined: "Kombispeicher",
     separator: "Hydraulikweiche",
+    cooling_buffer: "Kühlpuffer",
+    temp: "Temp.",
     defrost_in: "Abtauen in",
     tl_heat: "Heizen",
     tl_water: "Warmwasser",
@@ -2068,6 +2072,8 @@ const TEXTS = {
     buffer: "Ballon tampon",
     combined: "Ballon combiné",
     separator: "Séparateur hydraulique",
+    cooling_buffer: "Ballon de froid",
+    temp: "Temp.",
     defrost_in: "Dégivrage dans",
     tl_heat: "Chauffage",
     tl_water: "Eau chaude",
@@ -2165,6 +2171,8 @@ const TEXTS = {
     buffer: "Puffer",
     combined: "Puffer combinato",
     separator: "Separatore idraulico",
+    cooling_buffer: "Puffer di raffreddamento",
+    temp: "Temp.",
     defrost_in: "Sbrinamento tra",
     tl_heat: "Riscaldamento",
     tl_water: "Acqua calda",
@@ -2262,6 +2270,8 @@ const TEXTS = {
     buffer: "Buffer",
     combined: "Gecombineerd vat",
     separator: "Hydraulische scheider",
+    cooling_buffer: "Koelbuffervat",
+    temp: "Temp.",
     defrost_in: "Ontdooien over",
     tl_heat: "Verwarmen",
     tl_water: "Warm water",
@@ -2359,6 +2369,8 @@ const TEXTS = {
     buffer: "Zasobnik buforowy",
     combined: "Zasobnik łączony",
     separator: "Separator hydrauliczny",
+    cooling_buffer: "Bufor chłodniczy",
+    temp: "Temp.",
     defrost_in: "Odmrażanie za",
     tl_heat: "Ogrzewanie",
     tl_water: "Ciepła woda",
@@ -2459,6 +2471,8 @@ const TEXTS = {
     buffer: "Akumulační nádrž",
     combined: "Kombinovaná nádrž",
     separator: "Hydraulický oddělovač",
+    cooling_buffer: "Chladicí buffer",
+    temp: "Temp.",
     defrost_in: "Odtávání za",
     tl_heat: "Topení",
     tl_water: "Teplá voda",
@@ -6389,12 +6403,16 @@ const SECTION_FIELDS = {
     "heater_temp",
     "heater_mode",
   ],
+  // A second tank for chilled water beside the heating storage (#74): its
+  // layers or its one reading, and the two signals that route it.
+  cooling_buffer: ["top", "middle", "bottom", "temp", "charging", "pump"],
   circuit: [
     "flow_temp",
     "return_temp",
     "room_temp",
     "target_temp",
     "pump",
+    "cooling_pump",
     "valve",
     "humidity",
     "mode",
@@ -6621,6 +6639,7 @@ function normalizeConfig(raw) {
     buffer: null,
     dhw: null,
     wood_stove: null,
+    cooling_buffer: null,
     circuits: [],
   };
 
@@ -6633,7 +6652,7 @@ function normalizeConfig(raw) {
   // accordingly, and everything else - readouts, pipes, circuits - stays.
   if (raw.heatpump && HEAT_SOURCE_KINDS.includes(raw.heatpump.kind)) config.heatpump.kind = raw.heatpump.kind;
 
-  for (const key of ["pv", "solar", "buffer", "dhw", "wood_stove"]) {
+  for (const key of ["pv", "solar", "buffer", "dhw", "wood_stove", "cooling_buffer"]) {
     if (!sectionEnabled(raw, key, preset)) continue;
     const source = typeof raw[key] === "object" && raw[key] !== null ? raw[key] : {};
     config[key] = normalizeSection(source, SECTION_FIELDS[key]);
@@ -7229,6 +7248,66 @@ function combinedTankHeight(config) {
   const dhw = config.dhw || {};
   const layers = ["top", "middle", "bottom"].filter((key) => dhw[key]).length;
   return layers >= 3 ? 400 : 330;
+}
+
+/**
+ * A cooling buffer beside the heating storage (#74): a second tank for
+ * chilled water that the heat pump charges while it cools and a circuit draws
+ * from while it cools too. It takes the heating storage - there is nothing to
+ * stand beside without one.
+ */
+function coolingBuffer(config) {
+  return Boolean(config.buffer) && Boolean(config.cooling_buffer);
+}
+
+/** How tall a cooling buffer is drawn, at least: a pill or three, no element, no charge. */
+const COOLING_MIN = 180;
+
+/** The cooling buffer's layers as a pipe's colours: its top, else its middle, else its one reading. */
+function coldTopOf(cfg) {
+  return cfg.top || cfg.middle || cfg.temp || null;
+}
+
+function coldBottomOf(cfg) {
+  return cfg.bottom || cfg.middle || cfg.temp || null;
+}
+
+/**
+ * Whether the heat pump charges the cooling buffer right now (#74). It takes
+ * the heat pump running with its water not routed to the hot water, and the
+ * plant cooling - or an explicit `charging` signal, which a heat pump without
+ * any signal of its own leaves to speak alone, the way the hot water's valve
+ * is left to. A cooling request with the heat pump standing still moves
+ * nothing; without any cooling signal the path stays inactive for good.
+ */
+function coolingCharge(scene, cfg) {
+  const heatpump = scene.config.heatpump || {};
+  const signalled = ["state_entity", "power", "compressor", "entity", "mode"].some(
+    (key) => heatpump[key] && heatpump[key].entity
+  );
+  const running = (hass) => Boolean(scene.flags.heatpumpRunning && scene.flags.heatpumpRunning(hass));
+  return (hass) => {
+    if (scene.flags.heatingPaused && scene.flags.heatingPaused(hass)) return false;
+    if (cfg.charging && cfg.charging.entity) {
+      return isActive(hass, cfg.charging) && (!signalled || running(hass));
+    }
+    return running(hass) && Boolean(scene.flags.heatpumpCooling && scene.flags.heatpumpCooling(hass));
+  };
+}
+
+/**
+ * Whether a running circuit draws from the cooling buffer (#74). Its own
+ * `cooling_pump` settles it, then the cooling buffer's `pump`, then what the
+ * card already reads of a cooling circuit - a circuit whose waves fall should
+ * not appear to drink from the hot tank. Running comes first.
+ */
+function circuitDrawsCold(scene, cfg, running, cooling, tank) {
+  return (hass) => {
+    if (!running(hass)) return false;
+    if (cfg.cooling_pump && cfg.cooling_pump.entity) return isActive(hass, cfg.cooling_pump);
+    if (tank && tank.pump && tank.pump.entity) return isActive(hass, tank.pump);
+    return Boolean(cooling && cooling(hass));
+  };
 }
 
 /**
@@ -7915,6 +7994,16 @@ function buildScene(card) {
     (config.pv && config.solar ? G.gapY : 0);
   const combinedMin = combinedTankHeight(config);
   const bufferMin = combined ? combinedMin : config.dense ? 200 : G.buffer.min;
+  const bufMax = combined ? Math.max(G.buffer.max, combinedMin) : G.buffer.max;
+  // Two tanks share the column (#74): the heating storage keeps its minimum
+  // and its maximum, the cooling buffer takes the rest - never below its own
+  // minimum, nor below what the heat pump's panel needs to fit the stack -
+  // and the column holds both.
+  const cooling = coolingBuffer(config);
+  const coldMin = cooling
+    ? Math.max(COOLING_MIN, hpHeight + (config.wood_stove ? wsHeight + G.gapY : 0) - 178)
+    : 0;
+  const stackMin = bufferMin + G.gapY + coldMin;
   // Hot water charged by the heat pump itself (#64) runs over the tank on a
   // pair of lanes of its own, so the tank begins below them: the plant then
   // has to be tall enough for the hot-water panel, the lanes and a tank of
@@ -7925,15 +8014,18 @@ function buildScene(card) {
     rightH,
     leftHeight + 30,
     sourcesH,
-    config.buffer ? bufferMin : 0,
-    directDhw ? laneRoom + bufferMin : 0
+    config.buffer ? (cooling ? stackMin : bufferMin) : 0,
+    directDhw ? laneRoom + (cooling ? stackMin : bufferMin) : 0
   );
-
-  const hpY = G.pad + (contentH - leftHeight) / 2;
-  const wsY = hpY + hpHeight + G.gapY;
-  const srcY = G.pad + (contentH - sourcesH) / 2;
-  let bufH = Math.min(contentH, combined ? Math.max(G.buffer.max, combinedMin) : G.buffer.max);
-  let bufY = G.pad + (contentH - bufH) / 2;
+  // The room the tanks have: below the hot water's lanes where there are any.
+  const tankRoom = cooling ? contentH - laneRoom : contentH;
+  let bufH = cooling
+    ? clamp(tankRoom - G.gapY - coldMin, bufferMin, bufMax)
+    : Math.min(contentH, bufMax);
+  let coldH = cooling ? Math.min(tankRoom - G.gapY - bufH, G.buffer.max) : 0;
+  const stackH = bufH + (cooling ? G.gapY + coldH : 0);
+  let bufY = cooling ? G.pad + Math.max(laneRoom, (contentH - stackH) / 2) : G.pad + (contentH - bufH) / 2;
+  let coldY = cooling ? bufY + bufH + G.gapY : null;
   // With the lanes over the tank, or with the hot water in the tank's top
   // zone, the hot-water panel leads the column at the top - beside what it
   // belongs to.
@@ -7942,13 +8034,22 @@ function buildScene(card) {
     item.y = cursorY;
     cursorY += item.h + G.gapY;
   }
-  if (directDhw) {
+  if (directDhw && !cooling) {
     const belowLanes = consumers[0].y + consumers[0].h - 30 + DHW_LANE_GAP;
     if (bufY < belowLanes) {
       bufY = belowLanes;
       bufH = Math.min(bufH, G.pad + contentH - bufY);
     }
   }
+  // With two tanks the heat pump sits on their span, lowered if need be so
+  // that its return port is below the storage's return port: the hot return
+  // then reaches the port from above and the cold one from below (#74).
+  let hpY = G.pad + (contentH - leftHeight) / 2;
+  if (cooling) {
+    hpY = Math.max(bufY + (stackH - hpHeight) / 2, bufY + bufH - 56 + 12 - 130);
+  }
+  const wsY = hpY + hpHeight + G.gapY;
+  const srcY = G.pad + (contentH - sourcesH) / 2;
   // The rails and everything that animates with them are the circuits'
   // alone when the hot water hangs off the heat pump.
   const railConsumers = directDhw ? consumers.filter((item) => item.kind !== "dhw") : consumers;
@@ -8040,6 +8141,11 @@ function buildScene(card) {
   const feedsBuffer = directDhw
     ? (hass) => heatpump.running(hass) && !(scene.flags.heatingPaused && scene.flags.heatingPaused(hass))
     : heatpump.running;
+  // With a cooling buffer the heat pump's water goes to one tank or the
+  // other (#74): the storage while it heats, the cooling buffer while it
+  // cools. The stubs to the heat pump follow either.
+  const chargesCold = cooling ? coolingCharge(scene, config.cooling_buffer) : null;
+  const feedsHeating = (hass) => feedsBuffer(hass) && !(chargesCold && chargesCold(hass));
 
   let woodStove = null;
   if (config.wood_stove) {
@@ -8121,12 +8227,13 @@ function buildScene(card) {
           : null,
       coil: Boolean(config.solar),
       // Every source that feeds the tank shimmers it - the stove and the
-      // collectors as much as the heat pump. A separator stores nothing and
+      // collectors as much as the heat pump, though not a heat pump that is
+      // cooling into the cooling buffer (#74). A separator stores nothing and
       // never shimmers.
       charging: separator
         ? undefined
         : (hass) =>
-            [feedsBuffer, woodStove && woodStove.running, solar && solar.running].some(
+            [feedsHeating, woodStove && woodStove.running, solar && solar.running].some(
               (running) => running && running(hass)
             ),
       entity: config.buffer.entity,
@@ -8146,6 +8253,30 @@ function buildScene(card) {
           ]
         : used.map((key) => ({ label: texts[key], field: config.buffer[key] })),
     });
+  }
+
+  // The cooling buffer under the storage (#74): its layers as pills - or its
+  // one reading, or the three empty pills of a tank without sensors - and
+  // the shimmer while the heat pump charges it.
+  if (cooling) {
+    const coldCfg = config.cooling_buffer;
+    const texts = textsFor(scene.hass());
+    const keys = ["top", "middle", "bottom"];
+    const named = keys.filter((key) => coldCfg[key]);
+    const coldLayers = named.length
+      ? named.map((key) => ({ label: texts[key], field: coldCfg[key] }))
+      : coldCfg.temp
+        ? [{ label: texts.temp, field: coldCfg.temp }]
+        : keys.map((key) => ({ label: texts[key], field: undefined }));
+    const drawn = drawTank(scene, { x: bufX, y: coldY, w: G.buffer.w, h: coldH }, coldCfg, {
+      title: coldCfg.name || texts.cooling_buffer,
+      titleWidth: G.buffer.w + 24,
+      layers: coldLayers,
+      charging: chargesCold,
+      entity: coldCfg.entity,
+      tap_action: coldCfg.tap_action,
+    });
+    drawn.group.setAttribute("data-part", "cooling-buffer");
   }
 
   consumers.forEach((item) => {
@@ -8183,7 +8314,85 @@ function buildScene(card) {
   const mid = hpRight + 55;
   const split = intermediateSplit(config);
 
-  if (config.buffer) {
+  const coldFlowY = cooling ? coldY + 56 : null;
+  const coldReturnY = cooling ? coldY + coldH - 56 : null;
+  const hpFlowField = split.flow ? config.heatpump.intermediate_flow_temp : config.heatpump.flow_temp;
+  const hpReturnField = split.return ? config.heatpump.intermediate_return_temp : config.heatpump.return_temp;
+  if (config.buffer && cooling) {
+    // The stubs from the heat pump into its channel move while either tank is
+    // charged (#74); the branches leave them at the heat pump's ports - the
+    // hot one rises to the storage, the cold one drops to the cooling buffer.
+    drawPipe(scene, {
+      points: [
+        [hpRight, hpFlowY],
+        [mid, hpFlowY],
+      ],
+      role: "flow",
+      part: "flow-hp",
+      from: hpFlowField,
+      to: hpFlowField,
+      active: feedsBuffer,
+    });
+    drawPipe(scene, {
+      points: [
+        [mid + 26, hpReturnY],
+        [hpRight, hpReturnY],
+      ],
+      role: "return",
+      part: "return-hp",
+      from: hpReturnField,
+      to: hpReturnField,
+      active: feedsBuffer,
+    });
+    drawPipe(scene, {
+      points: [
+        [mid, hpFlowY],
+        [mid, bufferFlowY],
+        [tankX, bufferFlowY],
+      ],
+      role: "flow",
+      part: "flow-hp-hot",
+      from: hpFlowField,
+      to: config.buffer.top,
+      active: feedsHeating,
+    });
+    drawPipe(scene, {
+      points: [
+        [tankX, bufferReturnY],
+        [mid + 26, bufferReturnY],
+        [mid + 26, hpReturnY],
+      ],
+      role: "return",
+      part: "return-hp-hot",
+      from: config.buffer.bottom,
+      to: hpReturnField,
+      active: feedsHeating,
+    });
+    drawPipe(scene, {
+      points: [
+        [mid, hpFlowY],
+        [mid, coldFlowY],
+        [bufX, coldFlowY],
+      ],
+      role: "flow",
+      part: "flow-hp-cold",
+      from: hpFlowField,
+      to: coldTopOf(config.cooling_buffer),
+      active: chargesCold,
+    });
+    drawPipe(scene, {
+      points: [
+        [bufX, coldReturnY],
+        [mid + 26, coldReturnY],
+        [mid + 26, hpReturnY],
+      ],
+      role: "return",
+      part: "return-hp-cold",
+      from: coldBottomOf(config.cooling_buffer),
+      to: hpReturnField,
+      active: chargesCold,
+    });
+  } else if (config.buffer) {
     drawPipe(scene, {
       points: [
         [hpRight, hpFlowY],

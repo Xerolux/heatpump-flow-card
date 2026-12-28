@@ -8137,3 +8137,177 @@ test("the editor offers heat curve fields and keeps them on a round-trip", async
   assert.equal(result.saved.heat_curve_offset, "input_number.curve_shift");
   assert.deepEqual(pageErrors, []);
 });
+
+/* ---- a cooling buffer beside the heating storage (#74) -------------------- */
+
+const MOUNT_COOLING_CARD = (config, states) => {
+  const card = document.createElement("heatpump-flow-card");
+  card.setConfig(config);
+  document.body.appendChild(card);
+  const hass = window.makeHass("en");
+  hass.states = { ...hass.states, ...(states || {}) };
+  card.hass = hass;
+  const root = card.shadowRoot;
+  const box = (node) => {
+    const b = node.getBBox();
+    return { x: b.x, y: b.y, w: b.width, h: b.height };
+  };
+  const group = (part) => root.querySelector(`.hpfc-pipe-group[data-part="${part}"]`);
+  const pipe = (part) => {
+    const path = group(part) && group(part).querySelector(".hpfc-pipe");
+    if (!path) return null;
+    const start = path.getPointAtLength(0);
+    const end = path.getPointAtLength(path.getTotalLength());
+    return { start: { x: start.x, y: start.y }, end: { x: end.x, y: end.y } };
+  };
+  const flowing = (part) => (group(part) ? !group(part).classList.contains("hpfc-stopped") : null);
+  const cold = root.querySelector('.hpfc-nodes > .hpfc-tank[data-part="cooling-buffer"]');
+  const hot = root.querySelector('.hpfc-nodes > .hpfc-tank:not([data-part="cooling-buffer"])');
+  const out = { cooling: Boolean(cold) };
+  if (cold) {
+    Object.assign(out, {
+      hot: box(hot.querySelector(".hpfc-tank-outline")),
+      cold: box(cold.querySelector(".hpfc-tank-outline")),
+      hp: box(root.querySelector(".hpfc-heatpump .hpfc-panel")),
+      title: cold.querySelector(".hpfc-title").textContent,
+      pills: [...cold.querySelectorAll(".hpfc-tank-pill text")].map((node) => node.textContent),
+      hpFlow: pipe("flow-hp"),
+      hpReturn: pipe("return-hp"),
+      hotFlow: pipe("flow-hp-hot"),
+      hotReturn: pipe("return-hp-hot"),
+      coldFlow: pipe("flow-hp-cold"),
+      coldReturn: pipe("return-hp-cold"),
+      flows: ["flow-hp", "return-hp", "flow-hp-hot", "return-hp-hot", "flow-hp-cold", "return-hp-cold"].map(flowing),
+    });
+  }
+  return { out, card, dispose: () => card.remove() };
+};
+const MOUNT_COOLING_CARD_SOURCE = `(${MOUNT_COOLING_CARD})`;
+
+// A plant with a cooling buffer beside its storage (#74): the heat pump, the
+// hot water, one reversible circuit, and the cold tank.
+const COOLING_PLANT = {
+  type: "custom:heatpump-flow-card",
+  layout: "dhw-dual",
+  heatpump: {
+    entity: "switch.heat_pump",
+    state_entity: "binary_sensor.compressor",
+    cooling: "binary_sensor.hp_cooling",
+    flow_temp: "sensor.hp_flow_temperature",
+    return_temp: "sensor.hp_return_temperature",
+  },
+  buffer: { top: "sensor.buffer_top", bottom: "sensor.buffer_bottom" },
+  dhw: { temp: "sensor.dhw_temperature" },
+  cooling_buffer: { top: "sensor.cold_buffer_top", bottom: "sensor.cold_buffer_bottom" },
+  circuits: [
+    {
+      name: "Underfloor",
+      type: "underfloor",
+      pump: "binary_sensor.cooling_circuit_pump",
+      mode: "select.cooling_circuit_mode",
+      flow_temp: "sensor.cooling_circuit_flow",
+      return_temp: "sensor.cooling_circuit_return",
+    },
+  ],
+};
+const COOLING_STATES = {
+  "binary_sensor.hp_cooling": { state: "on", attributes: {} },
+  "binary_sensor.cooling_circuit_pump": { state: "on", attributes: {} },
+  "select.cooling_circuit_mode": { state: "cool", attributes: {} },
+  "sensor.cold_buffer_top": { state: "16.5", attributes: { unit_of_measurement: "°C" } },
+  "sensor.cold_buffer_bottom": { state: "18.2", attributes: { unit_of_measurement: "°C" } },
+  "sensor.cooling_circuit_flow": { state: "16.8", attributes: { unit_of_measurement: "°C" } },
+  "sensor.cooling_circuit_return": { state: "19.4", attributes: { unit_of_measurement: "°C" } },
+};
+
+test("a cooling buffer stacks under the heating storage and the heat pump feeds either (#74)", async () => {
+  await page.goto(`${previewUrl}?layout=full`);
+  const result = await page.evaluate(
+    ({ mount, plant, states }) => {
+      const mountCard = (0, eval)(mount);
+      const read = (patch, extra) => {
+        const view = mountCard({ ...plant, ...patch }, { ...states, ...(extra || {}) });
+        const out = view.out;
+        view.dispose();
+        return out;
+      };
+      return {
+        cooling: read({}),
+        heating: read({}, { "binary_sensor.hp_cooling": { state: "off", attributes: {} } }),
+        standing: read({}, { "binary_sensor.compressor": { state: "off", attributes: {} } }),
+        oneReading: read({ cooling_buffer: { temp: "sensor.cold_buffer_top" } }),
+        noSensors: read({ cooling_buffer: {} }),
+        named: read({ cooling_buffer: { ...plant.cooling_buffer, name: "Kältespeicher" } }),
+        tall: read({
+          heatpump: {
+            ...plant.heatpump,
+            outside_temp: "sensor.outside_temperature",
+            cop: "sensor.hp_cop",
+            power: "sensor.hp_power",
+            eer: "sensor.hp_eer",
+          },
+        }),
+        withoutBuffer: read({ buffer: false }),
+      };
+    },
+    { mount: MOUNT_COOLING_CARD_SOURCE, plant: COOLING_PLANT, states: COOLING_STATES }
+  );
+
+  const near = (a, b, why) => assert.ok(Math.abs(a - b) < 0.6, `${why}: ${a} vs ${b}`);
+  const F = (list) => list.map((on) => (on ? 1 : 0)).join("");
+  const { cooling } = result;
+  // Two tanks in one column, the heating storage above the cooling buffer.
+  assert.equal(cooling.title, "Cooling buffer");
+  near(cooling.cold.x, cooling.hot.x, "the same column");
+  near(cooling.cold.w, cooling.hot.w, "the same width");
+  assert.ok(cooling.hot.y + cooling.hot.h < cooling.cold.y, "the heating storage is above");
+  assert.ok(cooling.cold.h >= 180 - 26 - 0.6, "the cooling buffer keeps its minimum height");
+  assert.deepEqual(cooling.pills, ["16.5 °C", "18.2 °C"], "a pill per layer");
+  // The heat pump sits on the span of both: its flow port between the tanks'
+  // flow ports, its return port between their return ports - so its pipes
+  // split at its ports without crossing. (A tank's ports sit 56 units from
+  // its box's top and bottom; the box includes the 26 of the title.)
+  const hotFlowY = cooling.hot.y + 56 - 26;
+  const hotReturnY = cooling.hot.y + cooling.hot.h - 56;
+  const coldFlowY = cooling.cold.y + 56 - 26;
+  const coldReturnY = cooling.cold.y + cooling.cold.h - 56;
+  assert.ok(hotFlowY < cooling.hp.y + 66, "the storage's flow port is above the heat pump's");
+  assert.ok(cooling.hp.y + 66 < coldFlowY, "the heat pump's flow port is above the cooling buffer's");
+  assert.ok(hotReturnY < cooling.hp.y + 130, "the storage's return port is above the heat pump's");
+  assert.ok(cooling.hp.y + 130 < coldReturnY, "the heat pump's return port is above the cooling buffer's");
+  assert.ok(
+    cooling.hp.y >= cooling.hot.y - 26 - 0.6 && cooling.hp.y + cooling.hp.h <= cooling.cold.y + cooling.cold.h + 0.6,
+    "the panel fits the stack"
+  );
+  // The stubs end at the heat pump's ports; the branches leave them there.
+  near(cooling.hpFlow.start.x, cooling.hp.x + cooling.hp.w, "the flow stub leaves the heat pump");
+  near(cooling.hpFlow.start.y, cooling.hp.y + 66, "at its flow port");
+  near(cooling.hpReturn.end.x, cooling.hp.x + cooling.hp.w, "the return stub reaches the heat pump");
+  near(cooling.hotFlow.start.y, cooling.hpFlow.end.y, "the hot branch leaves the stub at the port");
+  near(cooling.coldFlow.start.y, cooling.hpFlow.end.y, "and so does the cold one");
+  near(cooling.coldFlow.end.x, cooling.cold.x, "the cold branch arrives at the cooling buffer's edge");
+  near(cooling.coldFlow.end.y, cooling.cold.y + 30, "at its flow port");
+  near(cooling.coldReturn.start.y, cooling.cold.y + cooling.cold.h - 56, "its return leaves the bottom port");
+  near(cooling.hotReturn.end.y, cooling.hpReturn.start.y, "the hot return reaches the heat pump's port");
+
+  // Routing of the heat pump's pipes:
+  // [stub flow, stub return, hot flow, hot return, cold flow, cold return]
+  assert.equal(F(cooling.flows), "110011", "cooling: the heat pump charges the cooling buffer, not the storage");
+  assert.equal(F(result.heating.flows), "111100", "heating: the storage, not the cooling buffer");
+  assert.equal(F(result.standing.flows), "000000", "a cooling request with the heat pump standing still moves nothing");
+
+  // One reading is one pill; no sensor keeps the three empty ones; a name of its own wins.
+  assert.deepEqual(result.oneReading.pills, ["16.5 °C"]);
+  assert.deepEqual(result.noSensors.pills, ["–", "–", "–"]);
+  assert.equal(result.named.title, "Kältespeicher");
+
+  // A taller panel: the heat pump is lowered to keep its return port below the
+  // storage's, and the cooling buffer grows to hold it.
+  const tall = result.tall;
+  assert.ok(tall.hot.y + tall.hot.h - 56 < tall.hp.y + 130, "the storage's return port is above the heat pump's");
+  assert.ok(tall.hp.y + tall.hp.h <= tall.cold.y + tall.cold.h + 0.6, "the taller panel still fits the stack");
+
+  // Without a heating storage there is nothing to stand beside.
+  assert.equal(result.withoutBuffer.cooling, false);
+  assert.deepEqual(pageErrors, []);
+});
