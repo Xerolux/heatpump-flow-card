@@ -7608,6 +7608,8 @@ const IDM_CURRENT_STATES = {
   "binary_sensor.alm6_15_verdichter_1": { state: "on", attributes: {} },
   "sensor.alm6_15_elektrische_leistungsaufnahme_warmepumpe": { state: "1.35", attributes: { unit_of_measurement: "kW" } },
   "sensor.alm6_15_thermische_leistung_durchflusssensor": { state: "3.2", attributes: { unit_of_measurement: "kW" } },
+  "sensor.alm6_15_thermische_momentanleistung": { state: "3.4", attributes: { unit_of_measurement: "kW" } },
+  "sensor.alm6_15_advisor_anforderungsgrund": { state: "Netzbetrieb", attributes: {} },
   "sensor.alm6_15_jahresarbeitszahl_cop_momentan": { state: "2.37", attributes: {} },
   "sensor.alm6_15_warmepumpen_vorlauftemperatur": { state: "16.2", attributes: { unit_of_measurement: "°C" } },
   "sensor.alm6_15_warmepumpen_rucklauftemperatur": { state: "19.8", attributes: { unit_of_measurement: "°C" } },
@@ -7709,8 +7711,10 @@ test("the IDM preset follows the integration's current names, cooling buffer inc
   assert.equal(entity(config.heatpump.status), "sensor.alm6_15_warmepumpen_betriebsart");
   assert.equal(entity(config.heatpump.state_entity), "binary_sensor.alm6_15_verdichter_1");
   assert.equal(entity(config.heatpump.power), "sensor.alm6_15_elektrische_leistungsaufnahme_warmepumpe");
-  assert.equal(entity(config.heatpump.thermal_power), "sensor.alm6_15_thermische_leistung_durchflusssensor");
+  // the controller's own reading comes before the flow sensor's
+  assert.equal(entity(config.heatpump.thermal_power), "sensor.alm6_15_thermische_momentanleistung");
   assert.equal(entity(config.heatpump.cop), "sensor.alm6_15_jahresarbeitszahl_cop_momentan");
+  assert.equal(entity(config.heatpump.reason), "sensor.alm6_15_advisor_anforderungsgrund");
   assert.equal(entity(config.heatpump.flow_temp), "sensor.alm6_15_warmepumpen_vorlauftemperatur");
   assert.equal(entity(config.heatpump.return_temp), "sensor.alm6_15_warmepumpen_rucklauftemperatur");
   assert.equal(entity(config.heatpump.outside_temp), "sensor.alm6_15_aussentemperatur");

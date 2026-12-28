@@ -6764,11 +6764,12 @@ const PRESETS = {
         "sensor:elektrische_leistungsaufnahme_warmepumpe",
         "sensor:heat_pump_power_consumption",
       ],
+      // the controller's own reading first, then the one from the flow sensor
       thermal_power: [
-        "sensor:thermal_power_flow_sensor",
-        "sensor:thermische_leistung_durchflusssensor",
         "sensor:thermische_momentanleistung",
         "sensor:current_thermal_power",
+        "sensor:thermal_power_flow_sensor",
+        "sensor:thermische_leistung_durchflusssensor",
       ],
       cop: [
         "sensor:calculated_cop",
@@ -6804,7 +6805,12 @@ const PRESETS = {
       aux_heat_power: ["sensor:e_heizstab_leistung"],
       alarm: ["binary_sensor:hp_sum_alarm", "binary_sensor:summenstorung", "binary_sensor:collective_fault"],
       message: ["sensor:internal_message", "sensor:interne_meldung"],
-      reason: ["sensor:demand_reason_web", "sensor:anforderungsgrund_web"],
+      reason: [
+        "sensor:demand_reason_web",
+        "sensor:anforderungsgrund_web",
+        "sensor:advisor_operation_reason",
+        "sensor:advisor_anforderungsgrund",
+      ],
       smart_grid: ["sensor:smart_grid_status"],
       cycles_today: [
         "sensor:analysis_heat_pump_cycles_today",
