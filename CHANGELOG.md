@@ -19,13 +19,16 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 Versions whose heading is not a link were never tagged on their own; their
 changes shipped with the next tagged release.
 
-## [Unreleased]
+## [1.31.0] - 2026-12-28
+
+Draw a cold storage beside the heating storage, and let the IDM preset find every installation it is named in. Thanks to @dschense for the cooling buffer (#74).
 
 ### ⚠️ Upgrade notes
 
 - **Existing configurations keep working.** The cooling buffer is drawn only when a card configures it, and existing heat curve controls continue to work as before.
-- **One new optional section.** `cooling_buffer` takes a `buffer` beside it; the buffer's `charging` and `pump` and a circuit's `cooling_pump` are optional signals that say where the water goes.
+- **One new optional section.** `cooling_buffer` takes a `buffer` beside it; its `charging` and `pump`, and a circuit's `cooling_pump`, are optional signals that say where the water goes.
 - **Hot water in a combined storage is no longer a rail consumer.** It draws from the storage's top zone, so the wide scene now leaves its distributor to the heating circuits, as the narrow scene already did.
+- **`preset: idm` finds more than before.** A card with the preset in its YAML may now show a cold storage as a second tank, follow the heating/hot water valve, or offer a circuit's heating curve; a card saved from the editor keeps its plain entities.
 
 ### ✨ New
 
@@ -38,6 +41,10 @@ changes shipped with the next tagged release.
 
 - Heating-curve sliders cancel a pending write and refresh if the entity disappears, becomes unavailable, or changes its limits, step or unit during a drag.
 - **The IDM preset on installations named in today's words.** It only knew the integration's first English names and a few German ones: a circuit got no pump or mixer, a circuit on a device of its own was missed, and the cold storage's temperature was taken for the heating storage's bottom. Every naming the integration went through is found now.
+
+### ❤️ Thanks
+
+- Thanks to @dschense for the report and the plant with a cold storage beside the heating storage that asked for the second tank (#74).
 
 ## [1.30.0] - 2026-12-26
 

@@ -6,9 +6,9 @@ in the repository, and every tagged version has its own
 [release page](https://github.com/Xerolux/heatpump-flow-card/releases) with the
 `heatpump-flow-card.js` bundle attached.
 
-## [1.30.0](https://github.com/Xerolux/heatpump-flow-card/releases/tag/v1.30.0)
+## [1.31.0](https://github.com/Xerolux/heatpump-flow-card/releases/tag/v1.31.0)
 
-The card and visual editor now support Czech. Add [heating curve controls](Configuration#circuits) to individual circuits or try the sliders in the [live demo](https://xerolux.github.io/heatpump-flow-card/). Existing configurations need no changes.
+The card can draw a [cooling buffer](Configuration#cooling_buffer) beside the heating storage — a second tank for chilled water that the heat pump charges while it cools and a circuit draws from while it cools too — and `preset: idm` now finds every installation the IDM integration is named in, a cold storage included. Existing configurations need no changes; see the second tank in the [live demo](https://xerolux.github.io/heatpump-flow-card/) under the *cooling buffer* layout.
 
 ## How versions work here
 
