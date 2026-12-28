@@ -632,3 +632,28 @@ window.previewConfigs["dhw-station"] = {
   },
   circuits: [radiators, underfloor],
 };
+
+// A cooling buffer beside a combined storage (#74): the heat pump makes hot
+// water - its active mode says so - while the underfloor circuit draws the
+// cold it stored. Two routing decisions, taken independently: nothing flows
+// between the tanks.
+window.previewConfigs["cooling-buffer"] = {
+  type: "custom:heatpump-flow-card",
+  layout: "dhw-dual",
+  title: "A cooling buffer beside the combined storage",
+  heatpump: { ...heatpump, status: "sensor.hp_active_mode" },
+  buffer: { ...window.previewConfigs["combined-storage"].buffer, heater: undefined, heater_power: undefined },
+  dhw: { ...window.previewConfigs["combined-storage"].dhw, flow_rate: undefined },
+  cooling_buffer: { top: "sensor.cold_buffer_top", bottom: "sensor.cold_buffer_bottom" },
+  circuits: [
+    {
+      name: "Underfloor heating",
+      type: "underfloor",
+      entity: "climate.circuit_cool",
+      pump: "binary_sensor.cooling_circuit_pump",
+      flow_temp: "sensor.cooling_circuit_flow",
+      return_temp: "sensor.cooling_circuit_return",
+      room_temp: "sensor.bathroom_temperature",
+    },
+  ],
+};

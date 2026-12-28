@@ -7763,7 +7763,9 @@ function buildNarrowScene(card, config) {
         : keys.map((key) => ({ label: texts[key], field: undefined }));
     const drawn = drawTank(scene, { x: bufX, y: coldY, w: G.buffer.w, h: coldH }, coldCfg, {
       title: coldCfg.name || texts.cooling_buffer,
-      titleWidth: G.buffer.w + 24,
+      // the title keeps to the tank: the heat pump's return badge sits in the
+      // strip beside the lower tank, a long name must not reach into it
+      titleWidth: G.buffer.w,
       layers: coldLayers,
       charging: chargesCold,
       entity: coldCfg.entity,
@@ -8320,9 +8322,11 @@ function buildScene(card) {
   }
   const wsY = hpY + hpHeight + G.gapY;
   const srcY = G.pad + (contentH - sourcesH) / 2;
-  // The rails and everything that animates with them are the circuits'
-  // alone when the hot water hangs off the heat pump.
-  const railConsumers = directDhw ? consumers.filter((item) => item.kind !== "dhw") : consumers;
+  // The rails and everything that animates with them are the circuits' alone
+  // when the hot water hangs off the heat pump - or sits in a combined
+  // storage's top zone, whose pipe rises from the zone rather than the rail
+  // (#64, #74): the hot water then draws from the storage, not from the rails.
+  const railConsumers = directDhw || combined ? consumers.filter((item) => item.kind !== "dhw") : consumers;
 
   const solarLanes = config.solar && config.buffer;
   const electrics = hasElectrics(config) ? electricNodes(config) : [];

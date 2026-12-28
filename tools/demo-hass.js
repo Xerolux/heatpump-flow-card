@@ -632,3 +632,24 @@ for (const [key, state] of Object.entries({ pv: 290, grid: 11403, battery: 0, ho
   };
 }
 window.demoStates["binary_sensor.hub_compressor"] = { entity_id: "binary_sensor.hub_compressor", state: "off", attributes: {} };
+
+// A cooling buffer beside a combined storage (#74): the heat pump making hot
+// water while the underfloor circuit draws the cold it stored - two routing
+// decisions, taken independently.
+for (const [entity, state, friendly_name] of [
+  ["sensor.cold_buffer_top", "16.5", "Cooling buffer, top"],
+  ["sensor.cold_buffer_bottom", "18.2", "Cooling buffer, bottom"],
+  ["sensor.cooling_circuit_flow", "16.8", "Flow (cooling circuit)"],
+  ["sensor.cooling_circuit_return", "19.4", "Return (cooling circuit)"],
+]) {
+  window.demoStates[entity] = {
+    entity_id: entity,
+    state,
+    attributes: { friendly_name, unit_of_measurement: "°C", device_class: "temperature" },
+  };
+}
+window.demoStates["binary_sensor.cooling_circuit_pump"] = {
+  entity_id: "binary_sensor.cooling_circuit_pump",
+  state: "on",
+  attributes: {},
+};

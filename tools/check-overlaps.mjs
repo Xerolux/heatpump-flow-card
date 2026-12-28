@@ -35,7 +35,7 @@ const arg = (name, fallback) => {
 const layouts = [
   "wood-stove", "extras", "dhw-dual", "pv-dual", "circuits", "advanced", "compact", "single",
   "cooling", "dual", "full", "electrics", "energy-flow", "energy-hub", "narrow", "intermediate",
-  "dhw-from-heatpump", "dhw-station", "combined-storage", "hydraulic-separator", "timeline", "boiler", "district-heating",
+  "dhw-from-heatpump", "dhw-station", "combined-storage", "hydraulic-separator", "cooling-buffer", "timeline", "boiler", "district-heating",
 ];
 // Every language the card speaks: its words are not the same length.
 const languages = ["en", "de", "fr", "it", "nl", "pl", "cs"];
@@ -308,6 +308,20 @@ const stressConfig = (name) => {
     };
     return config;
   }
+  // a cooling buffer under a combined storage (#74) on the one-column scene,
+  // with the heat pump cooling into it and long names all round
+  if (name === "cooling-buffer-narrow") {
+    const config = copy(c["cooling-buffer"]);
+    config.layout = "narrow";
+    config.heatpump = {
+      ...config.heatpump,
+      name: "Kaskadenanlage mit integrierter Hydraulikweiche",
+      status: "sensor.hp_status_cool",
+    };
+    config.buffer.name = "Kombispeicher Heizungswasser Süd";
+    config.cooling_buffer = { ...config.cooling_buffer, name: "Kältepufferspeicher Nord" };
+    return config;
+  }
   // hot water without a tank (#64): a fresh-water station with every field the
   // panel has, on the one-column plant with a buffer, long names all round
   if (name === "dhw-station-everything") {
@@ -412,6 +426,7 @@ const STRESS = [
   "dhw-layers-narrow",
   "dhw-direct",
   "combined-narrow",
+  "cooling-buffer-narrow",
   "dhw-station-everything",
   "full-bus",
   "many-rooms",
