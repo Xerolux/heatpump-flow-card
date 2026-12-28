@@ -19,7 +19,9 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 Versions whose heading is not a link were never tagged on their own; their
 changes shipped with the next tagged release.
 
-## [Unreleased]
+## [1.31.1] - 2026-12-28
+
+A small follow-up to 1.31.0: the hot water panel's title keeps its word beside its mode and boost chips.
 
 ### ⚠️ Upgrade notes
 
