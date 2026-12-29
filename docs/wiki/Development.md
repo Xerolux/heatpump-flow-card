@@ -159,3 +159,46 @@ update dialog. Write them for that reader, not as an internal audit log:
 Either way the workflow refuses to publish unless `CARD_VERSION`,
 `package.json`, the tag and the CHANGELOG all agree, and then publishes the
 release with `heatpump-flow-card.js` attached.
+
+
+### Opt-in automatic stable patch releases (canonical repository only)
+
+The existing **Release** workflow can publish a prepared stable patch without
+another interactive sign-in. This is **not** release-on-every-push: the author
+must explicitly opt in for that one version.
+
+1. Prepare the version in `CARD_VERSION`, `package.json`, and both version
+   fields in `package-lock.json`; add its meaningful changelog section.
+2. In the **same commit** that is intended for release, add or update
+   `.github/release-ready.json` with exactly one field, for example
+   `{ "version": "1.31.3" }`. The example assumes 1.31.2 remains the newest
+   published stable version; use the actual next patch at the time.
+3. Get that exact commit onto `main` through the usual repository protections.
+   The successful `Validate`, `Security` and `Documentation` push runs are
+   checked again against that commit SHA. A failed, missing, canceled or
+   outdated run cannot authorize the release.
+
+The marker must change relative to the commit's first parent; leaving an old
+marker in a later ordinary commit does nothing. Only the exact next stable
+patch after the latest published stable tag is eligible, and that previous tag
+must point to a strict ancestor of the prepared commit. If the intended numeric
+patch already has any tag or release (including a prerelease, draft or build
+variant), leave it to the manual workflow for review and promotion. Major/minor
+releases, prereleases, forks, pull requests, scheduled and manual test runs do
+not trigger an automatic release. If `main` advances while checks run, explicitly prepare
+and review a new release-ready commit instead of publishing with stale checks.
+
+The existing publisher atomically creates the new tag at the tested SHA only
+after rechecking current `main` and all gates. It never force-pushes or changes a
+tag, never automatically updates an existing release or draft, and does not
+overwrite automatic release assets. The release tag, attached bundle digest and
+public release type are checked after publication. This uses the workflow's
+short-lived `GITHUB_TOKEN` only; no personal access token or saved password is
+required. Ref creation by this token does not recursively start a tag-push run.
+
+Manual tag pushes and **Run workflow** remain available. If publication fails
+after tag reservation, the automatic path stops; inspect the tag and release,
+then use the manual workflow on that exact commit to finish (never move a tag).
+Do not manually publish the same version while its automatic publisher is
+running. Remove the release marker or don't change it to opt out; an already
+published tag is never automatically released again.
