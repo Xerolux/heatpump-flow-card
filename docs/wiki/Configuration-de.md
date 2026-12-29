@@ -450,7 +450,7 @@ circuits:
 | `rooms` | Jeder Raum am Kreis, unter den Werten aufgeführt: ein Statuspunkt für seine Anforderung, sein Name und seine Temperatur, zwei Räume pro Zeile. Ein Kreis ohne eigene Pumpe läuft, solange einer von ihnen anfordert (#60) |
 
 **Mehrere Räume an einem Heizkreis (#60).** Wo jedes Thermostat einer Etage
-Wärme anfordern kann, listet `rooms` sie alle – bis zu acht, jeder als
+Wärme anfordern kann, listet `rooms` sie alle – jeder als
 Entity-ID oder in Langform mit eigenem `name`. Der Punkt eines Raums ist grün,
 solange er Wärme anfordert: nach dem, was das Thermostat sagt, was es gerade
 tut (`hvac_action`), und nur wo es das nicht sagt, nach dem, was ihm
@@ -467,8 +467,7 @@ Die Räume sind eine eigene Signalquelle des Kreises: Ohne `pump`, `valve` oder
 `entity` läuft ein Kreis, solange einer seiner Räume Wärme anfordert, und steht
 still, solange keiner es tut – was die Wärmepumpe auch fürs Warmwasser tut.
 Räume, die nur messen, haben da nichts zu sagen; ein solcher Kreis folgt der
-Anlage wie zuvor. Der grafische Editor nimmt die Räume eines Kreises einzeln
-auf: wie viele, und pro Raum Entität und Name.
+Anlage wie zuvor. Der grafische Editor bietet bis zu 24 Räume mit Entität und Name an. Längere YAML-Raumlisten werden vollständig dargestellt und beim Speichern im Editor beibehalten (#75).
 
 Pumpe und Mischer sind getrennt beschriftet. Pumpen mit Ein/Aus-Signal zeigen
 einheitlich `Ein` / `Aus`; Drehzahl- und Prozentwerte bleiben erhalten.

@@ -19,6 +19,17 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 Versions whose heading is not a link were never tagged on their own; their
 changes shipped with the next tagged release.
 
+## [1.31.2] - 2026-12-29
+
+### ⚠️ Upgrade notes
+
+- **No configuration changes needed.** Longer room lists will now render in full.
+
+### 🐛 Bugfixes
+
+- **Cooling buffer display (#74).** The wide status strip and subsequent panels clear the placed heat pump even with auxiliary heat and a full refrigerant circuit. A cooling buffer with no valid temperature and its idle cold branches use a neutral colour, not a hot-water gradient. Charging and distribution remain independent.
+- **Rooms on one circuit (#75).** The editor offers 24 rooms and preserves longer YAML lists; the card no longer silently drops rooms after the eighth. Both layouts grow for the room list.
+
 ## [1.31.1] - 2026-12-28
 
 A small follow-up to 1.31.0: the hot water panel's title keeps its word beside its mode and boost chips.

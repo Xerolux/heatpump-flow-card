@@ -184,7 +184,7 @@ circuits:
       - sensor.bedroom_temperature      # a plain temperature sensor: no demand, no dot
 ```
 
-Up to eight rooms; the panel grows a line for every two, and a narrow
+The visual editor offers up to 24 rooms (longer YAML lists are preserved); the panel grows a line for every two, and a narrow
 one-column panel stacks them one to a line. `room_temp` stays what it was.
 
 ## IDM heat pump

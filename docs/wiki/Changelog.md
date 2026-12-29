@@ -6,6 +6,10 @@ in the repository, and every tagged version has its own
 [release page](https://github.com/Xerolux/heatpump-flow-card/releases) with the
 `heatpump-flow-card.js` bundle attached.
 
+## [1.31.2](https://github.com/Xerolux/heatpump-flow-card/releases/tag/v1.31.2)
+
+The cooling buffer uses neutral colour without valid readings, the status strip clears the complete heat-pump panel, and the room list no longer drops entries after the eighth (#74, #75). Existing configurations need no changes.
+
 ## [1.31.1](https://github.com/Xerolux/heatpump-flow-card/releases/tag/v1.31.1)
 
 A small follow-up to [1.31.0](https://github.com/Xerolux/heatpump-flow-card/releases/tag/v1.31.0): beside a mode and a boost chip, the hot water panel's title keeps its word instead of being cut short — the consumers' column takes 24 pixels more where both chips are configured. The [cooling buffer](Configuration#cooling_buffer) and the refreshed IDM preset of 1.31.0 are unchanged; existing configurations need no changes.

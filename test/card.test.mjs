@@ -6040,7 +6040,7 @@ test("a long room name gives way to its line, in every layout (#60)", async () =
   }
 });
 
-test("eight rooms at most, and an entry without an entity is dropped (#60)", async () => {
+test("long room lists are kept, and an entry without an entity is dropped (#75)", async () => {
   const result = await page.evaluate(
     ({ states }) => {
       const mount = (rooms) => {
@@ -6062,7 +6062,7 @@ test("eight rooms at most, and an entry without an entity is dropped (#60)", asy
         return { names, height };
       };
       return {
-        many: mount("abcdefghij".split("").map((letter) => `climate.room_${letter}`)),
+        many: mount("abcdefghijk".split("").map((letter) => `climate.room_${letter}`)),
         junk: mount([{ name: "Nowhere" }, 42, "nowhere", "", null, "climate.living_room"]),
         bare: mount("climate.living_room"),
         none: mount([]),
@@ -6070,8 +6070,8 @@ test("eight rooms at most, and an entry without an entity is dropped (#60)", asy
     },
     { states: ROOMS }
   );
-  assert.equal(result.many.names.length, 8, "eight rooms are drawn, the ninth and tenth are not");
-  assert.equal(result.many.height, 134 + 4 * 20, "eight rooms take four lines");
+  assert.equal(result.many.names.length, 11, "all eleven rooms on one circuit are drawn");
+  assert.equal(result.many.height, 134 + 6 * 20, "eleven rooms take six lines");
   assert.deepEqual(result.junk.names, ["Living room"], "an entry needs an entity id");
   assert.deepEqual(result.bare.names, ["Living room"], "a single entity id in place of a list is one room");
   assert.deepEqual(result.none, { names: [], height: 134 }, "an empty list draws nothing and grows nothing");
@@ -6201,16 +6201,16 @@ test("a room added, removed or renamed in the editor reaches the configuration (
     // The user takes the rooms away again; what the removed rows still say must not matter.
     data.circuit_1.rooms_count = 0;
     const none = editor._toConfig(data).circuits[0];
-    // More rooms than the card draws are shown as the eight it draws.
-    const ten = "abcdefghij".split("").map((letter) => `climate.room_${letter}`);
-    const capped = editor._toConfig(editor._toData({ ...config, circuits: [{ type: "underfloor", rooms: ten }] }));
+    // A longer YAML list must survive an editor save, even beyond the suggested 24 rows.
+    const longer = Array.from({ length: 25 }, (_, index) => ({ entity: `climate.room_${index}`, name: `Room ${index}`, attribute: "current_temperature" }));
+    const capped = editor._toConfig(editor._toData({ ...config, circuits: [{ type: "underfloor", rooms: longer }] }));
     return {
       stamps,
       names,
       added,
       blank,
       none: Object.keys(none),
-      capped: capped.circuits[0].rooms.length,
+      capped: capped.circuits[0].rooms,
     };
   });
   assert.notEqual(result.stamps[0], result.stamps[1], "another room is another shape: the form is rebuilt for it");
@@ -6223,7 +6223,7 @@ test("a room added, removed or renamed in the editor reaches the configuration (
     [],
     "and nothing of the form's rooms is written either"
   );
-  assert.equal(result.capped, 8);
+  assert.deepEqual(result.capped, Array.from({ length: 25 }, (_, index) => ({ entity: `climate.room_${index}`, name: `Room ${index}`, attribute: "current_temperature" })));
 });
 
 test("a room row the editor adds is still there to be filled (#60)", async () => {
@@ -8779,4 +8779,111 @@ test("the editor offers the cooling buffer and keeps it (#74)", async () => {
   // Without a storage there is nothing to stand beside.
   assert.deepEqual(result.noBuffer, { shown: false, section: false, written: false });
   assert.deepEqual(pageErrors, []);
+});
+
+
+test("eleven rooms on one circuit keep their demand, names and editor identity in both layouts (#75)", async () => {
+  const result = await page.evaluate(() => {
+    const rooms = Array.from({ length: 11 }, (_, i) => ({ entity: `climate.zone_${i + 1}`, name: `Room ${i + 1}` }));
+    const states = Object.fromEntries(rooms.map((room, i) => [room.entity, { state: "heat", attributes: { current_temperature: 20 + i / 10, hvac_action: i === 10 ? "heating" : "idle" } }]));
+    const outcomes = [];
+    for (const layout of ["full", "narrow"]) {
+      const config = { type: "custom:heatpump-flow-card", layout, buffer: false, dhw: false, pv: false, solar: false, heatpump: { state_entity: "binary_sensor.compressor" }, circuits: [{ type: "underfloor", rooms }] };
+      const editor = document.createElement("heatpump-flow-card-editor");
+      editor.setConfig(config);
+      const data = editor._toData(config);
+      const schema = editor._schema(data, editor._texts).find((row) => row.name === "circuit_1").schema;
+      const max = schema.find((row) => row.name === "rooms_count").selector.number.max;
+      const saved = editor._toConfig(data);
+      const card = document.createElement("heatpump-flow-card");
+      card.setConfig(saved);
+      document.body.appendChild(card);
+      const hass = window.makeHass("en");
+      hass.states = { ...hass.states, ...states, "binary_sensor.compressor": { state: "off", attributes: {} } };
+      card.hass = hass;
+      const circuit = card.shadowRoot.querySelector(".hpfc-circuit");
+      const rows = [...circuit.querySelectorAll(".hpfc-room")];
+      const active = circuit.classList.contains("hpfc-running");
+      const panel = circuit.querySelector(".hpfc-panel").getBBox();
+      const listFits = rows.every((row) => {const b = row.getBBox(); return b.y >= panel.y && b.y + b.height <= panel.y + panel.height;});
+      hass.states = { ...hass.states, "climate.zone_11": { ...states["climate.zone_11"], attributes: { ...states["climate.zone_11"].attributes, hvac_action: "idle" } } };
+      card.hass = { ...hass };
+      outcomes.push({ layout, names: rows.map((row) => row.querySelector(".hpfc-room-name").textContent), active, stopped: !circuit.classList.contains("hpfc-running"), count: saved.circuits.length, rooms: saved.circuits[0].rooms, max, listFits });
+      card.remove();
+    }
+    return { rooms, outcomes };
+  });
+  for (const item of result.outcomes) {
+    assert.equal(item.count, 1);
+    assert.deepEqual(item.rooms, result.rooms);
+    assert.deepEqual(item.names, result.rooms.map((room) => room.name));
+    assert.equal(item.max, 24);
+    assert.ok(item.listFits, item.layout);
+    assert.equal(item.active, true, "eleventh room calls for heat");
+    assert.equal(item.stopped, true, "no demand when last room stops");
+  }
+});
+
+test("cooling storage status chips clear the full refrigerant panel with and without auxiliary heat (#74)", async () => {
+  const result = await page.evaluate(({ plant, states }) => {
+    const output = [];
+    for (const layout of ["full", "narrow"]) for (const aux of [false, true]) {
+      const card = document.createElement("heatpump-flow-card");
+      const heatpump = { ...plant.heatpump, power: "sensor.hp_power", thermal_power: "sensor.hp_thermal_power", compressor: "sensor.compressor_load", outside_temp: "sensor.outside_temperature", reason: "sensor.hp_reason", smart_grid: "sensor.hp_smart_grid", cycles_today: "sensor.hp_cycles_today", ref_discharge_temp: "sensor.hp_ref_discharge_temperature", ref_condenser_temp: "sensor.hp_ref_condenser_temperature", ref_liquid_temp: "sensor.hp_ref_liquid_line_temperature", ref_suction_temp: "sensor.hp_ref_suction_gas_temperature", ref_condenser_pressure: "sensor.hp_ref_condenser_pressure", ref_suction_pressure: "sensor.hp_ref_suction_pressure", ref_condensation_temp: "sensor.hp_ref_condensation_temperature", ref_evaporation_temp: "sensor.hp_ref_evaporation_temperature", ref_superheat: { calculate: true }, ref_subcooling: { calculate: true }, ...(aux ? { aux_heat: "binary_sensor.aux_heat" } : {}) };
+      card.setConfig({ ...plant, layout, heatpump, pv: false, solar: false, buffer: { ...plant.buffer, combined: true }, dhw: { ...plant.dhw, type: "station", top: "sensor.dhw_temperature" }, cooling_buffer: { temp: "sensor.cold_buffer_top" } });
+      document.body.appendChild(card);
+      const hass = window.makeHass("en");
+      hass.states = { ...hass.states, ...states, "sensor.hp_reason": { state: "Hot water", attributes: {} }, "sensor.hp_smart_grid": { state: "Yellow", attributes: {} }, "sensor.hp_cycles_today": { state: "12", attributes: {} } };
+      card.hass = hass;
+      const root = card.shadowRoot;
+      const panel = root.querySelector(".hpfc-heatpump .hpfc-panel").getBBox();
+      const chips = [...root.querySelectorAll(".hpfc-status-chip")].filter((chip) => chip.style.display !== "none").map((chip) => chip.querySelector("rect").getBBox());
+      output.push({ layout, aux, chips: chips.length, gap: Math.min(...chips.map((chip) => chip.y)) - panel.y - panel.height, ref: Boolean(root.querySelector(".hpfc-ref-circuit")) });
+      card.remove();
+    }
+    return output;
+  }, { plant: COOLING_PLANT, states: COOLING_STATES });
+  for (const item of result) {
+    assert.ok(item.ref && item.chips, JSON.stringify(item));
+    assert.ok(item.gap >= 0, JSON.stringify(item));
+  }
+});
+
+test("unavailable cold temperature is neutral and idle branches do not borrow hot water colour (#74)", async () => {
+  const result = await page.evaluate(({ plant, states }) => {
+    const outcomes = [];
+    for (const layout of ["full", "narrow"]) for (const layered of [false, true]) {
+      const card = document.createElement("heatpump-flow-card");
+      card.setConfig({ ...plant, layout, pv: false, solar: false, cooling_buffer: layered ? { top: "sensor.cold_buffer_top", bottom: "sensor.cold_buffer_bottom" } : { temp: "sensor.cold_buffer_top" } });
+      document.body.appendChild(card);
+      const hass = window.makeHass("en");
+      const root = card.shadowRoot;
+      const temp = (state) => ({ state, attributes: { unit_of_measurement: "°C" } });
+      function colors(element, attr) {
+        const id = element.getAttribute(attr).match(/#([^)]*)/)[1];
+        return [...root.querySelector(`#${id}`).querySelectorAll("stop")].map((s) => s.getAttribute("stop-color"));
+      }
+      function read(top, bottom, running = false) {
+        hass.states = { ...hass.states, ...states, "sensor.cold_buffer_top": temp(top), "sensor.cold_buffer_bottom": temp(bottom), "sensor.hp_flow_temperature": temp("55"), "sensor.hp_return_temperature": temp("45"), "binary_sensor.compressor": { state: "on", attributes: {} }, "binary_sensor.hp_cooling": { state: running ? "on" : "off", attributes: {} }, "binary_sensor.cooling_circuit_pump": { state: "off", attributes: {} } };
+        card.hass = { ...hass };
+        const tank = root.querySelector('[data-part="cooling-buffer"]');
+        const branches = ["flow-hp-cold", "return-hp-cold", "flow-trunk-cold", "return-trunk-cold"].map((part) => root.querySelector(`.hpfc-pipe-group[data-part="${part}"]`));
+        return { tank: colors(tank.querySelector(".hpfc-tank-fill"), "fill"), pipes: branches.map((branch) => colors(branch.querySelector(".hpfc-pipe"), "stroke")), stopped: branches.map((branch) => branch.classList.contains("hpfc-stopped")) };
+      }
+      outcomes.push({ layout, layered, missing: read("unavailable", "unknown"), known: read(layered ? "unavailable" : "16.4", "16.4"), missingAgain: read("unavailable", "unknown"), active: read("unavailable", "unknown", true) });
+      card.remove();
+    }
+    return outcomes;
+  }, { plant: COOLING_PLANT, states: COOLING_STATES });
+  const grey = "#9ca3af";
+  for (const item of result) {
+    for (const missing of [item.missing, item.missingAgain]) {
+      assert.deepEqual(missing.tank, [grey, grey, grey]);
+      assert.deepEqual(missing.pipes, Array.from({length: 4}, () => [grey, grey]));
+      assert.deepEqual(missing.stopped, [true, true, true, true]);
+    }
+    assert.ok(item.known.tank.every((color) => color !== grey));
+    assert.ok(item.known.pipes.flat().every((color) => color !== grey));
+    assert.deepEqual(item.active.stopped, [false, false, true, true], "unknown temperature does not suppress valid charge feedback");
+  }
 });

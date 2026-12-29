@@ -10,7 +10,7 @@
 (() => {
 "use strict";
 
-const CARD_VERSION = "1.31.1";
+const CARD_VERSION = "1.31.2";
 
 console.info(
   `%c HEATPUMP-FLOW-CARD %c v${CARD_VERSION} `,
@@ -856,6 +856,7 @@ const TEMP_STOPS = [
 
 const COLOR_FLOW = "#ef4444";
 const COLOR_RETURN = "#3b82f6";
+const COLOR_UNKNOWN = "#9ca3af";
 const COLOR_SOLAR = "#f59e0b";
 const COLOR_PV = "#fbbf24";
 
@@ -1833,17 +1834,25 @@ function drawPipe(scene, options) {
     const cTo = colored
       ? tempColor(tempCelsius(hass, typeof options.to === "function" ? options.to(hass) : options.to))
       : null;
-    const start = cFrom || fallback;
-    const end = cTo || start;
-    setAttr(stopA, "stop-color", start);
-    setAttr(stopB, "stop-color", end);
-
     const running =
       options.active === undefined
         ? true
         : typeof options.active === "function"
           ? options.active(hass)
           : isActive(hass, options.active);
+    let start = cFrom || fallback;
+    let end = cTo || start;
+    // When the cold branch is idle, the other end may be carrying hot water
+    // for the heating tank. Do not colour this isolated branch from that
+    // reading, nor imply heat in an unmeasured cooling buffer (#74).
+    if (options.coldBuffer && !running) {
+      const cold = options.coldBuffer;
+      const fields = [coldTopOf(cold), coldBottomOf(cold), cold.top, cold.middle, cold.bottom, cold.temp];
+      const measured = fields.map((field) => tempCelsius(hass, field)).find((value) => value !== null);
+      start = end = (colored ? tempColor(measured) : null) || COLOR_UNKNOWN;
+    }
+    setAttr(stopA, "stop-color", start);
+    setAttr(stopB, "stop-color", end);
     if (reverseFn) dots.classList.toggle("hpfc-dots-reverse", Boolean(reverseFn(hass)));
     group.classList.toggle("hpfc-idle", !running && scene.config.dim_inactive !== false);
     group.classList.toggle("hpfc-stopped", !running);
@@ -4057,12 +4066,17 @@ function tankGradient(scene) {
 }
 
 /** Keeps a fill's stops coloured by the layers' temperatures, top to bottom. */
-function watchTankFill(scene, stops, layers) {
+function watchTankFill(scene, stops, layers, cold = false) {
   scene.add(() => {
     const hass = scene.hass();
     const colored = scene.config.temperature_colors !== false;
     const values = layers.map((layer) => tempCelsius(hass, layer.field));
     const known = values.filter((value) => value !== null);
+    // An unmeasured cooling tank is not a hot storage (#74).
+    if (cold && (!colored || !known.length)) {
+      stops.forEach((stop) => setAttr(stop, "stop-color", COLOR_UNKNOWN));
+      return;
+    }
     const top = values[0] !== null && values[0] !== undefined ? values[0] : known[0];
     const bottom =
       values[values.length - 1] !== null && values[values.length - 1] !== undefined
@@ -4404,7 +4418,7 @@ function drawTank(scene, box, cfg, options) {
         fill: `url(#${id})`,
       })
     );
-    watchTankFill(scene, stops, opts.layers || []);
+    watchTankFill(scene, stops, opts.layers || [], opts.cold);
   }
   group.appendChild(
     svgEl("rect", {
@@ -6322,8 +6336,8 @@ const MAX_ZOOM_SCALE = 3;
 /** IDM and friends address their circuits A-G, so seven is the practical ceiling. */
 const MAX_CIRCUITS = 7;
 
-/** The rooms on one circuit (#60): eight cover a storey, and more would only grow the panel. */
-const MAX_ROOMS = 8;
+/** Offer 24 room rows in the editor; keep longer existing YAML lists intact (#75). */
+const ROOM_EDITOR_ROWS = 24;
 
 /**
  * Ready made plants. A layout only decides what is drawn *by default* - any
@@ -6609,8 +6623,7 @@ function normalizeSection(raw, fields) {
         if (auto && !field.attribute) field.attribute = auto;
         return field;
       })
-      .filter(Boolean)
-      .slice(0, MAX_ROOMS);
+      .filter(Boolean);
     if (rooms.length) result.rooms = rooms;
   }
   return result;
@@ -7958,6 +7971,7 @@ function buildNarrowScene(card, config) {
       // strip beside the lower tank, a long name must not reach into it
       titleWidth: G.buffer.w,
       layers: coldLayers,
+      cold: true,
       charging: chargesCold,
       entity: coldCfg.entity,
       tap_action: coldCfg.tap_action,
@@ -8077,6 +8091,8 @@ function buildNarrowScene(card, config) {
       ],
       role: "flow",
       part: "flow-hp-cold",
+      coldBuffer: config.cooling_buffer,
+      fallbackColor: COLOR_UNKNOWN,
       from: hpFlowField,
       to: coldTopOf(config.cooling_buffer),
       active: chargesCold,
@@ -8089,6 +8105,8 @@ function buildNarrowScene(card, config) {
       ],
       role: "return",
       part: "return-hp-cold",
+      coldBuffer: config.cooling_buffer,
+      fallbackColor: COLOR_UNKNOWN,
       from: coldBottomOf(config.cooling_buffer),
       to: hpReturnField,
       active: chargesCold,
@@ -8268,6 +8286,8 @@ function buildNarrowScene(card, config) {
           ],
           role: "flow",
           part: "flow-trunk-cold",
+          coldBuffer: config.cooling_buffer,
+          fallbackColor: COLOR_UNKNOWN,
           from: coldTopOf(config.cooling_buffer),
           active: supplies(true),
         });
@@ -8278,6 +8298,8 @@ function buildNarrowScene(card, config) {
           ],
           role: "return",
           part: "return-trunk-cold",
+          coldBuffer: config.cooling_buffer,
+          fallbackColor: COLOR_UNKNOWN,
           from: (hass) => {
             const item = firstOf(true)(hass);
             return item ? returnOf(item) : coldBottomOf(config.cooling_buffer);
@@ -8539,11 +8561,15 @@ function buildScene(card) {
   // to them from the collector at the far left - straight through a row of
   // chips placed there. With lanes the strip therefore goes below them,
   // clear of the return badge that hangs under the lower lane.
-  const laneBase = G.pad + contentH + (solarLanes ? 0 : statusH);
+  // The cooling tank can lower the heat pump after the nominal plant height
+  // has been computed. Anchor the strip, solar lanes and timeline to the
+  // placed nodes, not the original estimate (#74).
+  const plantBottom = Math.max(G.pad + contentH, hpY + hpHeight, config.wood_stove ? wsY + wsHeight : 0);
+  const laneBase = plantBottom + (solarLanes ? 0 : statusH);
   const laneA = laneBase + 20;
   const laneB = laneBase + 54;
-  const stripAt = G.pad + contentH + (solarLanes ? laneB - laneBase + 35 : 4);
-  const stripY = solarLanes ? stripAt + statusH - 4 + G.pad : G.pad + contentH + statusH + G.pad;
+  const stripAt = plantBottom + (solarLanes ? laneB - laneBase + 35 : 4);
+  const stripY = solarLanes ? stripAt + statusH - 4 + G.pad : plantBottom + statusH + G.pad;
   const electricsHeight = busHeight(config, electrics);
   // The last 24 hours follow the status strip, clear of the solar lanes and
   // of the chips; the electrical side comes after them.
@@ -8742,6 +8768,7 @@ function buildScene(card) {
       title: coldCfg.name || texts.cooling_buffer,
       titleWidth: G.buffer.w + 24,
       layers: coldLayers,
+      cold: true,
       charging: chargesCold,
       entity: coldCfg.entity,
       tap_action: coldCfg.tap_action,
@@ -8863,6 +8890,8 @@ function buildScene(card) {
       ],
       role: "flow",
       part: "flow-hp-cold",
+      coldBuffer: config.cooling_buffer,
+      fallbackColor: COLOR_UNKNOWN,
       from: hpFlowField,
       to: coldTopOf(config.cooling_buffer),
       active: chargesCold,
@@ -8875,6 +8904,8 @@ function buildScene(card) {
       ],
       role: "return",
       part: "return-hp-cold",
+      coldBuffer: config.cooling_buffer,
+      fallbackColor: COLOR_UNKNOWN,
       from: coldBottomOf(config.cooling_buffer),
       to: hpReturnField,
       active: chargesCold,
@@ -9028,6 +9059,8 @@ function buildScene(card) {
         ],
         role: "flow",
         part: "flow-trunk-cold",
+        coldBuffer: config.cooling_buffer,
+        fallbackColor: COLOR_UNKNOWN,
         from: coldTopOf(config.cooling_buffer),
         active: supplies(true),
       });
@@ -9038,6 +9071,8 @@ function buildScene(card) {
         ],
         role: "return",
         part: "return-trunk-cold",
+        coldBuffer: config.cooling_buffer,
+        fallbackColor: COLOR_UNKNOWN,
         from: (hass) => {
           const item = firstOf(true)(hass);
           return item ? returnOf(item) : coldBottomOf(config.cooling_buffer);
@@ -12188,8 +12223,8 @@ class HeatpumpFlowCardEditor extends HTMLElement {
             ? [{ name: "cooling_pump", selector: entitySelector }]
             : []),
           // The rooms of the circuit (#60): how many, then a line per room.
-          { name: "rooms_count", selector: { number: { min: 0, max: MAX_ROOMS, step: 1, mode: "box" } } },
-          ...Array.from({ length: Math.min(data[`circuit_${index}`].rooms_count || 0, MAX_ROOMS) }, (_, room) => ({
+          { name: "rooms_count", selector: { number: { min: 0, max: Math.max(ROOM_EDITOR_ROWS, data[`circuit_${index}`].rooms_count || 0), step: 1, mode: "box" } } },
+          ...Array.from({ length: data[`circuit_${index}`].rooms_count || 0 }, (_, room) => ({
             name: "",
             type: "grid",
             schema: [
@@ -12312,14 +12347,14 @@ class HeatpumpFlowCardEditor extends HTMLElement {
       // this._roomExtras for the same entity.
       delete this._preserved[`circuit_${index + 1}.rooms`];
       const listed = circuit && circuit.rooms;
-      const rooms = (Array.isArray(listed) ? listed : listed ? [listed] : []).slice(0, MAX_ROOMS);
+      const rooms = (Array.isArray(listed) ? listed : listed ? [listed] : []);
       // A row the user asked for and has not filled is no room in the
       // configuration, so the count cannot be read back from the rooms: the
       // editor remembers it. For the rooms it wrote itself, that is - not for
       // a configuration that arrives from elsewhere.
       const remembered = this._roomRows.get(index + 1);
       const ahead = remembered && remembered.written === JSON.stringify(rooms) ? remembered.count : 0;
-      form.rooms_count = Math.min(Math.max(rooms.length, ahead), MAX_ROOMS);
+      form.rooms_count = Math.max(rooms.length, ahead);
       for (let roomIndex = 0; roomIndex < form.rooms_count; roomIndex++) {
         const room = rooms[roomIndex];
         const field = asField(room);
@@ -12446,7 +12481,7 @@ class HeatpumpFlowCardEditor extends HTMLElement {
       const circuit = clean(form, `circuit_${index}`);
       if (!circuit.type) circuit.type = "radiator";
       const rooms = [];
-      const shown = Math.min(source.rooms_count || 0, MAX_ROOMS);
+      const shown = source.rooms_count || 0;
       for (let room = 1; room <= shown; room++) {
         const entity = source[`room_${room}_entity`];
         // A row without an entity is no room.

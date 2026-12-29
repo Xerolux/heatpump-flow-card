@@ -559,7 +559,7 @@ circuits:
 | `rooms` | Every room on the circuit, listed under the values: a status dot for its demand, its name and its temperature, two rooms to a line. A circuit without a pump of its own runs while one of them calls for heat (#60) |
 
 **Several rooms on one circuit (#60).** Where every thermostat of a floor can
-call for heat, `rooms` lists them all — up to eight, each an entity id or a
+call for heat, `rooms` lists them all — each an entity id or a
 long form with a `name` of its own. A room's dot is green while it calls for
 heat: what the thermostat says it is doing (`hvac_action`), and only where it
 says nothing, what it was told. A plain temperature sensor has no demand, so it
@@ -574,8 +574,7 @@ The rooms are a state source of the circuit's own: without a `pump`, a `valve`
 or an `entity`, a circuit runs while one of its rooms calls for heat and stands
 still while none does, whatever the heat pump does for the hot water. Rooms
 that only measure have no say, and such a circuit follows the plant as before.
-The visual editor takes a circuit's rooms one by one — how many, and each
-room's entity and name.
+The visual editor offers up to 24 room rows, with each room's entity and name. Longer YAML room lists are rendered and preserved when saved in the editor (#75).
 
 **Is the circuit running?** `pump` → `valve` above 0 → `entity` → a room of
 its `rooms` calling for heat → the heat pump

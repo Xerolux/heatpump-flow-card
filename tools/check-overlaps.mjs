@@ -322,6 +322,34 @@ const stressConfig = (name) => {
     config.cooling_buffer = { ...config.cooling_buffer, name: "Kältespeicher Nord" };
     return config;
   }
+  // #74: full refrigeration panel, auxiliary heater and status chips with a
+  // cooling tank lower the heat pump beyond the nominal plant height.
+  if (name === "cooling-buffer-full-status") {
+    const config = copy(c["cooling-buffer"]);
+    config.layout = "full";
+    config.pv = false;
+    config.solar = false;
+    Object.assign(config.heatpump, {
+      power: "sensor.hp_power",
+      thermal_power: "sensor.hp_thermal_power",
+      compressor: "sensor.compressor_load",
+      outside_temp: "sensor.outside_temperature",
+      aux_heat: "binary_sensor.aux_heat",
+      ref_discharge_temp: "sensor.hp_ref_discharge_temperature",
+      ref_condenser_temp: "sensor.hp_ref_condenser_temperature",
+      ref_liquid_temp: "sensor.hp_ref_liquid_line_temperature",
+      ref_suction_temp: "sensor.hp_ref_suction_gas_temperature",
+      ref_condenser_pressure: "sensor.hp_ref_condenser_pressure",
+      ref_suction_pressure: "sensor.hp_ref_suction_pressure",
+      ref_condensation_temp: "sensor.hp_ref_condensation_temperature",
+      ref_evaporation_temp: "sensor.hp_ref_evaporation_temperature",
+      ref_superheat: { calculate: true },
+      ref_subcooling: { calculate: true },
+      reason: "sensor.hp_status_long",
+      cycles_today: "sensor.hp_cycles_today",
+    });
+    return config;
+  }
   // hot water without a tank (#64): a fresh-water station with every field the
   // panel has, on the one-column plant with a buffer, long names all round
   if (name === "dhw-station-everything") {
@@ -376,8 +404,8 @@ const stressConfig = (name) => {
   if (name === "many-rooms" || name === "rooms-narrow") {
     // every thermostat of a storey on one circuit (#60): five rooms under four
     // readouts, the mode chip and the deviation bar on a dense panel - and the
-    // eight the list takes at most, one to a line in the one-column scene
-    const rooms = "abcdefgh".split("").map((letter) => `climate.room_${letter}`);
+    // eleven rooms on one circuit (#75), one to a line in the one-column scene
+    const rooms = "abcdefghijk".split("").map((letter) => `climate.room_${letter}`);
     if (name === "rooms-narrow") {
       return {
         type: "custom:heatpump-flow-card",
@@ -399,8 +427,8 @@ const stressConfig = (name) => {
     const config = copy(c.compact);
     const first = config.circuits[0];
     first.target_bar = true;
-    // A plain sensor has no dot: the fifth room makes a line's widths differ.
-    first.rooms = [...rooms.slice(0, 4), "sensor.room_temperature"];
+    // A plain sensor has no dot: the last room makes a line's widths differ.
+    first.rooms = [...rooms.slice(0, 10), "sensor.room_temperature"];
     return config;
   }
   // the fullest bus there can be: six of its own nodes and four custom consumers
@@ -427,6 +455,7 @@ const STRESS = [
   "dhw-direct",
   "combined-narrow",
   "cooling-buffer-narrow",
+  "cooling-buffer-full-status",
   "dhw-station-everything",
   "full-bus",
   "many-rooms",
@@ -458,10 +487,13 @@ const STRESS_STATES = {
       "Werkkamer",
       "Berdkamer",
       "Gastenkamer",
+      "Room 9",
+      "Room 10",
+      "Room 11",
     ].map((friendly_name, index) => [
-      `climate.room_${"abcdefgh"[index]}`,
+      `climate.room_${"abcdefghijk"[index]}`,
       {
-        state: index === 7 ? "unavailable" : index % 2 ? "heat" : "off",
+        state: index === 10 ? "unavailable" : index % 2 ? "heat" : "off",
         attributes: {
           friendly_name,
           hvac_modes: ["off", "heat"],
