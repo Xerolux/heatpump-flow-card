@@ -10,6 +10,7 @@ on:
       - 'tools/preview-config.js'
       - 'tools/build-site.mjs'
       - '.github/workflows/docs.yml'
+      - '.github/release-ready.json'
   workflow_dispatch:
 
 permissions:

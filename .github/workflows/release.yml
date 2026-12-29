@@ -10,32 +10,111 @@ on:
         description: 'Version to release, without the "v" (defaults to the version in the card)'
         required: false
         type: string
+  workflow_run:
+    workflows: [Validate, Security, Documentation]
+    branches: [main]
+    types: [completed]
 
 permissions:
-  contents: write
+  contents: read
+  actions: read
 
 jobs:
-  release:
+  auto_guard:
+    name: Authorize explicit stable patch
+    # A workflow_run can otherwise carry write permissions even after an
+    # untrusted PR. Only the canonical repository's successful main pushes
+    # may enter this read-only job; the same checks are repeated before writing.
+    if: >-
+      github.event_name == 'workflow_run' &&
+      github.repository == 'Xerolux/heatpump-flow-card' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_branch == 'main' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 5
+    outputs:
+      eligible: ${{ steps.guard.outputs.eligible }}
+      version: ${{ steps.guard.outputs.version }}
+      sha: ${{ steps.guard.outputs.sha }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 20
+      - name: Check release marker, current main and all required workflows
+        id: guard
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          # workflow_run's GITHUB_SHA is the trusted default-branch checkout.
+          # Never request checkout of an event-derived ref, and never run even
+          # the read-only guard when the triggering commit is different.
+          if [ "$(git rev-parse HEAD)" != "$GITHUB_SHA" ] || [ "$SOURCE_SHA" != "$GITHUB_SHA" ]; then
+            echo "Source commit is not the trusted default-branch checkout; skip."
+            echo "eligible=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          node tools/release-guard.mjs authorize
+
+  release:
+    needs: auto_guard
+    if: >-
+      ${{ !cancelled() &&
+      ((github.event_name != 'workflow_run' && needs.auto_guard.result == 'skipped') ||
+       (github.event_name == 'workflow_run' && needs.auto_guard.result == 'success' && needs.auto_guard.outputs.eligible == 'true')) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # Only the publisher takes this lock. PR/schedule completions and non-marker
+    # commits have no publisher and cannot displace legitimate pending releases.
+    concurrency:
+      group: release-${{ github.repository }}
+      cancel-in-progress: false
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 20
+
+      - name: Confirm the automatic publisher is running the authorized SHA
+        if: github.event_name == 'workflow_run'
+        env:
+          EXPECTED_SHA: ${{ needs.auto_guard.outputs.sha }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$EXPECTED_SHA" = "$GITHUB_SHA"
 
       - name: Work out the version, and check every source agrees
         id: version
         env:
           INPUT_VERSION: ${{ inputs.version }}
+          AUTO_VERSION: ${{ needs.auto_guard.outputs.version }}
         run: |
           card=$(grep -oP 'CARD_VERSION = "\K[^"]+' dist/heatpump-flow-card.js)
           pkg=$(node -p "require('./package.json').version")
-          if [ "${GITHUB_REF_TYPE}" = tag ]; then
+          if [ "${GITHUB_EVENT_NAME}" = workflow_run ]; then
+            version="$AUTO_VERSION"
+          elif [ "${GITHUB_REF_TYPE}" = tag ]; then
             version="${GITHUB_REF_NAME#v}"
           elif [ -n "$INPUT_VERSION" ]; then
             version="${INPUT_VERSION#v}"
           else
             version="$card"
+          fi
+          if ! [[ "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::Invalid release version."
+            exit 1
           fi
           echo "version=$version card=$card package=$pkg"
           if [ "$version" != "$card" ] || [ "$version" != "$pkg" ]; then
@@ -55,22 +134,45 @@ jobs:
       # list of merged pull requests is appended below it, so the release page
       # reads as prose first and as a commit log second.
       - name: Take the release notes from the changelog
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
         run: |
           # no pipe: a pipeline would swallow the script's exit code and ship
           # an empty body
-          node tools/release-notes.mjs "${{ steps.version.outputs.version }}" > release-notes.md
+          node tools/release-notes.mjs "$VERSION" > release-notes.md
           echo "--- release notes ---"
           cat release-notes.md
 
+      - name: Recheck authorization and reserve the exact checkout tag
+        id: tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+          EXPECTED_SHA: ${{ needs.auto_guard.outputs.sha }}
+        # Creating a new ref with this run's short-lived GITHUB_TOKEN does not
+        # recurse into the tag-push workflow. The publisher below is the same
+        # one used by a manually pushed or manually dispatched release.
+        run: node tools/release-guard.mjs reserve-tag "$VERSION"
+
       - name: Publish release
-        uses: softprops/action-gh-release@v3
+        if: steps.tag.outputs.publish == 'true'
+        uses: softprops/action-gh-release@4b16ca36ffa01f3b44351ceb81325d21f48602d5 # v3
         with:
           body_path: release-notes.md
-          # On a tag push this is the tag; started by hand it creates the tag
-          # at the commit that was checked out.
+          # Never let the server choose a moving main when creating a tag.
+          target_commitish: ${{ steps.tag.outputs.sha }}
           tag_name: v${{ steps.version.outputs.version }}
           name: v${{ steps.version.outputs.version }}
           files: dist/heatpump-flow-card.js
+          fail_on_unmatched_files: true
+          overwrite_files: ${{ github.event_name != 'workflow_run' }}
           generate_release_notes: true
           prerelease: ${{ contains(steps.version.outputs.version, '-') }}
           make_latest: ${{ !contains(steps.version.outputs.version, '-') }}
+
+      - name: Verify the published tag and bundle match the checkout
+        if: steps.tag.outputs.publish == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: node tools/release-guard.mjs verify-release "$VERSION"
