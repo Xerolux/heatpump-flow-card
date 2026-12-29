@@ -4417,6 +4417,11 @@ test("a style changes weights, caps and radii, and never a colour the theme give
         pipeWidth: cs(pipe).strokeWidth,
         pipeCap: cs(pipe).strokeLinecap,
         textFill: cs(root.querySelector(".hpfc-title, .hpfc-value, .hpfc-label")).fill,
+        // text keeps its width in every style: wider letter-spacing once made a hub label collide
+        labelText: (() => {
+          const nodes = [...root.querySelectorAll(".hpfc-label, .hpfc-value, .hpfc-title")];
+          return nodes.map((node) => `${node.textContent}:${Math.round(node.getBoundingClientRect().width * 10)}`).join("|");
+        })(),
         strokeColor: cs(panel).stroke,
         tankRx: tankOutline ? Number(tankOutline.getAttribute("rx")) : null,
       };
@@ -4441,6 +4446,7 @@ test("a style changes weights, caps and radii, and never a colour the theme give
   for (const style of ["technical", "soft"]) {
     assert.equal(result[style].textFill, result.classic.textFill, `${style}: text keeps the theme's colour`);
     assert.equal(result[style].strokeColor, result.classic.strokeColor, `${style}: strokes keep the theme's colour`);
+    assert.equal(result[style].labelText, result.classic.labelText, `${style}: every text has the width it has in classic`);
   }
   assert.ok(result.technical.tankRx < result.classic.tankRx && result.soft.tankRx > result.classic.tankRx, "the tank's corners follow the style");
 });

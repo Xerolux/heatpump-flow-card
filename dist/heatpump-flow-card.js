@@ -9991,7 +9991,6 @@ svg.hpfc-passive .hpfc-circuit.hpfc-cooling .hpfc-wave { animation-duration: 5.6
 }
 :host([data-hpfc-style="technical"]) .hpfc-dots { stroke-width: 2.6; }
 :host([data-hpfc-style="technical"]) .hpfc-energy .hpfc-pipe { stroke-width: 4; }
-:host([data-hpfc-style="technical"]) .hpfc-label { letter-spacing: 1px; font-weight: 600; }
 :host([data-hpfc-style="technical"]) .hpfc-tank-outline { stroke-width: 1; }
 :host([data-hpfc-style="technical"]) .hpfc-hp-body { stroke-width: 1.2; }
 :host([data-hpfc-style="technical"]) .hpfc-grille { stroke-width: 1; stroke-dasharray: 4 3; opacity: 0.9; }

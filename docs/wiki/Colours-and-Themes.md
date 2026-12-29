@@ -92,8 +92,9 @@ pump's housing and the storage tank.
 | `technical` | hairline outline, no fill, sharp corners | 6 px, square caps, small dots | inner frame, dashed grille | flat-capped, level ticks |
 | `soft` | 1.25 px stroke, fuller fill, generous corners | 9 px, brighter dots | strip of light | band of light |
 
-Labels in `technical` are spaced a little wider. Choose the style in the
-visual editor under the layout; `classic` is never written to the YAML.
+Text keeps its width in every style — same font, same size, same spacing —
+so nothing that reads well in one style collides in another. Choose the style
+in the visual editor under the layout; `classic` is never written to the YAML.
 
 ![Technical style](https://raw.githubusercontent.com/Xerolux/heatpump-flow-card/main/docs/images/dual-technical.png)
 
