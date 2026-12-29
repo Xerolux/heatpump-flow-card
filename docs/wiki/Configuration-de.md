@@ -470,7 +470,7 @@ Die Räume sind eine eigene Signalquelle des Kreises: Ohne `pump`, `valve` oder
 `entity` läuft ein Kreis, solange einer seiner Räume Wärme anfordert, und steht
 still, solange keiner es tut – was die Wärmepumpe auch fürs Warmwasser tut.
 Räume, die nur messen, haben da nichts zu sagen; ein solcher Kreis folgt der
-Anlage wie zuvor. Der grafische Editor bietet bis zu 24 Räume mit Entität und Name an. Längere YAML-Raumlisten werden vollständig dargestellt und beim Speichern im Editor beibehalten (#75).
+Anlage wie zuvor. Der grafische Editor nimmt die Räume in einem Auswahlfeld auf, das mehrere Entitäten fasst – ein Thermostat oder ein einfacher Temperatursensor – und fragt den Namen jedes Raums ab; eine Obergrenze gibt es nicht. Jede YAML-Raumliste wird so angezeigt, wie sie ist, und beim Speichern im Editor beibehalten (#60, #75).
 
 Pumpe und Mischer sind getrennt beschriftet. Pumpen mit Ein/Aus-Signal zeigen
 einheitlich `Ein` / `Aus`; Drehzahl- und Prozentwerte bleiben erhalten.

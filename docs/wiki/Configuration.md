@@ -576,7 +576,7 @@ The rooms are a state source of the circuit's own: without a `pump`, a `valve`
 or an `entity`, a circuit runs while one of its rooms calls for heat and stands
 still while none does, whatever the heat pump does for the hot water. Rooms
 that only measure have no say, and such a circuit follows the plant as before.
-The visual editor offers up to 24 room rows, with each room's entity and name. Longer YAML room lists are rendered and preserved when saved in the editor (#75).
+The visual editor takes the rooms in one picker that holds several entities — a thermostat or a plain temperature sensor — and asks for each room's name; there is no cap. Every YAML room list is shown as it is and preserved when saved in the editor (#60, #75).
 
 **Is the circuit running?** `pump` → `valve` above 0 → `entity` → a room of
 its `rooms` calling for heat → the heat pump

@@ -10,7 +10,7 @@
 (() => {
 "use strict";
 
-const CARD_VERSION = "1.31.3";
+const CARD_VERSION = "1.32.0";
 
 console.info(
   `%c HEATPUMP-FLOW-CARD %c v${CARD_VERSION} `,
@@ -6336,9 +6336,6 @@ const MAX_ZOOM_SCALE = 3;
 /** IDM and friends address their circuits A-G, so seven is the practical ceiling. */
 const MAX_CIRCUITS = 7;
 
-/** Offer 24 room rows in the editor; keep longer existing YAML lists intact (#75). */
-const ROOM_EDITOR_ROWS = 24;
-
 /**
  * Ready made plants. A layout only decides what is drawn *by default* - any
  * section can still be added or removed per card.
@@ -10609,6 +10606,9 @@ const EDITOR_TEXTS = {
     preset_none: "None — every entity by hand",
     preset_hint: "Fills the fields from what the integration publishes on this instance; the form shows the result and saves it as plain entities. What you set yourself wins.",
     presets_idm: "IDM heat pump (Navigator, AERO, iPump)",
+    preset_found: "Found",
+    preset_missing: "Not found",
+    preset_nothing: "Nothing found on this instance — is the integration set up?",
     diag_copy: "Copy diagnostic report",
     diag_copied: "Copied — the report is in the clipboard, ready for an issue.",
     diag_failed: "The clipboard is not available here; the report is in the browser console instead.",
@@ -10775,6 +10775,9 @@ const EDITOR_TEXTS = {
     preset_none: "Keine — jede Entität von Hand",
     preset_hint: "Füllt die Felder mit dem, was die Integration auf dieser Instanz veröffentlicht; das Formular zeigt das Ergebnis und speichert es als normale Entitäten. Was Sie selbst setzen, gewinnt.",
     presets_idm: "IDM-Wärmepumpe (Navigator, AERO, iPump)",
+    preset_found: "Gefunden",
+    preset_missing: "Nicht gefunden",
+    preset_nothing: "Auf dieser Instanz nichts gefunden – ist die Integration eingerichtet?",
     diag_copy: "Diagnosebericht kopieren",
     diag_copied: "Kopiert — der Bericht liegt in der Zwischenablage, fertig für ein Issue.",
     diag_failed: "Die Zwischenablage ist hier nicht verfügbar; der Bericht steht stattdessen in der Browser-Konsole.",
@@ -10941,6 +10944,9 @@ const EDITOR_TEXTS = {
     preset_none: "Aucun — chaque entité à la main",
     preset_hint: "Remplit les champs avec ce que l'intégration publie sur cette instance ; le formulaire montre le résultat et l'enregistre comme entités simples. Ce que vous réglez vous-même l'emporte.",
     presets_idm: "Pompe à chaleur IDM (Navigator, AERO, iPump)",
+    preset_found: "Trouvé",
+    preset_missing: "Introuvable",
+    preset_nothing: "Rien trouvé sur cette instance — l'intégration est-elle configurée ?",
     diag_copy: "Copier le rapport de diagnostic",
     diag_copied: "Copié — le rapport est dans le presse-papiers, prêt pour un ticket.",
     diag_failed: "Le presse-papiers n'est pas disponible ici ; le rapport est dans la console du navigateur.",
@@ -11107,6 +11113,9 @@ const EDITOR_TEXTS = {
     preset_none: "Nessuno — ogni entità a mano",
     preset_hint: "Compila i campi con ciò che l'integrazione pubblica su questa istanza; il modulo mostra il risultato e lo salva come entità semplici. Ciò che imposti tu vince.",
     presets_idm: "Pompa di calore IDM (Navigator, AERO, iPump)",
+    preset_found: "Trovato",
+    preset_missing: "Non trovato",
+    preset_nothing: "Nulla trovato su questa istanza: l'integrazione è configurata?",
     diag_copy: "Copia il rapporto diagnostico",
     diag_copied: "Copiato — il rapporto è negli appunti, pronto per una segnalazione.",
     diag_failed: "Gli appunti non sono disponibili qui; il rapporto è nella console del browser.",
@@ -11273,6 +11282,9 @@ const EDITOR_TEXTS = {
     preset_none: "Geen — elke entiteit met de hand",
     preset_hint: "Vult de velden met wat de integratie op deze instantie publiceert; het formulier toont het resultaat en slaat het op als gewone entiteiten. Wat je zelf invult wint.",
     presets_idm: "IDM-warmtepomp (Navigator, AERO, iPump)",
+    preset_found: "Gevonden",
+    preset_missing: "Niet gevonden",
+    preset_nothing: "Niets gevonden op deze instantie — is de integratie ingesteld?",
     diag_copy: "Diagnostisch rapport kopiëren",
     diag_copied: "Gekopieerd — het rapport staat op het klembord, klaar voor een issue.",
     diag_failed: "Het klembord is hier niet beschikbaar; het rapport staat in de console van de browser.",
@@ -11439,6 +11451,9 @@ const EDITOR_TEXTS = {
     preset_none: "Brak — każda encja ręcznie",
     preset_hint: "Wypełnia pola tym, co integracja publikuje na tej instancji; formularz pokazuje wynik i zapisuje go jako zwykłe encje. To, co ustawisz sam, wygrywa.",
     presets_idm: "Pompa ciepła IDM (Navigator, AERO, iPump)",
+    preset_found: "Znaleziono",
+    preset_missing: "Nie znaleziono",
+    preset_nothing: "Nic nie znaleziono w tej instancji — czy integracja jest skonfigurowana?",
     diag_copy: "Kopiuj raport diagnostyczny",
     diag_copied: "Skopiowano — raport jest w schowku, gotowy na zgłoszenie.",
     diag_failed: "Schowek nie jest tu dostępny; raport jest w konsoli przeglądarki.",
@@ -11605,6 +11620,9 @@ const EDITOR_TEXTS = {
     preset_none: "Žádná — každá entita ručně",
     preset_hint: "Vyplní pole podle toho, co integrace na této instalaci publikuje; formulář zobrazí výsledek a uloží jej jako obyčejné entity. To, co nastavíte sami, má přednost.",
     presets_idm: "Tepelné čerpadlo IDM (Navigator, AERO, iPump)",
+    preset_found: "Nalezeno",
+    preset_missing: "Nenalezeno",
+    preset_nothing: "V této instanci nic nenalezeno — je integrace nastavena?",
     heat_curve: "Ekvitermní křivka",
     heat_curve_slope: "Sklon ekvitermní křivky (number / input_number)",
     heat_curve_offset: "Posun ekvitermní křivky (number / input_number)",
@@ -11842,8 +11860,112 @@ const EDITOR_CIRCUIT_FIELDS = [
   "heat_curve_offset",
 ];
 
-/* The form's own name for a room of a circuit (#60): `room_3_entity`, `room_3_name`. */
-const ROOM_FORM_KEY = /^room_\d+_(entity|name)$/;
+/* What a field reads, as entity domains. A field's picker offers its group's
+ * domains and nothing else - a flow temperature no longer lists the lights -
+ * and, where the configuration names an entity of another domain, that one
+ * too, so nothing that is set is ever made invalid. The filter is written the
+ * way every Home Assistant reads it: `entity: { domain }`, which the current
+ * frontend turns into a filter and older ones know as they are. `entity`
+ * (tapping switches it), `boost` and `heater_mode` take anything.
+ */
+const EDITOR_DOMAINS = {
+  VALUE: ["sensor", "number", "input_number"],
+  // a temperature also comes from a thermostat's or a water heater's attribute
+  TEMP: ["sensor", "number", "input_number", "climate", "water_heater"],
+  BINARY: ["binary_sensor", "sensor", "switch", "input_boolean", "light", "fan"],
+  // a storage's charge is a percentage or an on/off
+  CHARGE: ["sensor", "number", "input_number", "binary_sensor"],
+  MODE: ["select", "input_select", "climate", "water_heater", "sensor"],
+  TARGET: ["number", "input_number", "climate", "water_heater", "sensor"],
+  VALVE: ["sensor", "number", "input_number", "valve"],
+  // a room is a thermostat or a plain temperature sensor (#60)
+  ROOM: ["climate", "sensor"],
+};
+const EDITOR_FIELD_DOMAINS = {
+  power: "VALUE",
+  thermal_power: "VALUE",
+  cop: "VALUE",
+  eer: "VALUE",
+  compressor: "VALUE",
+  fan_speed: "VALUE",
+  aux_heat_power: "VALUE",
+  defrost_in: "VALUE",
+  flow_rate: "VALUE",
+  cycles_today: "VALUE",
+  defrosts_today: "VALUE",
+  energy_thermal: "VALUE",
+  energy_electric: "VALUE",
+  heater_power: "VALUE",
+  humidity: "VALUE",
+  yield: "VALUE",
+  battery: "VALUE",
+  battery_power: "VALUE",
+  grid_power: "VALUE",
+  wallbox: "VALUE",
+  house: "VALUE",
+  grid: "VALUE",
+  flow_temp: "TEMP",
+  return_temp: "TEMP",
+  intermediate_flow_temp: "TEMP",
+  intermediate_return_temp: "TEMP",
+  outside_temp: "TEMP",
+  top: "TEMP",
+  middle: "TEMP",
+  bottom: "TEMP",
+  temp: "TEMP",
+  collector_temp: "TEMP",
+  heater_temp: "TEMP",
+  state_entity: "BINARY",
+  pump: "BINARY",
+  circulation: "BINARY",
+  charging: "BINARY",
+  aux_heat: "BINARY",
+  defrost: "BINARY",
+  cooling: "BINARY",
+  passive_cooling: "BINARY",
+  alarm: "BINARY",
+  heater: "BINARY",
+  cooling_pump: "BINARY",
+  charge: "CHARGE",
+  mode: "MODE",
+  status: "MODE",
+  message: "MODE",
+  reason: "MODE",
+  smart_grid: "MODE",
+  changeover_valve: "MODE",
+  target_temp: "TARGET",
+  valve: "VALVE",
+};
+
+/** A list of domains, widened by those of the entity ids named as values. */
+function widenDomains(domains, ...values) {
+  const out = [...domains];
+  for (const value of values) {
+    const at = typeof value === "string" ? value.indexOf(".") : -1;
+    const domain = at > 0 ? value.slice(0, at) : "";
+    if (domain && !out.includes(domain)) out.push(domain);
+  }
+  return out;
+}
+
+/**
+ * The domains a field's picker offers, or null where the field takes
+ * anything. The refrigerant circuit's readouts all read values.
+ */
+function fieldDomains(field, ...values) {
+  const group = field.startsWith("ref_") ? "VALUE" : EDITOR_FIELD_DOMAINS[field];
+  return group ? widenDomains(EDITOR_DOMAINS[group], ...values) : null;
+}
+
+/** The picker of a field: filtered where the field says what it reads. */
+function entitySelectorFor(field, value) {
+  const domain = fieldDomains(field, value);
+  return domain ? { entity: { domain } } : { entity: {} };
+}
+
+/* The form's own name for a room of a circuit (#60): `room_3_name` - the room
+ * itself is picked, with the others, in the circuit's `rooms`. */
+const ROOM_FORM_KEY = /^room_\d+_name$/;
 
 const SECTION_ICONS = {
   heatpump: "mdi:heat-pump",
@@ -11859,16 +11981,77 @@ const SECTION_ICONS = {
   wood_stove: "mdi:fireplace",
 };
 
+/**
+ * What a preset found, for the rows under its dropdown: the distinct entities
+ * - the hot water's `entity` and `mode` are one - the sections in the form's
+ * order, the circuits as one entry naming their letters, and the sections
+ * that found nothing. A cold storage is never missing: it exists only where
+ * the plant has one.
+ */
+function presetSummary(found) {
+  const ids = new Set();
+  const count = (rules) => {
+    for (const value of Object.values(rules || {})) if (typeof value === "string" && value.includes(".")) ids.add(value);
+  };
+  const sections = [];
+  const missing = [];
+  for (const key of ["heatpump", "buffer", "dhw", "pv", "cooling_buffer"]) {
+    if (found[key]) {
+      sections.push(key);
+      count(found[key]);
+    } else if (key !== "cooling_buffer") missing.push(key);
+  }
+  // the name resolvePreset gives a circuit ends in its letter
+  const circuits = (found.circuits || []).map((circuit) => {
+    count(circuit);
+    return String(circuit.name || "").slice(-1).toUpperCase();
+  });
+  if (circuits.length) sections.push({ circuits });
+  else missing.push("circuits");
+  return { count: ids.size, sections, missing };
+}
+
+/**
+ * The rows under the preset dropdown, the moment a preset is chosen: how
+ * much it found and where, and what stayed empty. The labels are translated;
+ * the values are counts and names that are translated already.
+ */
+function presetRows(data, found, texts) {
+  if (!data.preset || !found) return [];
+  const summary = presetSummary(found);
+  if (!summary.count) return [{ name: "preset_nothing", type: "constant", label: texts.preset_nothing, value: "" }];
+  const names = summary.sections.map((entry) =>
+    typeof entry === "string" ? texts[entry] : `${texts.circuit} ${entry.circuits.join(", ")}`
+  );
+  return [
+    { name: "preset_found", type: "constant", label: texts.preset_found, value: `${summary.count} — ${names.join(", ")}` },
+    ...(summary.missing.length
+      ? [
+          {
+            name: "preset_missing",
+            type: "constant",
+            label: texts.preset_missing,
+            // the circuits are one entry, in the plural
+            value: summary.missing.map((key) => (key === "circuits" ? texts.circuit_count : texts[key])).join(", "),
+          },
+        ]
+      : []),
+  ];
+}
+
 class HeatpumpFlowCardEditor extends HTMLElement {
   constructor() {
     super();
     this.attachShadow({ mode: "open" });
     this._config = {};
     this._preserved = {};
-    // How many room rows each circuit's form shows, and what a room's long
-    // form says beyond the row that shows it (#60).
-    this._roomRows = new Map();
+    // What the chosen preset found on the instance the form was last read against
+    this._presetFound = null;
+    // What a room's long form says beyond what the form shows, and the name
+    // the form gave it - both kept by the room's entity, so that a name
+    // follows its room when the order changes (#60).
     this._roomExtras = new Map();
+    this._roomNames = new Map();
   }
 
   setConfig(config) {
@@ -11917,6 +12100,7 @@ class HeatpumpFlowCardEditor extends HTMLElement {
     const texts = this._texts;
     this._form.hass = this._hass;
     const data = this._toData(this._config);
+    this._rememberRooms(data);
     // The same shape keeps the same schema object: the form is rebuilt for a
     // structural change, not for every keystroke.
     const stamp = this._schemaStamp(data);
@@ -11984,8 +12168,11 @@ class HeatpumpFlowCardEditor extends HTMLElement {
         Boolean(data[`show_${key}`])
       ),
       preserved: Object.keys(this._preserved).sort(),
+      // the preset's rows: another preset, or an instance that grew, is another shape
+      preset: data.preset || "",
+      presetFound: data.preset && this._presetFound ? presetSummary(this._presetFound).count : -1,
       circuits: data.circuit_count || 0,
-      rooms: Array.from({ length: data.circuit_count || 0 }, (_, index) => data[`circuit_${index + 1}`].rooms_count || 0),
+      rooms: Array.from({ length: data.circuit_count || 0 }, (_, index) => data[`circuit_${index + 1}`].rooms || []),
     });
   }
 
@@ -11995,7 +12182,7 @@ class HeatpumpFlowCardEditor extends HTMLElement {
       const rows = [
         { name: "name", selector: { text: {} } },
         { name: "entity", selector: entitySelector },
-        { name: "", type: "grid", schema: fields.map((field) => ({ name: field, selector: entitySelector })) },
+        { name: "", type: "grid", schema: fields.map((field) => ({ name: field, selector: entitySelectorFor(field, data[key][field]) })) },
       ];
       if (key === "heatpump" && REF_CIRCUIT_FIELDS.some((field) => data.heatpump && data.heatpump[field])) {
         rows.push({ name: "ref_circuit", selector: { boolean: {} } });
@@ -12119,6 +12306,7 @@ class HeatpumpFlowCardEditor extends HTMLElement {
         },
         description: texts.preset_hint,
       },
+      ...presetRows(data, this._presetFound, texts),
       {
         name: "layout",
         selector: {
@@ -12212,27 +12400,30 @@ class HeatpumpFlowCardEditor extends HTMLElement {
           {
             name: "",
             type: "grid",
-            schema: EDITOR_CIRCUIT_FIELDS.map((field) => ({ name: field, selector: { entity: {} } })),
+            schema: EDITOR_CIRCUIT_FIELDS.map((field) => ({
+              name: field,
+              selector: entitySelectorFor(field, data[`circuit_${index}`][field]),
+            })),
           },
           { name: "target_bar", selector: { boolean: {} } },
           // Which tank a circuit draws from (#74) - a question only with a
           // cooling buffer to draw from.
           ...(data.show_buffer && data.show_cooling_buffer
-            ? [{ name: "cooling_pump", selector: entitySelector }]
+            ? [{ name: "cooling_pump", selector: entitySelectorFor("cooling_pump", data[`circuit_${index}`].cooling_pump) }]
             : []),
-          // The rooms of the circuit (#60): how many, then a line per room.
-          { name: "rooms_count", selector: { number: { min: 0, max: Math.max(ROOM_EDITOR_ROWS, data[`circuit_${index}`].rooms_count || 0), step: 1, mode: "box" } } },
-          ...Array.from({ length: data[`circuit_${index}`].rooms_count || 0 }, (_, room) => ({
+          // The rooms of the circuit (#60): picked together - a thermostat or
+          // a plain temperature sensor - then a line per room for its name.
+          {
+            name: "rooms",
+            label: texts.rooms_count,
+            selector: {
+              entity: { multiple: true, domain: widenDomains(EDITOR_DOMAINS.ROOM, ...(data[`circuit_${index}`].rooms || [])) },
+            },
+          },
+          ...Array.from({ length: (data[`circuit_${index}`].rooms || []).length }, (_, room) => ({
             name: "",
             type: "grid",
-            schema: [
-              {
-                name: `room_${room + 1}_entity`,
-                label: `${texts.room} ${room + 1} – ${texts.entity}`,
-                selector: { entity: {} },
-              },
-              { name: `room_${room + 1}_name`, label: `${texts.room} ${room + 1} – ${texts.name}`, selector: { text: {} } },
-            ],
+            schema: [{ name: `room_${room + 1}_name`, label: `${texts.room} ${room + 1} – ${texts.name}`, selector: { text: {} } }],
           })),
         ],
       });
@@ -12251,6 +12442,7 @@ class HeatpumpFlowCardEditor extends HTMLElement {
     // plain entities - the preset itself is a one-time filler.
     const chosen = config.preset && PRESETS[config.preset] ? config.preset : "";
     const found = chosen && this._hass ? resolvePreset(chosen, this._hass) : null;
+    this._presetFound = found;
     if (found) config = mergePreset(found, config);
     const data = {
       title: config.title || "",
@@ -12340,34 +12532,32 @@ class HeatpumpFlowCardEditor extends HTMLElement {
       if (form.target_bar === undefined && this._preserved[`circuit_${index + 1}.target_bar`]) {
         form.target_bar = true;
       }
-      // The rooms are the form's own (#60): a count, and per room its entity
-      // and its name. What a long form says beyond those two waits in
-      // this._roomExtras for the same entity.
+      // The rooms are the form's own (#60): the picked entities, in their
+      // order, and per room its name. What a long form says beyond that waits
+      // in this._roomExtras for the same entity. A name is kept by the entity
+      // it names, so it follows its room when the order changes - and a name
+      // the configuration leaves out is not brought back from memory.
       delete this._preserved[`circuit_${index + 1}.rooms`];
       const listed = circuit && circuit.rooms;
-      const rooms = (Array.isArray(listed) ? listed : listed ? [listed] : []);
-      // A row the user asked for and has not filled is no room in the
-      // configuration, so the count cannot be read back from the rooms: the
-      // editor remembers it. For the rooms it wrote itself, that is - not for
-      // a configuration that arrives from elsewhere.
-      const remembered = this._roomRows.get(index + 1);
-      const ahead = remembered && remembered.written === JSON.stringify(rooms) ? remembered.count : 0;
-      form.rooms_count = Math.max(rooms.length, ahead);
-      for (let roomIndex = 0; roomIndex < form.rooms_count; roomIndex++) {
-        const room = rooms[roomIndex];
-        const field = asField(room);
-        const entity = field && typeof field.entity === "string" ? field.entity : "";
-        if (room && typeof room === "object") {
-          this._roomExtras.set(`${index + 1}.${roomIndex + 1}`, { entity, room });
-        }
-        form[`room_${roomIndex + 1}_entity`] = entity;
-        form[`room_${roomIndex + 1}_name`] = room && typeof room.name === "string" ? room.name : "";
-      }
+      const entries = Array.isArray(listed) ? listed : listed ? [listed] : [];
+      form.rooms = [];
+      const seen = new Set();
+      entries.forEach((entry) => {
+        const field = asField(entry);
+        if (!field || typeof field.entity !== "string" || !field.entity || seen.has(field.entity)) return;
+        seen.add(field.entity);
+        const key = `${index + 1}.${field.entity}`;
+        // what a long form says beyond the entity waits for the same entity
+        if (entry && typeof entry === "object") this._roomExtras.set(key, { entity: field.entity, room: entry });
+        else this._roomExtras.delete(key);
+        form.rooms.push(field.entity);
+        // On load the configuration is the truth about a name: it gives one or it does not.
+        const named = typeof field.name === "string";
+        if (named) this._roomNames.set(key, field.name);
+        else this._roomNames.delete(key);
+        form[`room_${form.rooms.length}_name`] = named ? field.name : "";
+      });
     });
-    // A circuit that is gone takes its rows with it.
-    for (const circuit of this._roomRows.keys()) {
-      if (circuit > data.circuit_count) this._roomRows.delete(circuit);
-    }
     return data;
   }
 
@@ -12469,29 +12659,39 @@ class HeatpumpFlowCardEditor extends HTMLElement {
 
     const circuits = [];
     for (let index = 1; index <= (data.circuit_count || 0); index++) {
-      // The rooms are form vocabulary here: the list is written from them below.
+      // The rooms are form vocabulary here: the list is written from the
+      // picked entities below.
       const source = data[`circuit_${index}`] || {};
       const form = {};
       for (const key of Object.keys(source)) {
-        if (key === "rooms_count" || ROOM_FORM_KEY.test(key)) continue;
+        if (key === "rooms" || ROOM_FORM_KEY.test(key)) continue;
         form[key] = source[key];
       }
       const circuit = clean(form, `circuit_${index}`);
       if (!circuit.type) circuit.type = "radiator";
-      const rooms = [];
-      const shown = source.rooms_count || 0;
-      for (let room = 1; room <= shown; room++) {
-        const entity = source[`room_${room}_entity`];
-        // A row without an entity is no room.
-        if (entity) rooms.push(this._roomForm(index, room, entity, source[`room_${room}_name`]));
-      }
-      // What the form shows is more than the configuration says, while a row
-      // is empty: the form gets the same rows back for as long as the rooms
-      // are these.
-      this._roomRows.set(index, { count: shown, written: JSON.stringify(rooms) });
-      if (rooms.length) circuit.rooms = rooms;
+      // A picked room is an entity id; the same one twice is one room.
+      const rooms = [...new Set((Array.isArray(source.rooms) ? source.rooms : []).filter((entity) => typeof entity === "string" && entity))];
+      // The names are the form's, by position - but the picker hands a changed
+      // list over with the name fields still where they were. So when the list
+      // changed in this event, every room takes the name it was last given,
+      // which is kept by its entity; otherwise the field at its position says
+      // it, and an emptied one is forgotten.
+      const shown = this._roomsShown && this._roomsShown.get(index);
+      const moved = !shown || shown.join("\n") !== rooms.join("\n");
+      const nameOf = (entity, room) => {
+        const key = `${index}.${entity}`;
+        const field = source[`room_${room + 1}_name`];
+        if (!moved) {
+          if (field) this._roomNames.set(key, field);
+          else this._roomNames.delete(key);
+          return field;
+        }
+        return this._roomNames.get(key) || "";
+      };
+      if (rooms.length) circuit.rooms = rooms.map((entity, room) => this._roomForm(index, entity, nameOf(entity, room)));
       circuits.push(circuit);
     }
+    this._rememberRooms(data);
     // A card that came without circuits, by its own word, keeps that word.
     config.circuits = !circuits.length && this._config && this._config.circuits === false ? false : circuits;
     if (found) {
@@ -12510,17 +12710,30 @@ class HeatpumpFlowCardEditor extends HTMLElement {
   /**
    * A room as the configuration lists it. A long form keeps what the form does
    * not show - its action, its digits, its other sensors - as long as the form
-   * still names the entity it was loaded with; pointed at another entity, a
-   * room starts over. The name is the form's, and a room that is no more than
-   * an entity is written as a bare entity id.
+   * still names the entity it was loaded with - a room is found by its
+   * entity, not its position. The name is the form's, and a room that is no
+   * more than an entity is written as a bare entity id.
    */
-  _roomForm(circuit, room, entity, name) {
-    const loaded = this._roomExtras.get(`${circuit}.${room}`);
-    if (!loaded || loaded.entity !== entity) return name ? { entity, name } : entity;
+  _roomForm(circuit, entity, name) {
+    const loaded = this._roomExtras.get(`${circuit}.${entity}`);
+    if (!loaded) return name ? { entity, name } : entity;
     const saved = { ...loaded.room };
     if (name) saved.name = name;
     else delete saved.name;
     return saved;
+  }
+
+  /**
+   * What the form shows of every circuit's rooms, the picked entities: the
+   * next save tells a changed list from a changed name by it.
+   */
+  _rememberRooms(data) {
+    this._roomsShown = new Map();
+    for (let index = 1; index <= (data.circuit_count || 0); index++) {
+      // a circuit the count just gained has no form data yet
+      const circuit = data[`circuit_${index}`];
+      this._roomsShown.set(index, circuit ? [...(circuit.rooms || [])] : []);
+    }
   }
 
   _valueChanged(event) {
