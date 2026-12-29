@@ -10,7 +10,7 @@
 (() => {
 "use strict";
 
-const CARD_VERSION = "1.31.3";
+const CARD_VERSION = "1.32.0";
 
 console.info(
   `%c HEATPUMP-FLOW-CARD %c v${CARD_VERSION} `,
@@ -12100,6 +12100,7 @@ class HeatpumpFlowCardEditor extends HTMLElement {
     const texts = this._texts;
     this._form.hass = this._hass;
     const data = this._toData(this._config);
+    this._rememberRooms(data);
     // The same shape keeps the same schema object: the form is rebuilt for a
     // structural change, not for every keystroke.
     const stamp = this._schemaStamp(data);
@@ -12550,8 +12551,11 @@ class HeatpumpFlowCardEditor extends HTMLElement {
         if (entry && typeof entry === "object") this._roomExtras.set(key, { entity: field.entity, room: entry });
         else this._roomExtras.delete(key);
         form.rooms.push(field.entity);
+        // On load the configuration is the truth about a name: it gives one or it does not.
         const named = typeof field.name === "string";
-        form[`room_${form.rooms.length}_name`] = named ? field.name : this._roomNames.get(key) || "";
+        if (named) this._roomNames.set(key, field.name);
+        else this._roomNames.delete(key);
+        form[`room_${form.rooms.length}_name`] = named ? field.name : "";
       });
     });
     return data;
@@ -12667,15 +12671,27 @@ class HeatpumpFlowCardEditor extends HTMLElement {
       if (!circuit.type) circuit.type = "radiator";
       // A picked room is an entity id; the same one twice is one room.
       const rooms = [...new Set((Array.isArray(source.rooms) ? source.rooms : []).filter((entity) => typeof entity === "string" && entity))];
-      // The names are kept by their entity: an emptied one is forgotten.
-      rooms.forEach((entity, room) => {
-        const name = source[`room_${room + 1}_name`];
-        if (name) this._roomNames.set(`${index}.${entity}`, name);
-        else this._roomNames.delete(`${index}.${entity}`);
-      });
-      if (rooms.length) circuit.rooms = rooms.map((entity, room) => this._roomForm(index, entity, source[`room_${room + 1}_name`]));
+      // The names are the form's, by position - but the picker hands a changed
+      // list over with the name fields still where they were. So when the list
+      // changed in this event, every room takes the name it was last given,
+      // which is kept by its entity; otherwise the field at its position says
+      // it, and an emptied one is forgotten.
+      const shown = this._roomsShown && this._roomsShown.get(index);
+      const moved = !shown || shown.join("\n") !== rooms.join("\n");
+      const nameOf = (entity, room) => {
+        const key = `${index}.${entity}`;
+        const field = source[`room_${room + 1}_name`];
+        if (!moved) {
+          if (field) this._roomNames.set(key, field);
+          else this._roomNames.delete(key);
+          return field;
+        }
+        return this._roomNames.get(key) || "";
+      };
+      if (rooms.length) circuit.rooms = rooms.map((entity, room) => this._roomForm(index, entity, nameOf(entity, room)));
       circuits.push(circuit);
     }
+    this._rememberRooms(data);
     // A card that came without circuits, by its own word, keeps that word.
     config.circuits = !circuits.length && this._config && this._config.circuits === false ? false : circuits;
     if (found) {
@@ -12705,6 +12721,19 @@ class HeatpumpFlowCardEditor extends HTMLElement {
     if (name) saved.name = name;
     else delete saved.name;
     return saved;
+  }
+
+  /**
+   * What the form shows of every circuit's rooms, the picked entities: the
+   * next save tells a changed list from a changed name by it.
+   */
+  _rememberRooms(data) {
+    this._roomsShown = new Map();
+    for (let index = 1; index <= (data.circuit_count || 0); index++) {
+      // a circuit the count just gained has no form data yet
+      const circuit = data[`circuit_${index}`];
+      this._roomsShown.set(index, circuit ? [...(circuit.rooms || [])] : []);
+    }
   }
 
   _valueChanged(event) {

@@ -6236,24 +6236,27 @@ test("a room added, removed or renamed in the editor reaches the configuration (
     editor.setConfig(config);
     const data = editor._toData(config);
     const stamps = [editor._schemaStamp(data)];
-    // The user picks a second room, and names both.
+    // The user picks a second room: the form hands the list over with the name
+    // fields still where they were. Then both are named, one field at a time.
     data.circuit_1.rooms = ["climate.living_room", "climate.bathroom"];
+    stamps.push(editor._schemaStamp(data));
+    editor._toConfig(data);
     data.circuit_1.room_2_name = "Bad";
     data.circuit_1.room_1_name = "Living";
-    stamps.push(editor._schemaStamp(data));
     const added = editor._toConfig(data).circuits[0].rooms;
     // The first room goes: the second keeps its name, because a name belongs
-    // to the room's entity and not to its position.
-    const removed = editor._toConfig({ ...data, circuit_1: { ...data.circuit_1, rooms: ["climate.bathroom"], room_1_name: "Bad" } }).circuits[0];
+    // to the room's entity and not to its position - although the form hands
+    // the old first name over in the first row.
+    const removed = editor._toConfig({ ...data, circuit_1: { ...data.circuit_1, rooms: ["climate.bathroom"], room_1_name: "Living" } }).circuits[0];
     // The name is emptied: the room stays, without a name.
     const unnamed = editor._toConfig({ ...data, circuit_1: { ...data.circuit_1, rooms: ["climate.bathroom"], room_1_name: "" } }).circuits[0].rooms;
+    // The picker hands over duplicates and things that are no entity: one of each, or none.
+    const once = editor._toConfig({ ...data, circuit_1: { ...data.circuit_1, rooms: ["climate.bathroom", "climate.bathroom", 7, ""], room_1_name: "Bad" } }).circuits[0].rooms;
     // An emptied name must not come back when the saved configuration is read again.
     const reloaded = editor._toData({ ...config, circuits: [{ type: "underfloor", rooms: ["climate.bathroom"] }] });
     const reloadedName = reloaded.circuit_1.room_1_name;
     // The user takes the rooms away again; what the removed rows still say must not matter.
     const none = editor._toConfig({ ...data, circuit_1: { ...data.circuit_1, rooms: [], room_1_name: "Nowhere" } }).circuits[0];
-    // The picker hands over duplicates and things that are no entity: one of each, or none.
-    const once = editor._toConfig({ ...data, circuit_1: { ...data.circuit_1, rooms: ["climate.bathroom", "climate.bathroom", 7, ""], room_1_name: "Bad" } }).circuits[0].rooms;
     // A long YAML list must survive an editor save.
     const longer = Array.from({ length: 25 }, (_, index) => ({ entity: `climate.room_${index}`, name: `Room ${index}`, attribute: "current_temperature" }));
     const capped = editor._toConfig(editor._toData({ ...config, circuits: [{ type: "underfloor", rooms: longer }] }));
@@ -6301,18 +6304,25 @@ test("a room picked in the form reaches the configuration and stays there (#60)"
       editor._form.dispatchEvent(event);
     };
     const atStart = [form().rooms, names()];
-    // The user picks a second room, and has not named it yet: a picked room is a room.
+    // The first room gets its name.
+    edit({ room_1_name: "Living" });
+    // The user picks a second room: the form hands the list over with the name
+    // fields still where they were. The new room has no name yet.
     edit({ rooms: ["climate.living_room", "climate.bathroom"] });
     const picked = { saved: editor._config.circuits[0].rooms, asks: names() };
     // Home Assistant hands the saved configuration back, as it does after every change.
     editor.setConfig(editor._config);
-    const handedBack = [form().rooms, form().room_2_name];
+    const handedBack = [form().rooms, form().room_1_name, form().room_2_name];
     // Now the room gets its name.
     edit({ room_2_name: "Bad" });
     const named = editor._config.circuits[0].rooms;
-    // The first room is taken away: the second keeps its name.
-    edit({ rooms: ["climate.bathroom"], room_1_name: "Bad", room_2_name: "" });
+    // The first room is taken away: the second keeps its name, although the
+    // form hands the old first name over in the first row.
+    edit({ rooms: ["climate.bathroom"] });
     const removed = { saved: editor._config.circuits[0].rooms, asks: names() };
+    // The first room comes back: it brings its name.
+    edit({ rooms: ["climate.living_room", "climate.bathroom"] });
+    const back = editor._config.circuits[0].rooms;
     // The picker hands over nothing: no list.
     edit({ rooms: [] });
     const empty = editor._config.circuits[0];
@@ -6320,17 +6330,18 @@ test("a room picked in the form reaches the configuration and stays there (#60)"
     // is shown as it is, and the names this editor once knew are not its names.
     editor.setConfig({ ...editor._config, circuits: [{ type: "underfloor", rooms: ["climate.study"] }] });
     const pasted = [form().rooms, form().room_1_name, names()];
-    return { atStart, picked, handedBack, named, removed, empty: Object.keys(empty), pasted };
+    return { atStart, picked, handedBack, named, removed, back, empty: Object.keys(empty), pasted };
   });
   assert.deepEqual(result.atStart, [["climate.living_room"], ["room_1_name"]]);
   assert.deepEqual(
     result.picked,
-    { saved: ["climate.living_room", "climate.bathroom"], asks: ["room_1_name", "room_2_name"] },
-    "a picked room is saved at once, and asked for its name"
+    { saved: [{ entity: "climate.living_room", name: "Living" }, "climate.bathroom"], asks: ["room_1_name", "room_2_name"] },
+    "a picked room is saved at once and asked for its name; the other keeps its own"
   );
-  assert.deepEqual(result.handedBack, [["climate.living_room", "climate.bathroom"], ""], "nor does the way through the configuration take it away");
-  assert.deepEqual(result.named, ["climate.living_room", { entity: "climate.bathroom", name: "Bad" }]);
-  assert.deepEqual(result.removed, { saved: [{ entity: "climate.bathroom", name: "Bad" }], asks: ["room_1_name"] }, "the name follows its room");
+  assert.deepEqual(result.handedBack, [["climate.living_room", "climate.bathroom"], "Living", ""], "nor does the way through the configuration take it away");
+  assert.deepEqual(result.named, [{ entity: "climate.living_room", name: "Living" }, { entity: "climate.bathroom", name: "Bad" }]);
+  assert.deepEqual(result.removed, { saved: [{ entity: "climate.bathroom", name: "Bad" }], asks: ["room_1_name"] }, "the name follows its room, not its row");
+  assert.deepEqual(result.back, [{ entity: "climate.living_room", name: "Living" }, { entity: "climate.bathroom", name: "Bad" }], "a room that comes back brings its name");
   assert.equal(result.empty.includes("rooms"), false);
   assert.deepEqual(result.pasted, [["climate.study"], "", ["room_1_name"]]);
 });
@@ -6390,8 +6401,11 @@ test("the editor keeps what it does not show of a room as long as the room stays
     const renamed = editor._toConfig(data).circuits[0].rooms;
     data.circuit_1.room_1_name = "";
     const cleared = editor._toConfig(data).circuits[0].rooms[0];
-    // The user swaps the first room for another thermostat: the old one's action is not its.
+    // The user swaps the first room for another thermostat - the list first,
+    // the way the picker hands it over - then names it: the old one's action
+    // is not its.
     data.circuit_1.rooms = ["climate.bathroom", data.circuit_1.rooms[1]];
+    editor._toConfig(data);
     data.circuit_1.room_1_name = "Bath";
     const swapped = editor._toConfig(data).circuits[0].rooms[0];
     return { second, untouched, renamed, cleared, swapped };
