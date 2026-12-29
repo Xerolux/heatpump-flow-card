@@ -32,7 +32,17 @@ for (const theme of ["light", "dark"]) {
   await page.close();
 }
 
-// the control panel, opened on a heating circuit
+// the graphic styles, on the dual layout in both themes
+for (const theme of ["light", "dark"]) {
+  const page = await browser.newPage({ viewport: { width: 1140, height: 900 }, deviceScaleFactor: 1.5 });
+  page.on("pageerror", (error) => errors.push(`${theme}: ${error.message}`));
+  for (const style of ["technical", "soft"]) {
+    await page.goto(`file://${resolve(here, "preview.html")}?layout=dual&theme=${theme}&style=${style}`);
+    await page.waitForTimeout(400);
+    await page.locator("#card-dual").screenshot({ path: resolve(out, `dual-${style}${theme === "dark" ? "-dark" : ""}.png`) });
+  }
+  await page.close();
+}
 {
   const page = await browser.newPage({ viewport: { width: 1140, height: 900 }, deviceScaleFactor: 1.5 });
   page.on("pageerror", (error) => errors.push(`controls: ${error.message}`));
