@@ -60,7 +60,8 @@ live values right where they belong on the drawing.
   the integration publishes, whatever the device is called — in the visual
   editor it fills the form the moment it is chosen.
 * **A visual editor** — no YAML required, though every option is available in
-  YAML too — with a diagnostic report for an issue, one button away.
+  YAML too — whose pickers offer what each field can read, with a diagnostic
+  report for an issue, one button away.
 * **Nothing is mandatory.** Leave a sensor out and the card simply draws that
   spot empty instead of breaking.
 * German and English labels — plus French, Italian, Dutch, Polish and Czech,
@@ -723,7 +724,8 @@ heat pump state decides.
 Where every thermostat of a floor can call for heat, `rooms` lists them all —
 up to eight, two to a line under the circuit's values, each with a dot that is
 green while it calls for heat and the room's temperature beside its name. A tap
-operates the room, and the visual editor takes a circuit's rooms one by one.
+operates the room, and the visual editor takes a circuit's rooms in one
+picker, with a name per room.
 See [the circuit options](docs/wiki/Configuration.md#circuits).
 
 ### Long form for any value

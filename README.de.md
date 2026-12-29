@@ -64,7 +64,8 @@ die Live-Werte genau dort dar, wo sie hingehören.
   Karte mit dem, was die Integration veröffentlicht – wie das Gerät auch
   heißt; im visuellen Editor füllt sie das Formular, sobald sie gewählt ist.
 * **Ein Diagnosebericht für ein Issue**, einen Klick im visuellen Editor
-  entfernt: jede Entität mit ihrem Wert, und was fehlt.
+  entfernt: jede Entität mit ihrem Wert, und was fehlt. Die Auswahlfelder des
+  Editors bieten nur, was ihr Feld lesen kann.
 * **Neunzehn fertige Layouts** – von der kompakten Karte mit einem Kreis bis zur
   kompletten Anlage, mit oder ohne Warmwasser, PV, Solarthermie oder Puffer.
 * **Grafischer Editor** – YAML ist möglich, aber nicht nötig.
@@ -746,7 +747,7 @@ Wo jedes Thermostat einer Etage Wärme anfordern kann, listet `rooms` sie alle �
 bis zu acht, zwei pro Zeile unter den Werten des Heizkreises, jeder mit einem
 Punkt, der grün ist, solange der Raum Wärme anfordert, und der Raumtemperatur
 neben seinem Namen. Ein Tipp bedient den Raum, und der grafische Editor nimmt
-die Räume eines Kreises einzeln auf. Siehe
+die Räume eines Kreises in einem Auswahlfeld auf, mit einem Namen pro Raum. Siehe
 [die Heizkreis-Optionen](docs/wiki/Configuration-de.md#circuits).
 
 ### Langform für jeden Wert

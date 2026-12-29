@@ -19,6 +19,22 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 Versions whose heading is not a link were never tagged on their own; their
 changes shipped with the next tagged release.
 
+## [1.32.0] - 2026-12-29
+
+The visual editor does more of the work itself: its pickers offer what a field
+can read, the preset says what it found, and a circuit's rooms are picked
+together instead of counted.
+
+### ⚠️ Upgrade notes
+
+- **Existing cards are unchanged.** Everything in this release is in the editor; the card's YAML, its drawing and every saved configuration stay as they are. Rolling back is safe.
+
+### ✨ New
+
+- **Entity pickers filtered by field.** A flow temperature offers sensors and thermostats, a pump offers binary sensors and switches, a mode offers selects and climates — no more lights in a temperature field. A field that already names an entity of another domain keeps offering that one, so nothing set is made invalid.
+- **The preset reports what it found.** Choosing a preset fills the form as before and now says how many entities it found, in which sections — circuits by their letters — and what stayed empty. With nothing found, one row says so.
+- **Rooms are picked, not counted.** A circuit's rooms are one picker that takes several thermostats or temperature sensors, with a name field per room. A name belongs to its room, so it stays when the order changes.
+
 ## [1.31.3] - 2026-12-29
 
 ### ⚠️ Upgrade notes
