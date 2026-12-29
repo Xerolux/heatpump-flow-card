@@ -54,12 +54,14 @@ lives on the heat pump's device or on a device of its own
 (`sensor.heizkreis_d_hc_d_flow_temp`).
 
 A cold storage is the **cooling buffer** ([#74](https://github.com/Xerolux/heatpump-flow-card/issues/74)):
-its temperature, the heating/cooling valve and its pump are found, and the
-second tank is drawn — but only where the cold storage's temperature is
-published, since a valve or pump alone may be the controller's for a plant
-that has none. The valve words its position ("Kühlen", "Cooling") the way the
-hot water's changeover valve does, and that word decides whether the heat pump
-is shown charging the cold tank.
+its temperature and distribution pump are found, and the second tank is drawn
+only where the cold storage's temperature is published. Since 1.31.3 the IDM
+preset does not bind M61 (register 1110, heating-circuit changeover valve) or
+M62 (1111, storage changeover with unconfirmed raw polarity) as primary charging.
+It uses running/cooling feedback; an explicitly verified storage-routing
+signal may be configured as `cooling_buffer.charging`. If an older preset was
+saved as plain YAML with M61 or raw M62, remove that binding or replace it
+with a confirmed routing signal.
 
 The device name does not matter; where several devices carry the same
 integration, the one with the most telling entities is taken.
@@ -367,7 +369,7 @@ cooling_buffer:
   name: Cooling buffer
   top: sensor.cold_storage_top
   bottom: sensor.cold_storage_bottom
-  charging: binary_sensor.heating_cooling_valve_on_cooling
+  charging: binary_sensor.storage_routed_to_cooling_buffer
 circuits:
   - type: underfloor
     pump: binary_sensor.circuit_pump
@@ -383,7 +385,7 @@ tanks.
 | --- | --- |
 | `top`, `middle`, `bottom` | Layer temperatures: a pill each, and the tank's gradient between them. None named draws three empty pills, as the heating storage does |
 | `temp` | One reading, shown as a single pill where no layer is named |
-| `charging` | Binary: the heat pump is charging the cooling buffer *now* — a heating/cooling valve's position, for instance. Without it the card reads the plant: the heat pump running and cooling, its water not routed to the hot water |
+| `charging` | Binary: the heat pump is charging the cooling buffer *now* — verified primary storage routing feedback, for instance (not an iDM M61 or raw M62 signal). Without it the card reads the plant: the heat pump running and cooling, its water not routed to the hot water |
 | `pump` | Binary: the circuits draw from the cooling buffer *now* |
 
 A circuit's `cooling_pump` says that *this* circuit draws cold; it comes

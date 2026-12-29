@@ -280,9 +280,12 @@ Die Wärmepumpe mit Betriebsart und Werten, der Pufferspeicher, das Warmwasser
 mit Sollwert, Zirkulation und Umschaltventil, jeder Heizkreis, den der Regler
 anspricht – mit Pumpe, Mischer und Heizkurve, am Gerät der Wärmepumpe oder an
 einem eigenen Gerät – und, wo die Anlage einen Kältespeicher hat, der
-Kühlpuffer mit seinem Ventil und seiner Pumpe; in jeder Benennung, die die
-Integration durchlaufen hat, englisch wie deutsch. Was das YAML sagt, gewinnt
-weiterhin Feld für Feld, und ein abgeschalteter Abschnitt bleibt aus.
+Kühlpuffer mit Temperatur und Verteilerpumpe; in jeder Benennung, die die
+Integration durchlaufen hat, englisch wie deutsch. Die Vorbelegung nutzt weder
+M61 (Heizkreis-Umschaltventil) noch rohe M62-Werte (Speicher-Umschaltventil,
+unbestätigte Polarität) als Ladesignal, sondern den Lauf- und Kühlstatus.
+Ein verifiziertes `cooling_buffer.charging` im YAML hat weiterhin Vorrang;
+ein abgeschalteter Abschnitt bleibt aus.
 
 ## Die letzten 24 Stunden
 
@@ -592,7 +595,8 @@ Die Schichten füllen den Tank wie beim Heizspeicher, eine Pille je Sensor;
 lenken ihn, beide optional:
 
 * `charging` – ein Binärsensor, der sagt, dass die Wärmepumpe den Kühlpuffer
-  *gerade* lädt, etwa die Stellung des Heiz-/Kühlventils. Ohne ihn liest die
+  *gerade* lädt, etwa eine verifizierte Rückmeldung der primären Speicherumschaltung.
+  iDM M61 oder rohe M62-Werte dafür nicht verwenden. Ohne ihn liest die
   Karte die Anlage: Die Wärmepumpe läuft und kühlt, ihr Wasser ist nicht auf
   Warmwasser gerichtet. Eine Kälteanforderung bei stehender Wärmepumpe bewegt
   nichts, und ohne jedes Kühlsignal bleibt der kalte Pfad für sich inaktiv.

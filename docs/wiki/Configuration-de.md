@@ -56,12 +56,15 @@ mit Pumpe, Mischer und Heizkurve, ob er am Gerät der Wärmepumpe liegt oder an
 einem Gerät seiner eigenen (`sensor.heizkreis_d_hc_d_flow_temp`).
 
 Ein Kältespeicher ist der **Kühlpuffer** ([#74](https://github.com/Xerolux/heatpump-flow-card/issues/74)):
-seine Temperatur, das Ventil Heizen/Kühlen und seine Pumpe werden gefunden, und
-der zweite Speicher wird gezeichnet – aber nur, wo die Temperatur des
-Kältespeichers veröffentlicht wird, denn Ventil oder Pumpe allein können die
-des Reglers für eine Anlage ohne einen sein. Das Ventil benennt seine Stellung
-(„Kühlen“) so wie das Umschaltventil des Warmwassers, und dieses Wort
-entscheidet, ob die Wärmepumpe beim Laden des kalten Speichers gezeigt wird.
+seine Temperatur und Verteilerpumpe werden gefunden; der zweite Speicher wird
+nur gezeichnet, wo seine Temperatur veröffentlicht wird. Seit 1.31.3 bindet
+die iDM-Vorbelegung weder M61 (Register 1110, Heizkreis-Umschaltventil) noch
+M62 (1111, Speicher-Umschaltventil mit unbestätigter Rohwert-Polarität) zum
+Laden ein. Stattdessen nutzt sie den Lauf- und Kühlstatus. Ein verifiziertes
+Signal der primären Speicherumschaltung kann als `cooling_buffer.charging`
+konfiguriert werden. Bei einer älteren als YAML gespeicherten Vorbelegung mit
+M61 oder rohem M62 diese Zuordnung entfernen oder durch ein bestätigtes Signal
+ersetzen.
 
 Der Gerätename spielt keine Rolle; tragen mehrere Geräte dieselbe Integration,
 wird das mit den meisten kennzeichnenden Entitäten genommen.
@@ -357,7 +360,7 @@ cooling_buffer:
   name: Kühlpuffer
   top: sensor.cold_storage_top
   bottom: sensor.cold_storage_bottom
-  charging: binary_sensor.heating_cooling_valve_on_cooling
+  charging: binary_sensor.storage_routed_to_cooling_buffer
 circuits:
   - type: underfloor
     pump: binary_sensor.circuit_pump
@@ -373,7 +376,7 @@ Kälte abruft, ohne dass zwischen den Speichern etwas fließt.
 | --- | --- |
 | `top`, `middle`, `bottom` | Schichttemperaturen: eine Pille je Sensor, dazwischen der Farbverlauf des Tanks. Kein Sensor genannt, bleiben drei leere Pillen, wie beim Heizspeicher |
 | `temp` | Ein einzelner Wert, als eine Pille, wo keine Schicht genannt ist |
-| `charging` | Binär: Die Wärmepumpe lädt den Kühlpuffer *gerade* – etwa die Stellung des Heiz-/Kühlventils. Ohne ihn liest die Karte die Anlage: Die Wärmepumpe läuft und kühlt, ihr Wasser ist nicht auf Warmwasser gerichtet |
+| `charging` | Binär: Die Wärmepumpe lädt den Kühlpuffer *gerade* – etwa die verifizierte Rückmeldung der primären Speicherumschaltung (nicht iDM M61 oder rohe M62-Werte). Ohne ihn liest die Karte die Anlage: Die Wärmepumpe läuft und kühlt, ihr Wasser ist nicht auf Warmwasser gerichtet |
 | `pump` | Binär: Die Heizkreise ziehen *gerade* aus dem Kühlpuffer |
 
 Der `cooling_pump` eines Kreises sagt, dass *dieser* Kreis kalt zieht; er kommt
