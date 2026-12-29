@@ -448,6 +448,7 @@ readable, so on a 4K or 8K panel it stops there and centres instead.
 | --- | --- | --- | --- |
 | `type` | string | — | `custom:heatpump-flow-card` |
 | `layout` | string | `dual` | `compact`, `single`, `dual` or `full` |
+| `style` | string | `classic` | `technical` or `soft` — see [Graphic styles](#graphic-styles) |
 | `title` | string | — | Card heading |
 | `animation` | boolean | `true` | Move the dots through the pipes |
 | `flow_speed` | number | `1` | Speed multiplier, `0.1` – `5` |
@@ -768,6 +769,26 @@ around 15 °C, neutral grey at room temperature, amber from 30 °C, orange from
 colour so they stay readable. Set `temperature_colors: false` for the classic
 red-flow / blue-return scheme. A plant that reports °F or K is coloured by its
 Celsius equivalent.
+
+## Graphic styles
+
+```yaml
+style: technical   # or soft; classic is the default and never written
+```
+
+Three looks for the same drawing. A style changes line weights, corners, fills
+and two symbols — the heat pump's housing and the storage tank — and never
+moves anything, so every layout reads the same in every style. It never sets
+a colour your theme provides. **`technical`** is a schematic: hairline panels
+without fill, square-capped pipes, an inner frame in the housing and level
+ticks on the tank. **`soft`** is a model: generous corners, fuller fills, a
+strip of light on the cabinet and a band of light on the tank. Try them in
+the [live demo](https://xerolux.github.io/heatpump-flow-card/), or under the
+layout in the visual editor.
+
+| `technical` | `soft` |
+| --- | --- |
+| ![Technical style](docs/images/dual-technical.png) | ![Soft style](docs/images/dual-soft.png) |
 
 ## More
 

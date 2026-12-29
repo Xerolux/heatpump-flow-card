@@ -19,6 +19,20 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 Versions whose heading is not a link were never tagged on their own; their
 changes shipped with the next tagged release.
 
+## [1.33.0] - 2026-12-29
+
+Two more looks for the same drawing: `technical`, a schematic with hairlines and square-capped pipes, and `soft`, a model with generous corners and light on the vessels. One line of YAML, or the new select in the editor.
+
+### ⚠️ Upgrade notes
+
+- **Existing cards are unchanged.** Without `style` the card draws as it always has; the classic look is the default and is never written. Rolling back is safe.
+
+### ✨ New
+
+- **Two graphic styles.** `style: technical` draws hairline panels without fill, 6 px pipes with square caps, an inner frame in the heat pump's housing and level ticks on the tank. `style: soft` draws fuller fills, generous corners, a strip of light on the cabinet and a band of light on the tank.
+- **Nothing moves.** Every layout draws the same geometry in every style, in every language and theme — the overlap check runs all three — and a style never sets a colour your theme provides.
+- **Choose it where you choose the layout.** The visual editor offers the three styles under the layout, and the live demo has a button for each.
+
 ## [1.32.0] - 2026-12-29
 
 The visual editor does more of the work itself: its pickers offer what a field

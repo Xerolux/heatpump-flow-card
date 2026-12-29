@@ -10,6 +10,7 @@ empty, a section you set to `false` is not drawn at all.
 | --- | --- | --- | --- |
 | `type` | string | — | `custom:heatpump-flow-card` |
 | `layout` | string | `dual` | `compact`, `single`, `dual`, `full` — see [Layouts](Layouts) |
+| `style` | string | `classic` | `technical` or `soft` — see [Colours and themes](Colours-and-Themes) |
 | `title` | string | — | Heading above the drawing |
 | `animation` | boolean | `true` | Move the dots through the pipes |
 | `flow_speed` | number | `1` | Speed multiplier, `0.2`–`3` |

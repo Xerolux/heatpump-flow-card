@@ -10,6 +10,7 @@ gezeichnet, ein Abschnitt auf `false` gar nicht.
 | --- | --- | --- | --- |
 | `type` | string | — | `custom:heatpump-flow-card` |
 | `layout` | string | `dual` | `compact`, `single`, `dual`, `full` |
+| `style` | string | `classic` | `technical` oder `soft` – siehe [Farben und Themes](Colours-and-Themes) |
 | `title` | string | — | Überschrift über der Zeichnung |
 | `animation` | boolean | `true` | Punkte durch die Rohre bewegen |
 | `flow_speed` | number | `1` | Geschwindigkeit, `0.1`–`5` |

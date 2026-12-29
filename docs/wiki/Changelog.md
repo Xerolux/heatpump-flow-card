@@ -6,6 +6,10 @@ in the repository, and every tagged version has its own
 [release page](https://github.com/Xerolux/heatpump-flow-card/releases) with the
 `heatpump-flow-card.js` bundle attached.
 
+## [1.33.0](https://github.com/Xerolux/heatpump-flow-card/releases/tag/v1.33.0)
+
+Two graphic styles for the same drawing: `technical`, a schematic with hairlines and square-capped pipes, and `soft`, a model with generous corners and light on the vessels — chosen in YAML, in the editor or on the live demo. Nothing moves, and cards without `style` look as before.
+
 ## [1.32.0](https://github.com/Xerolux/heatpump-flow-card/releases/tag/v1.32.0)
 
 The visual editor's pickers offer what each field can read, the preset says what it found and what it did not, and a circuit's rooms are picked in one picker instead of counted. Nothing changes for the card's YAML or for saved configurations.
