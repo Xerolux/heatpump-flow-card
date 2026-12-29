@@ -10609,6 +10609,9 @@ const EDITOR_TEXTS = {
     preset_none: "None — every entity by hand",
     preset_hint: "Fills the fields from what the integration publishes on this instance; the form shows the result and saves it as plain entities. What you set yourself wins.",
     presets_idm: "IDM heat pump (Navigator, AERO, iPump)",
+    preset_found: "Found",
+    preset_missing: "Not found",
+    preset_nothing: "Nothing found on this instance — is the integration set up?",
     diag_copy: "Copy diagnostic report",
     diag_copied: "Copied — the report is in the clipboard, ready for an issue.",
     diag_failed: "The clipboard is not available here; the report is in the browser console instead.",
@@ -10775,6 +10778,9 @@ const EDITOR_TEXTS = {
     preset_none: "Keine — jede Entität von Hand",
     preset_hint: "Füllt die Felder mit dem, was die Integration auf dieser Instanz veröffentlicht; das Formular zeigt das Ergebnis und speichert es als normale Entitäten. Was Sie selbst setzen, gewinnt.",
     presets_idm: "IDM-Wärmepumpe (Navigator, AERO, iPump)",
+    preset_found: "Gefunden",
+    preset_missing: "Nicht gefunden",
+    preset_nothing: "Auf dieser Instanz nichts gefunden – ist die Integration eingerichtet?",
     diag_copy: "Diagnosebericht kopieren",
     diag_copied: "Kopiert — der Bericht liegt in der Zwischenablage, fertig für ein Issue.",
     diag_failed: "Die Zwischenablage ist hier nicht verfügbar; der Bericht steht stattdessen in der Browser-Konsole.",
@@ -10941,6 +10947,9 @@ const EDITOR_TEXTS = {
     preset_none: "Aucun — chaque entité à la main",
     preset_hint: "Remplit les champs avec ce que l'intégration publie sur cette instance ; le formulaire montre le résultat et l'enregistre comme entités simples. Ce que vous réglez vous-même l'emporte.",
     presets_idm: "Pompe à chaleur IDM (Navigator, AERO, iPump)",
+    preset_found: "Trouvé",
+    preset_missing: "Introuvable",
+    preset_nothing: "Rien trouvé sur cette instance — l'intégration est-elle configurée ?",
     diag_copy: "Copier le rapport de diagnostic",
     diag_copied: "Copié — le rapport est dans le presse-papiers, prêt pour un ticket.",
     diag_failed: "Le presse-papiers n'est pas disponible ici ; le rapport est dans la console du navigateur.",
@@ -11107,6 +11116,9 @@ const EDITOR_TEXTS = {
     preset_none: "Nessuno — ogni entità a mano",
     preset_hint: "Compila i campi con ciò che l'integrazione pubblica su questa istanza; il modulo mostra il risultato e lo salva come entità semplici. Ciò che imposti tu vince.",
     presets_idm: "Pompa di calore IDM (Navigator, AERO, iPump)",
+    preset_found: "Trovato",
+    preset_missing: "Non trovato",
+    preset_nothing: "Nulla trovato su questa istanza: l'integrazione è configurata?",
     diag_copy: "Copia il rapporto diagnostico",
     diag_copied: "Copiato — il rapporto è negli appunti, pronto per una segnalazione.",
     diag_failed: "Gli appunti non sono disponibili qui; il rapporto è nella console del browser.",
@@ -11273,6 +11285,9 @@ const EDITOR_TEXTS = {
     preset_none: "Geen — elke entiteit met de hand",
     preset_hint: "Vult de velden met wat de integratie op deze instantie publiceert; het formulier toont het resultaat en slaat het op als gewone entiteiten. Wat je zelf invult wint.",
     presets_idm: "IDM-warmtepomp (Navigator, AERO, iPump)",
+    preset_found: "Gevonden",
+    preset_missing: "Niet gevonden",
+    preset_nothing: "Niets gevonden op deze instantie — is de integratie ingesteld?",
     diag_copy: "Diagnostisch rapport kopiëren",
     diag_copied: "Gekopieerd — het rapport staat op het klembord, klaar voor een issue.",
     diag_failed: "Het klembord is hier niet beschikbaar; het rapport staat in de console van de browser.",
@@ -11439,6 +11454,9 @@ const EDITOR_TEXTS = {
     preset_none: "Brak — każda encja ręcznie",
     preset_hint: "Wypełnia pola tym, co integracja publikuje na tej instancji; formularz pokazuje wynik i zapisuje go jako zwykłe encje. To, co ustawisz sam, wygrywa.",
     presets_idm: "Pompa ciepła IDM (Navigator, AERO, iPump)",
+    preset_found: "Znaleziono",
+    preset_missing: "Nie znaleziono",
+    preset_nothing: "Nic nie znaleziono w tej instancji — czy integracja jest skonfigurowana?",
     diag_copy: "Kopiuj raport diagnostyczny",
     diag_copied: "Skopiowano — raport jest w schowku, gotowy na zgłoszenie.",
     diag_failed: "Schowek nie jest tu dostępny; raport jest w konsoli przeglądarki.",
@@ -11605,6 +11623,9 @@ const EDITOR_TEXTS = {
     preset_none: "Žádná — každá entita ručně",
     preset_hint: "Vyplní pole podle toho, co integrace na této instalaci publikuje; formulář zobrazí výsledek a uloží jej jako obyčejné entity. To, co nastavíte sami, má přednost.",
     presets_idm: "Tepelné čerpadlo IDM (Navigator, AERO, iPump)",
+    preset_found: "Nalezeno",
+    preset_missing: "Nenalezeno",
+    preset_nothing: "V této instanci nic nenalezeno — je integrace nastavena?",
     heat_curve: "Ekvitermní křivka",
     heat_curve_slope: "Sklon ekvitermní křivky (number / input_number)",
     heat_curve_offset: "Posun ekvitermní křivky (number / input_number)",
@@ -11962,12 +11983,72 @@ const SECTION_ICONS = {
   wood_stove: "mdi:fireplace",
 };
 
+/**
+ * What a preset found, for the rows under its dropdown: the distinct entities
+ * - the hot water's `entity` and `mode` are one - the sections in the form's
+ * order, the circuits as one entry naming their letters, and the sections
+ * that found nothing. A cold storage is never missing: it exists only where
+ * the plant has one.
+ */
+function presetSummary(found) {
+  const ids = new Set();
+  const count = (rules) => {
+    for (const value of Object.values(rules || {})) if (typeof value === "string" && value.includes(".")) ids.add(value);
+  };
+  const sections = [];
+  const missing = [];
+  for (const key of ["heatpump", "buffer", "dhw", "pv", "cooling_buffer"]) {
+    if (found[key]) {
+      sections.push(key);
+      count(found[key]);
+    } else if (key !== "cooling_buffer") missing.push(key);
+  }
+  // the name resolvePreset gives a circuit ends in its letter
+  const circuits = (found.circuits || []).map((circuit) => {
+    count(circuit);
+    return String(circuit.name || "").slice(-1).toUpperCase();
+  });
+  if (circuits.length) sections.push({ circuits });
+  else missing.push("circuits");
+  return { count: ids.size, sections, missing };
+}
+
+/**
+ * The rows under the preset dropdown, the moment a preset is chosen: how
+ * much it found and where, and what stayed empty. The labels are translated;
+ * the values are counts and names that are translated already.
+ */
+function presetRows(data, found, texts) {
+  if (!data.preset || !found) return [];
+  const summary = presetSummary(found);
+  if (!summary.count) return [{ name: "preset_nothing", type: "constant", label: texts.preset_nothing, value: "" }];
+  const names = summary.sections.map((entry) =>
+    typeof entry === "string" ? texts[entry] : `${texts.circuit} ${entry.circuits.join(", ")}`
+  );
+  return [
+    { name: "preset_found", type: "constant", label: texts.preset_found, value: `${summary.count} — ${names.join(", ")}` },
+    ...(summary.missing.length
+      ? [
+          {
+            name: "preset_missing",
+            type: "constant",
+            label: texts.preset_missing,
+            // the circuits are one entry, in the plural
+            value: summary.missing.map((key) => (key === "circuits" ? texts.circuit_count : texts[key])).join(", "),
+          },
+        ]
+      : []),
+  ];
+}
+
 class HeatpumpFlowCardEditor extends HTMLElement {
   constructor() {
     super();
     this.attachShadow({ mode: "open" });
     this._config = {};
     this._preserved = {};
+    // What the chosen preset found on the instance the form was last read against
+    this._presetFound = null;
     // How many room rows each circuit's form shows, and what a room's long
     // form says beyond the row that shows it (#60).
     this._roomRows = new Map();
@@ -12087,6 +12168,9 @@ class HeatpumpFlowCardEditor extends HTMLElement {
         Boolean(data[`show_${key}`])
       ),
       preserved: Object.keys(this._preserved).sort(),
+      // the preset's rows: another preset, or an instance that grew, is another shape
+      preset: data.preset || "",
+      presetFound: data.preset && this._presetFound ? presetSummary(this._presetFound).count : -1,
       circuits: data.circuit_count || 0,
       rooms: Array.from({ length: data.circuit_count || 0 }, (_, index) => data[`circuit_${index + 1}`].rooms_count || 0),
     });
@@ -12222,6 +12306,7 @@ class HeatpumpFlowCardEditor extends HTMLElement {
         },
         description: texts.preset_hint,
       },
+      ...presetRows(data, this._presetFound, texts),
       {
         name: "layout",
         selector: {
@@ -12357,6 +12442,7 @@ class HeatpumpFlowCardEditor extends HTMLElement {
     // plain entities - the preset itself is a one-time filler.
     const chosen = config.preset && PRESETS[config.preset] ? config.preset : "";
     const found = chosen && this._hass ? resolvePreset(chosen, this._hass) : null;
+    this._presetFound = found;
     if (found) config = mergePreset(found, config);
     const data = {
       title: config.title || "",

@@ -7932,6 +7932,122 @@ test("the editor fills a preset once chosen and saves plain entities", async () 
   assert.equal(result.diagLabel, "Diagnosebericht kopieren");
 });
 
+test("the editor says what a preset found and what it did not", async () => {
+  await page.goto(`${previewUrl}?layout=dual`);
+  const result = await page.evaluate(
+    (states) => {
+      const rows = (hass, preset, language) => {
+        const editor = document.createElement("heatpump-flow-card-editor");
+        if (hass) editor.hass = hass;
+        const config = { type: "custom:heatpump-flow-card", layout: "full", preset };
+        editor.setConfig(config);
+        const data = editor._toData(config);
+        const texts = editor._texts;
+        const flat = (value) =>
+          typeof value === "string" && value.includes(".")
+            ? [value]
+            : value && typeof value === "object"
+              ? Object.values(value).flatMap(flat)
+              : [];
+        // Every entity id the filled form names - the count the row must give.
+        const ids = new Set(
+          ["heatpump", "buffer", "dhw", "pv", "cooling_buffer", "circuit_1", "circuit_2"]
+            .filter((key) => data[key])
+            .flatMap((key) => flat(data[key]).filter((id) => id.includes(".")))
+        );
+        return {
+          rows: editor
+            ._schema(data, texts)
+            .filter((row) => /^preset_/.test(row.name || ""))
+            .map((row) => [row.name, row.label, row.value]),
+          count: ids.size,
+          labels: [texts.preset_found, texts.preset_missing, texts.preset_nothing],
+          names: {
+            heatpump: texts.heatpump,
+            buffer: texts.buffer,
+            dhw: texts.dhw,
+            pv: texts.pv,
+            cooling_buffer: texts.cooling_buffer,
+            circuits: `${texts.circuit} A, B`,
+            circuitsMissing: texts.circuit_count,
+          },
+        };
+      };
+      const base = window.makeHass("de");
+      const withStates = (extra, language) => ({ ...window.makeHass(language), states: { ...window.makeHass(language).states, ...extra } });
+      const only = (extra, language) => ({ ...window.makeHass(language), states: extra });
+      return {
+        full: rows(withStates(states, "de"), "idm", "de"),
+        part: rows(
+          only({ "select.navigator_system_mode": { state: "auto" }, "sensor.navigator_hp_flow_temperature": { state: "30" } }, "en"),
+          "idm",
+          "en"
+        ),
+        nothing: rows({ ...base, states: { "sun.sun": { state: "above_horizon" } } }, "idm", "de"),
+        none: rows(withStates(states, "de"), "", "de"),
+        // An editor that has not been given hass yet shows no rows.
+        noHass: (() => {
+          const editor = document.createElement("heatpump-flow-card-editor");
+          editor.setConfig({ type: "custom:heatpump-flow-card", preset: "idm" });
+          return editor._schema(editor._toData(editor._config), editor._texts).filter((row) => /^preset_/.test(row.name || ""));
+        })(),
+        stamps: (() => {
+          const editor = document.createElement("heatpump-flow-card-editor");
+          editor.hass = withStates(states, "de");
+          const config = { type: "custom:heatpump-flow-card", preset: "idm" };
+          const data = editor._toData(config);
+          const first = editor._schemaStamp(data);
+          const typed = editor._schemaStamp({ ...data, title: "Boiler room" });
+          const grown = editor._schemaStamp(editor._toData(config));
+          editor.hass = { ...editor._hass, states: { ...editor._hass.states, "binary_sensor.navigator_zweiter_warmeerzeuger_web": { state: "off" } } };
+          return [first, typed, editor._schemaStamp(editor._toData(config))];
+        })(),
+      };
+    },
+    IDM_STATES
+  );
+  const [found, missing, nothing] = result.full.labels;
+  const english = await page.evaluate(() => {
+    const editor = document.createElement("heatpump-flow-card-editor");
+    editor.hass = window.makeHass("en");
+    const { preset_found, preset_missing, preset_nothing } = editor._texts;
+    return [preset_found, preset_missing, preset_nothing];
+  });
+  assert.deepEqual(
+    result.full.rows,
+    [[
+      "preset_found",
+      found,
+      `${result.full.count} — ${result.full.names.heatpump}, ${result.full.names.buffer}, ${result.full.names.dhw}, ${result.full.names.pv}, ${result.full.names.cooling_buffer}, ${result.full.names.circuits}`,
+    ]],
+    "everything there: one row with the distinct entities and the sections in the form's order, a found cold storage included, circuits by their letters"
+  );
+  assert.ok(result.full.count >= 20, "it counts entities, not fields");
+  assert.deepEqual(
+    result.part.rows,
+    [
+      ["preset_found", result.part.labels[0], `2 — ${result.part.names.heatpump}`],
+      ["preset_missing", result.part.labels[1], `${result.part.names.buffer}, ${result.part.names.dhw}, ${result.part.names.pv}, ${result.part.names.circuitsMissing}`],
+    ],
+    "a cold storage is never listed as missing"
+  );
+  assert.deepEqual(result.nothing.rows, [["preset_nothing", nothing, ""]]);
+  assert.deepEqual(result.none.rows, [], "no preset chosen, no rows");
+  assert.deepEqual(result.noHass, [], "no instance, no rows");
+  assert.equal(result.stamps[0], result.stamps[1], "typing never rebuilds the form");
+  assert.notEqual(result.stamps[0], result.stamps[2], "an instance that grew rebuilds it");
+  for (const language of ["en", "de", "fr", "it", "nl", "pl", "cs"]) {
+    const texts = await page.evaluate((language) => {
+      const editor = document.createElement("heatpump-flow-card-editor");
+      editor.hass = window.makeHass(language);
+      const { preset_found, preset_missing, preset_nothing } = editor._texts;
+      return [preset_found, preset_missing, preset_nothing];
+    }, language);
+    assert.ok(texts.every((text) => typeof text === "string" && text.length > 0), `${language} has the three rows' words: ${texts}`);
+    if (language !== "en") assert.notDeepEqual(texts, english, `${language} is not left in English`);
+  }
+});
+
 test("the diagnostic report reaches the clipboard, with or without the browser's API", async () => {
   await page.goto(`${previewUrl}?layout=dual`);
   const result = await page.evaluate(async (states) => {
