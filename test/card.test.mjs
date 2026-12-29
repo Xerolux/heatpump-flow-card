@@ -4319,6 +4319,60 @@ test("the editor round trip keeps what the form does not show", async () => {
   assert.equal(result.saved.title, "Boiler room");
 });
 
+test("the editor's entity pickers offer what their field reads", async () => {
+  const result = await page.evaluate(() => {
+    const editor = document.createElement("heatpump-flow-card-editor");
+    const config = {
+      type: "custom:heatpump-flow-card",
+      layout: "full",
+      heatpump: { flow_temp: "device_tracker.hp_flow", mode: "climate.hp" },
+      circuits: [{ type: "radiator", pump: "binary_sensor.pump", valve: "valve.mixer" }],
+    };
+    editor.setConfig(config);
+    const data = editor._toData(config);
+    const flat = (rows) => rows.flatMap((row) => (Array.isArray(row.schema) ? flat(row.schema) : [row]));
+    const all = flat(editor._schema(data, editor._texts));
+    const pick = (name) => all.filter((row) => row.name === name).map((row) => row.selector.entity.domain || null);
+    const widened = editor._toData({ ...config, heatpump: { flow_temp: "sensor.other" } });
+    return {
+      flow: pick("flow_temp"),
+      mode: pick("mode"),
+      pump: pick("pump"),
+      valve: pick("valve"),
+      target: pick("target_temp"),
+      charge: pick("charge"),
+      power: pick("power"),
+      ref: pick("ref_suction_temp"),
+      top: pick("top"),
+      entity: pick("entity"),
+      boost: pick("boost"),
+      heater_mode: pick("heater_mode"),
+      stamps: [editor._schemaStamp(widened), editor._schemaStamp(data)],
+    };
+  });
+  const temperature = ["sensor", "number", "input_number", "climate", "water_heater"];
+  assert.deepEqual(
+    result.flow[0],
+    [...temperature, "device_tracker"],
+    "a temperature reads sensors and thermostats, and the domain a configuration already names"
+  );
+  for (const domain of result.flow.slice(1)) assert.deepEqual(domain, temperature, "only the field that names it is widened");
+  assert.equal(result.mode.length, 3, "the heat pump's, the hot water's and the circuit's mode");
+  for (const domain of result.mode) assert.deepEqual(domain, ["select", "input_select", "climate", "water_heater", "sensor"]);
+  for (const domain of result.pump) assert.deepEqual(domain, ["binary_sensor", "sensor", "switch", "input_boolean", "light", "fan"]);
+  assert.deepEqual(result.valve, [["sensor", "number", "input_number", "valve"]], "a mixing valve in its own domain is still offered");
+  for (const domain of result.target) assert.deepEqual(domain, ["number", "input_number", "climate", "water_heater", "sensor"]);
+  for (const domain of result.charge) assert.deepEqual(domain, ["sensor", "number", "input_number", "binary_sensor"]);
+  for (const domain of result.power) assert.deepEqual(domain, ["sensor", "number", "input_number"]);
+  assert.deepEqual(result.ref, [["sensor", "number", "input_number"]]);
+  for (const domain of result.top) assert.deepEqual(domain, temperature);
+  for (const key of ["entity", "boost", "heater_mode"]) {
+    assert.ok(result[key].length > 0, `${key} is in the form`);
+    for (const domain of result[key]) assert.equal(domain, null, `${key} takes anything`);
+  }
+  assert.equal(result.stamps[0], result.stamps[1], "a value never changes the form's shape");
+});
+
 test("the editor keeps its schema object between keystrokes", async () => {
   const result = await page.evaluate(() => {
     const editor = document.createElement("heatpump-flow-card-editor");

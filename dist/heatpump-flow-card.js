@@ -11842,6 +11842,109 @@ const EDITOR_CIRCUIT_FIELDS = [
   "heat_curve_offset",
 ];
 
+/* What a field reads, as entity domains. A field's picker offers its group's
+ * domains and nothing else - a flow temperature no longer lists the lights -
+ * and, where the configuration names an entity of another domain, that one
+ * too, so nothing that is set is ever made invalid. The filter is written the
+ * way every Home Assistant reads it: `entity: { domain }`, which the current
+ * frontend turns into a filter and older ones know as they are. `entity`
+ * (tapping switches it), `boost` and `heater_mode` take anything.
+ */
+const EDITOR_DOMAINS = {
+  VALUE: ["sensor", "number", "input_number"],
+  // a temperature also comes from a thermostat's or a water heater's attribute
+  TEMP: ["sensor", "number", "input_number", "climate", "water_heater"],
+  BINARY: ["binary_sensor", "sensor", "switch", "input_boolean", "light", "fan"],
+  // a storage's charge is a percentage or an on/off
+  CHARGE: ["sensor", "number", "input_number", "binary_sensor"],
+  MODE: ["select", "input_select", "climate", "water_heater", "sensor"],
+  TARGET: ["number", "input_number", "climate", "water_heater", "sensor"],
+  VALVE: ["sensor", "number", "input_number", "valve"],
+  // a room is a thermostat or a plain temperature sensor (#60)
+  ROOM: ["climate", "sensor"],
+};
+const EDITOR_FIELD_DOMAINS = {
+  power: "VALUE",
+  thermal_power: "VALUE",
+  cop: "VALUE",
+  eer: "VALUE",
+  compressor: "VALUE",
+  fan_speed: "VALUE",
+  aux_heat_power: "VALUE",
+  defrost_in: "VALUE",
+  flow_rate: "VALUE",
+  cycles_today: "VALUE",
+  defrosts_today: "VALUE",
+  energy_thermal: "VALUE",
+  energy_electric: "VALUE",
+  heater_power: "VALUE",
+  humidity: "VALUE",
+  yield: "VALUE",
+  battery: "VALUE",
+  battery_power: "VALUE",
+  grid_power: "VALUE",
+  wallbox: "VALUE",
+  house: "VALUE",
+  grid: "VALUE",
+  flow_temp: "TEMP",
+  return_temp: "TEMP",
+  intermediate_flow_temp: "TEMP",
+  intermediate_return_temp: "TEMP",
+  outside_temp: "TEMP",
+  top: "TEMP",
+  middle: "TEMP",
+  bottom: "TEMP",
+  temp: "TEMP",
+  collector_temp: "TEMP",
+  heater_temp: "TEMP",
+  state_entity: "BINARY",
+  pump: "BINARY",
+  circulation: "BINARY",
+  charging: "BINARY",
+  aux_heat: "BINARY",
+  defrost: "BINARY",
+  cooling: "BINARY",
+  passive_cooling: "BINARY",
+  alarm: "BINARY",
+  heater: "BINARY",
+  cooling_pump: "BINARY",
+  charge: "CHARGE",
+  mode: "MODE",
+  status: "MODE",
+  message: "MODE",
+  reason: "MODE",
+  smart_grid: "MODE",
+  changeover_valve: "MODE",
+  target_temp: "TARGET",
+  valve: "VALVE",
+};
+
+/** A list of domains, widened by those of the entity ids named as values. */
+function widenDomains(domains, ...values) {
+  const out = [...domains];
+  for (const value of values) {
+    const at = typeof value === "string" ? value.indexOf(".") : -1;
+    const domain = at > 0 ? value.slice(0, at) : "";
+    if (domain && !out.includes(domain)) out.push(domain);
+  }
+  return out;
+}
+
+/**
+ * The domains a field's picker offers, or null where the field takes
+ * anything. The refrigerant circuit's readouts all read values.
+ */
+function fieldDomains(field, ...values) {
+  const group = field.startsWith("ref_") ? "VALUE" : EDITOR_FIELD_DOMAINS[field];
+  return group ? widenDomains(EDITOR_DOMAINS[group], ...values) : null;
+}
+
+/** The picker of a field: filtered where the field says what it reads. */
+function entitySelectorFor(field, value) {
+  const domain = fieldDomains(field, value);
+  return domain ? { entity: { domain } } : { entity: {} };
+}
+
 /* The form's own name for a room of a circuit (#60): `room_3_entity`, `room_3_name`. */
 const ROOM_FORM_KEY = /^room_\d+_(entity|name)$/;
 
@@ -11995,7 +12098,7 @@ class HeatpumpFlowCardEditor extends HTMLElement {
       const rows = [
         { name: "name", selector: { text: {} } },
         { name: "entity", selector: entitySelector },
-        { name: "", type: "grid", schema: fields.map((field) => ({ name: field, selector: entitySelector })) },
+        { name: "", type: "grid", schema: fields.map((field) => ({ name: field, selector: entitySelectorFor(field, data[key][field]) })) },
       ];
       if (key === "heatpump" && REF_CIRCUIT_FIELDS.some((field) => data.heatpump && data.heatpump[field])) {
         rows.push({ name: "ref_circuit", selector: { boolean: {} } });
@@ -12212,13 +12315,16 @@ class HeatpumpFlowCardEditor extends HTMLElement {
           {
             name: "",
             type: "grid",
-            schema: EDITOR_CIRCUIT_FIELDS.map((field) => ({ name: field, selector: { entity: {} } })),
+            schema: EDITOR_CIRCUIT_FIELDS.map((field) => ({
+              name: field,
+              selector: entitySelectorFor(field, data[`circuit_${index}`][field]),
+            })),
           },
           { name: "target_bar", selector: { boolean: {} } },
           // Which tank a circuit draws from (#74) - a question only with a
           // cooling buffer to draw from.
           ...(data.show_buffer && data.show_cooling_buffer
-            ? [{ name: "cooling_pump", selector: entitySelector }]
+            ? [{ name: "cooling_pump", selector: entitySelectorFor("cooling_pump", data[`circuit_${index}`].cooling_pump) }]
             : []),
           // The rooms of the circuit (#60): how many, then a line per room.
           { name: "rooms_count", selector: { number: { min: 0, max: Math.max(ROOM_EDITOR_ROWS, data[`circuit_${index}`].rooms_count || 0), step: 1, mode: "box" } } },
