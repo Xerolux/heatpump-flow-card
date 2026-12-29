@@ -4397,6 +4397,147 @@ test("a graphic style is an option that marks the card and falls back to classic
   }
 });
 
+test("a style changes weights, caps and radii, and never a colour the theme gives", async () => {
+  const result = await page.evaluate(() => {
+    const out = {};
+    for (const style of ["classic", "technical", "soft"]) {
+      const card = document.createElement("heatpump-flow-card");
+      card.setConfig({ type: "custom:heatpump-flow-card", layout: "dual", style });
+      card.hass = window.makeHass("en");
+      document.body.appendChild(card);
+      const root = card.shadowRoot;
+      const cs = (node) => (node ? getComputedStyle(node) : null);
+      const panel = root.querySelector(".hpfc-panel");
+      const pipe = root.querySelector(".hpfc-pipe");
+      const tankOutline = root.querySelector(".hpfc-tank-outline");
+      out[style] = {
+        rx: Number(panel.getAttribute("rx")),
+        panelStroke: cs(panel).strokeWidth,
+        panelFill: cs(panel).fill,
+        pipeWidth: cs(pipe).strokeWidth,
+        pipeCap: cs(pipe).strokeLinecap,
+        textFill: cs(root.querySelector(".hpfc-title, .hpfc-value, .hpfc-label")).fill,
+        strokeColor: cs(panel).stroke,
+        tankRx: tankOutline ? Number(tankOutline.getAttribute("rx")) : null,
+      };
+      card.remove();
+    }
+    return out;
+  });
+  assert.deepEqual(
+    [result.classic.rx, result.technical.rx, result.soft.rx],
+    [16, 3, 22],
+    "the panel's corner: hairline edges for technical, generous for soft"
+  );
+  assert.deepEqual([result.classic.panelStroke, result.technical.panelStroke, result.soft.panelStroke], ["1px", "0.8px", "1.25px"]);
+  assert.deepEqual([result.classic.panelFill, result.technical.panelFill, result.soft.panelFill], [
+    "rgba(127, 127, 127, 0.1)",
+    "rgba(127, 127, 127, 0)",
+    "rgba(127, 127, 127, 0.2)",
+  ]);
+  assert.deepEqual([result.classic.panelStroke, result.technical.panelStroke, result.soft.panelStroke], ["1px", "0.8px", "1.25px"]);
+  assert.deepEqual([result.classic.pipeWidth, result.technical.pipeWidth, result.soft.pipeWidth], ["8px", "6px", "9px"]);
+  assert.deepEqual([result.classic.pipeCap, result.technical.pipeCap, result.soft.pipeCap], ["round", "butt", "round"]);
+  for (const style of ["technical", "soft"]) {
+    assert.equal(result[style].textFill, result.classic.textFill, `${style}: text keeps the theme's colour`);
+    assert.equal(result[style].strokeColor, result.classic.strokeColor, `${style}: strokes keep the theme's colour`);
+  }
+  assert.ok(result.technical.tankRx < result.classic.tankRx && result.soft.tankRx > result.classic.tankRx, "the tank's corners follow the style");
+});
+
+test("a style may draw a symbol differently, inside the same box and without a word", async () => {
+  const result = await page.evaluate(() => {
+    const out = {};
+    const box = (node) => {
+      const b = node.getBBox();
+      return { x: b.x, y: b.y, w: b.width, h: b.height };
+    };
+    const inside = (inner, outer) =>
+      inner.x >= outer.x - 0.01 && inner.y >= outer.y - 0.01 &&
+      inner.x + inner.w <= outer.x + outer.w + 0.01 && inner.y + inner.h <= outer.y + outer.h + 0.01;
+    for (const style of ["classic", "technical", "soft"]) {
+      const card = document.createElement("heatpump-flow-card");
+      card.setConfig({ type: "custom:heatpump-flow-card", layout: "dual", style });
+      card.hass = window.makeHass("en");
+      document.body.appendChild(card);
+      const root = card.shadowRoot;
+      const housing = [...root.querySelectorAll(".hpfc-housing-mark")];
+      const tank = [...root.querySelectorAll(".hpfc-tank-mark")];
+      out[style] = {
+        housing: housing.map((node) => node.getAttribute("class")),
+        tank: tank.map((node) => node.getAttribute("class")),
+        shapes: [...housing, ...tank].map((node) => node.tagName.toLowerCase()),
+        words: [...housing, ...tank].reduce((sum, node) => sum + node.querySelectorAll("text").length, 0),
+        housingInside: housing.every((node) => inside(box(node), box(root.querySelector(".hpfc-hp-body")))),
+        tankInside: tank.every((node) => inside(box(node), box(root.querySelector(".hpfc-tank-outline")))),
+      };
+      card.remove();
+    }
+    return out;
+  });
+  assert.deepEqual(result.classic.housing, [], "classic draws no marks");
+  assert.deepEqual(result.classic.tank, []);
+  for (const style of ["technical", "soft"]) {
+    assert.deepEqual(result[style].housing, [`hpfc-housing-mark hpfc-symbol-${style}`], `${style}: the housing carries its mark`);
+    assert.deepEqual(result[style].tank, [`hpfc-tank-mark hpfc-symbol-${style}`], `${style}: the tank carries its mark`);
+    assert.equal(result[style].words, 0, `${style}: a mark says nothing, so nothing can overlap`);
+    assert.equal(result[style].housingInside, true, `${style}: the housing's mark stays in the housing's box`);
+    assert.equal(result[style].tankInside, true, `${style}: the tank's mark stays in the tank's box`);
+    for (const tag of result[style].shapes) assert.ok(["g", "rect", "line", "path", "circle", "ellipse"].includes(tag), `${style}: ${tag} is a shape`);
+  }
+});
+
+test("the editor offers the graphic styles and writes only one that is chosen", async () => {
+  const result = await page.evaluate(() => {
+    const editor = document.createElement("heatpump-flow-card-editor");
+    const config = { type: "custom:heatpump-flow-card", layout: "dual", style: "technical" };
+    editor.setConfig(config);
+    const data = editor._toData(config);
+    const texts = editor._texts;
+    const schema = editor._schema(data, texts);
+    const row = schema[schema.findIndex((item) => item.name === "layout") + 1];
+    return {
+      row,
+      dataStyle: data.style,
+      saved: editor._toConfig(data).style,
+      classicWritten: "style" in editor._toConfig({ ...data, style: "classic" }),
+      odd: editor._toData({ ...config, style: "nope" }).style,
+      stamps: [editor._schemaStamp(data), editor._schemaStamp({ ...data, style: "soft" })],
+      words: [texts.style, texts.styles_hint, texts.styles_classic, texts.styles_technical, texts.styles_soft],
+    };
+  });
+  assert.equal(result.row.name, "style", "the style follows the layout");
+  assert.deepEqual(
+    result.row.selector.select.options,
+    [
+      { value: "classic", label: result.words[2] },
+      { value: "technical", label: result.words[3] },
+      { value: "soft", label: result.words[4] },
+    ]
+  );
+  assert.equal(result.row.description, result.words[1]);
+  assert.equal(result.dataStyle, "technical");
+  assert.equal(result.saved, "technical");
+  assert.equal(result.classicWritten, false, "classic is the default and is never written");
+  assert.equal(result.odd, "classic", "an unknown style shows as classic and is dropped");
+  assert.equal(result.stamps[0], result.stamps[1], "the style is a value, never a shape");
+  const english = await page.evaluate(() => {
+    const editor = document.createElement("heatpump-flow-card-editor");
+    editor.hass = window.makeHass("en");
+    return [editor._texts.styles_classic, editor._texts.styles_technical, editor._texts.styles_soft];
+  });
+  for (const language of ["en", "de", "fr", "it", "nl", "pl", "cs"]) {
+    const texts = await page.evaluate((language) => {
+      const editor = document.createElement("heatpump-flow-card-editor");
+      editor.hass = window.makeHass(language);
+      const { style, styles_hint, styles_classic, styles_technical, styles_soft } = editor._texts;
+      return [style, styles_hint, styles_classic, styles_technical, styles_soft];
+    }, language);
+    assert.ok(texts.every((text) => typeof text === "string" && text.length > 0), `${language} has the style's words: ${texts}`);
+    if (language !== "en") assert.notDeepEqual(texts.slice(2), english, `${language} is not left in English`);
+  }
+});
+
 test("the editor keeps its schema object between keystrokes", async () => {
   const result = await page.evaluate(() => {
     const editor = document.createElement("heatpump-flow-card-editor");

@@ -61,7 +61,8 @@
         if (configs[name].timeline && window.demoTimelinePattern) {
           window.heatpumpFlowCardSeedTimeline(configs[name], window.demoTimelinePattern());
         }
-        card.setConfig(configs[name]);
+        // ?style=technical|soft: every card in that graphic style
+        card.setConfig(params.get("style") ? { ...configs[name], style: params.get("style") } : configs[name]);
         card.hass = hass;
         card.id = `card-${name}`;
         wrap.appendChild(card);
