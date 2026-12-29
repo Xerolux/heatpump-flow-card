@@ -10,7 +10,7 @@
 (() => {
 "use strict";
 
-const CARD_VERSION = "1.31.2";
+const CARD_VERSION = "1.31.3";
 
 console.info(
   `%c HEATPUMP-FLOW-CARD %c v${CARD_VERSION} `,
@@ -6919,17 +6919,15 @@ const PRESETS = {
     pv: {
       power: ["sensor:pv_surplus", "sensor:pv_uberschuss"],
     },
-    // the cold storage the heat pump cools into (#74): its temperature, the
-    // valve that routes the heat pump to it, and its pump. The valve words its
-    // position - "Kühlen"/"Cooling" - the way the heating/hot water one does.
+    // The cold storage (#74): detect its temperature and distribution pump.
+    // Navigator M61 (register 1110, heating/cooling valve in Web) belongs to
+    // the heating circuits, not primary storage routing. M62 (1111) is the
+    // storage changeover but the integration exposes raw, unlabelled numbers;
+    // its cooling polarity is not established. Do not bind either as charging.
+    // The normal running/cooling feedback decides unless YAML supplies a
+    // separately verified storage charging signal.
     cooling_buffer: {
       top: ["sensor:cold_storage_temperature", "sensor:kaltespeichertemperatur"],
-      charging: [
-        "sensor:heating_cooling_valve_web",
-        "sensor:ventil_heizen_kuhlen_web",
-        "sensor:storage_changeover_valve_heating_cooling",
-        "sensor:umschaltventil_speicher_heizen_kuhlen",
-      ],
       pump: ["sensor:isc_cold_storage_pump_m84", "sensor:isc_kaltespeicherpumpe_m84"],
     },
     // the circuits, by letter: `circuit_a` in the English scheme, `hk_a` in

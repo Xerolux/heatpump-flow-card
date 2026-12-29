@@ -7659,6 +7659,58 @@ const IDM_CURRENT_STATES = {
   "sensor.heizkreis_d_mischer_heizkreis_d_web": { state: "Aus", attributes: {} },
 };
 
+test("IDM auto preset does not infer cold charging from the heating-circuit valve or an undecoded storage register (#74)", async () => {
+  await page.goto(`${previewUrl}?layout=dual`);
+  const result = await page.evaluate((base) => {
+    const rows = [];
+    for (const layout of ["single", "dual"]) for (const [status, compressor, m61, m62, override] of [
+      ["Heating", "on", "Kühlen", "0", null],
+      ["Heating", "on", "Heizen", "1", null],
+      ["Heating", "on", "Kühlen", "65535", null],
+      ["Heating", "on", "Kühlen", null, null],
+      ["Heating", "on", null, "1", null],
+      ["Heating", "on", null, "65535", null],
+      ["Hot water", "on", "Kühlen", "1", null],
+      ["Cooling", "on", "Heizen", null, null],
+      ["Cooling", "off", "Kühlen", "1", null],
+      ["Heating", "on", "Heizen", null, "on"],
+      ["Cooling", "on", "Kühlen", "1", "off"],
+    ]) {
+      const hass = window.makeHass("de");
+      hass.states = { ...hass.states, ...base,
+        "sensor.alm6_15_warmepumpen_betriebsart": {state: status, attributes: {}},
+        "binary_sensor.alm6_15_verdichter_1": {state: compressor, attributes: {}},
+        "sensor.alm6_15_ventil_heizen_kuhlen_web": {state: m61, attributes: {}},
+      };
+      if (m61 === null) delete hass.states["sensor.alm6_15_ventil_heizen_kuhlen_web"];
+      if (m62 !== null) hass.states["sensor.alm6_15_umschaltventil_speicher_heizen_kuhlen"] = {state: m62, attributes: {}};
+      const config = {type: "custom:heatpump-flow-card", preset: "idm", layout};
+      if (override !== null) {
+        hass.states["binary_sensor.confirmed_storage_routing"] = {state: override, attributes: {}};
+        config.cooling_buffer = {charging: "binary_sensor.confirmed_storage_routing"};
+      }
+      const card = document.createElement("heatpump-flow-card");
+      card.setConfig(config);
+      card.hass = hass;
+      document.body.appendChild(card);
+      const root = card.shadowRoot;
+      const flow = root.querySelector('.hpfc-pipe-group[data-part="flow-hp-cold"]');
+      rows.push({layout, status, compressor, m61, m62, override,
+        binding: card._config.cooling_buffer.charging?.entity ?? null,
+        cold: flow ? !flow.classList.contains("hpfc-stopped") : null,
+      });
+      card.remove();
+    }
+    return rows;
+  }, IDM_CURRENT_STATES);
+  for (const row of result) {
+    const expected = row.override === null ? row.status === "Cooling" && row.compressor === "on" : row.override === "on";
+    assert.equal(row.cold, expected, JSON.stringify(row));
+    assert.equal(row.binding, row.override === null ? null : "binary_sensor.confirmed_storage_routing", JSON.stringify(row));
+  }
+  assert.deepEqual(pageErrors, []);
+});
+
 test("the IDM preset follows the integration's current names, cooling buffer included (#74)", async () => {
   await page.goto(`${previewUrl}?layout=dual`);
   const result = await page.evaluate((states) => {
@@ -7686,10 +7738,10 @@ test("the IDM preset follows the integration's current names, cooling buffer inc
       coldTank: Boolean(root.querySelector('.hpfc-nodes > .hpfc-tank[data-part="cooling-buffer"].hpfc-cooling')),
     });
     const drawn = read();
-    // The valve back on heating: the word alone decides, the plant's status stays "Cooling" in name only here.
-    hass.states = { ...hass.states, "sensor.alm6_15_ventil_heizen_kuhlen_web": { state: "Heizen", attributes: {} } };
+    // The heat pump returns to heating while M61 still routes the distribution to cold.
+    hass.states = { ...hass.states, "sensor.alm6_15_warmepumpen_betriebsart": { state: "Heating", attributes: {} } };
     card.hass = { ...hass };
-    const valveHeating = read();
+    const pumpHeating = read();
     card.remove();
     // Without the cold storage's temperature, its valve and pump alone draw
     // no tank: they may be the controller's for a plant that has none.
@@ -7701,7 +7753,7 @@ test("the IDM preset follows the integration's current names, cooling buffer inc
       tanks: bare.shadowRoot.querySelectorAll(".hpfc-nodes > .hpfc-tank").length,
     };
     bare.remove();
-    return { config, drawn, valveHeating, withoutTank };
+    return { config, drawn, pumpHeating, withoutTank };
   }, IDM_CURRENT_STATES);
 
   const { config } = result;
@@ -7734,10 +7786,9 @@ test("the IDM preset follows the integration's current names, cooling buffer inc
   assert.equal(entity(config.dhw.boost), "switch.alm6_15_einmalige_ww_anforderung");
   assert.equal(entity(config.dhw.changeover_valve), "sensor.alm6_15_ventil_heizung_warmwasser_web");
   assert.equal(entity(config.pv.power), "sensor.alm6_15_pv_uberschuss");
-  // The cooling buffer (#74): its temperature, the valve that routes the heat
-  // pump to it, and its pump.
+  // The cooling buffer (#74): its temperature and distribution pump, not unverified primary routing.
   assert.equal(entity(config.cooling_buffer.top), "sensor.alm6_15_kaltespeichertemperatur");
-  assert.equal(entity(config.cooling_buffer.charging), "sensor.alm6_15_ventil_heizen_kuhlen_web");
+  assert.equal(config.cooling_buffer.charging, undefined);
   assert.equal(entity(config.cooling_buffer.pump), "sensor.alm6_15_isc_kaltespeicherpumpe_m84");
   // Circuit A on the heat pump's device, in German; circuit D on a device of
   // its own, in English.
@@ -7761,8 +7812,8 @@ test("the IDM preset follows the integration's current names, cooling buffer inc
   assert.equal(entity(d.valve), "sensor.heizkreis_d_mischer_heizkreis_d_web");
   assert.equal(entity(d.heat_curve_slope), "number.alm6_15_hc_d_heating_curve");
   // The card draws it all: the storage, the hot water and the cold buffer as
-  // three tanks, two circuits, no error - and the valve's word "Kühlen"
-  // charges the buffer while the compressor runs.
+  // three tanks, two circuits, no error - actual cooling status and compressor
+  // feedback charge the cold buffer.
   assert.deepEqual(result.drawn, {
     tanks: 3,
     circuits: 2,
@@ -7772,9 +7823,9 @@ test("the IDM preset follows the integration's current names, cooling buffer inc
     coldBranch: true,
     coldTank: true,
   });
-  // The valve back on heating: nothing charges the buffer, whatever the status says.
-  assert.equal(result.valveHeating.coldBranch, false);
-  assert.equal(result.valveHeating.coldTank, false);
+  // Actual heating does not charge the cold buffer even if M61 is on cooling.
+  assert.equal(result.pumpHeating.coldBranch, false);
+  assert.equal(result.pumpHeating.coldTank, false);
   // A plant with the valve and pump but no cold storage drawn: no second tank.
   assert.equal(result.withoutTank.cooling || null, null);
   assert.equal(result.withoutTank.tanks, 2);

@@ -35,9 +35,9 @@ dhw:
 cooling_buffer:
   name: Cooling buffer
   top: sensor.cold_storage_temperature
-  # the heating/cooling valve's position says where the heat pump's water goes;
-  # without it the card reads the heat pump running and cooling
-  charging: binary_sensor.heating_cooling_valve_on_cooling
+  # Optional: verified primary storage routing, not a heating-circuit valve.
+  # Without it the card reads the heat pump running and cooling.
+  charging: binary_sensor.storage_routed_to_cooling_buffer
 
 circuits:
   - name: Underfloor

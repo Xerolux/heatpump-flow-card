@@ -6,6 +6,10 @@ in the repository, and every tagged version has its own
 [release page](https://github.com/Xerolux/heatpump-flow-card/releases) with the
 `heatpump-flow-card.js` bundle attached.
 
+## [1.31.3](https://github.com/Xerolux/heatpump-flow-card/releases/tag/v1.31.3)
+
+The IDM preset uses running/cooling feedback for cold-buffer charging, not the distribution valve M61 or unverified raw M62 values. Older plain YAML saved with those fields should remove or replace the `charging` binding with confirmed primary routing feedback; other explicit configuration is unchanged.
+
 ## [1.31.2](https://github.com/Xerolux/heatpump-flow-card/releases/tag/v1.31.2)
 
 The cooling buffer uses neutral colour without valid readings, the status strip clears the complete heat-pump panel, and the room list no longer drops entries after the eighth (#74, #75). Existing configurations need no changes.

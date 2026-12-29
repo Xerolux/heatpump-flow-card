@@ -267,9 +267,12 @@ The heat pump with its mode and its readings, the buffer, the hot water with
 its setpoint, its circulation and its changeover valve, every heating circuit
 the controller addresses — pump, mixer and heating curve included, on the heat
 pump's device or on a device of its own — and, where the plant has a cold
-storage, the cooling buffer with its valve and pump; in every naming the
-integration went through, English or German. Whatever the YAML says still
-wins, field by field, and a section switched off stays off.
+storage, the cooling buffer with its temperature and distribution pump; in every
+naming the integration went through, English or German. The IDM preset does
+not use M61 (heating-circuit changeover) or raw M62 (storage changeover,
+unconfirmed polarity) as the primary charging signal. It uses running/cooling
+feedback instead; a verified `cooling_buffer.charging` in YAML still wins,
+field by field, and a section switched off stays off.
 
 ## The last 24 hours
 
@@ -572,7 +575,8 @@ The layers fill the tank the way the heating storage's do, a pill each;
 optional:
 
 * `charging` — a binary sensor that says the heat pump is charging the cooling
-  buffer *now*, such as a heating/cooling valve's position. Without it the
+  buffer *now*, such as verified primary storage routing feedback. Do not use
+  the iDM M61 heating-circuit valve or undecoded M62 numbers. Without it the
   card reads the plant: the heat pump running and cooling, its water not
   routed to the hot water. A cooling request with the heat pump standing
   still moves nothing, and without any cooling signal the cold path stays

@@ -19,6 +19,16 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 Versions whose heading is not a link were never tagged on their own; their
 changes shipped with the next tagged release.
 
+## [1.31.3] - 2026-12-29
+
+### ⚠️ Upgrade notes
+
+- **IDM preset:** Automatic presets need no edits. If an older preset was saved as plain YAML, remove `cooling_buffer.charging` mapped to M61 or raw M62, or replace it with verified storage routing feedback. Explicit, correctly configured signals still work.
+
+### 🐛 Bugfixes
+
+- **Cooling buffer routing (#74).** The iDM heating-circuit valve M61 does not route primary storage, and M62's raw polarity is not verified. The preset now uses the heat pump's running/cooling feedback rather than incorrectly showing stored cold charging during heating. Independent circuit distribution is unchanged.
+
 ## [1.31.2] - 2026-12-29
 
 ### ⚠️ Upgrade notes
