@@ -860,6 +860,32 @@ const COLOR_UNKNOWN = "#9ca3af";
 const COLOR_SOLAR = "#f59e0b";
 const COLOR_PV = "#fbbf24";
 
+/* =========================================================================
+ * Graphic styles: another look, the same drawing
+ * =========================================================================
+ * A style changes how the card looks - weights, radii, fills and a few
+ * symbols - and never moves anything: every layout draws the same geometry in
+ * every style, so labels, hit areas and the overlap rules hold alike. The
+ * card wears its style as `data-hpfc-style` on its host, and CARD_STYLES
+ * overrides the class rules under it. A style never sets a colour the Home
+ * Assistant theme provides, so light and dark keep their contrast. `classic`
+ * is the look the card always had; it is the default and is never written.
+ */
+const CARD_STYLES_LIST = ["classic", "technical", "soft"];
+
+/** The style a configuration names, or `classic`. */
+function styleOf(config) {
+  return config && CARD_STYLES_LIST.includes(config.style) ? config.style : "classic";
+}
+
+/** The corner radius of a panel and of a storage tank, by style. */
+function panelRadius(style) {
+  return style === "technical" ? 3 : style === "soft" ? 22 : 16;
+}
+function tankRadius(style, radius) {
+  return style === "technical" ? 5 : style === "soft" ? radius + 8 : radius;
+}
+
 /**
  * A temperature reading in Celsius - the scale the colour ramp and the card's
  * own °C rules work in, whatever unit the sensor reports. A plant in °F would
@@ -6642,6 +6668,7 @@ function normalizeConfig(raw) {
     type: raw.type,
     title: raw.title,
     layout,
+    style: styleOf(raw),
     dense: Boolean(preset.dense),
     animation: raw.animation !== false,
     flow_speed: Number.isFinite(Number(raw.flow_speed)) ? clamp(Number(raw.flow_speed), 0.1, 5) : 1,
@@ -10067,6 +10094,9 @@ class HeatpumpFlowCard extends HTMLElement {
     }
     const root = this.shadowRoot;
     root.innerHTML = "";
+    // the style is worn on the host: the stylesheet overrides under it, and
+    // the zoomed copy inside the card inherits it
+    this.setAttribute("data-hpfc-style", styleOf(this._config));
     const style = document.createElement("style");
     style.textContent = CARD_STYLES;
     root.appendChild(style);

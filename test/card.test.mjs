@@ -4373,6 +4373,30 @@ test("the editor's entity pickers offer what their field reads", async () => {
   assert.equal(result.stamps[0], result.stamps[1], "a value never changes the form's shape");
 });
 
+test("a graphic style is an option that marks the card and falls back to classic", async () => {
+  const result = await page.evaluate(() => {
+    const mount = (config) => {
+      const card = document.createElement("heatpump-flow-card");
+      card.setConfig({ type: "custom:heatpump-flow-card", layout: "dual", ...config });
+      card.hass = window.makeHass("en");
+      document.body.appendChild(card);
+      return card;
+    };
+    const out = {};
+    for (const style of ["technical", "soft", "classic", "nope", undefined]) {
+      const card = mount(style ? { style } : {});
+      out[String(style)] = { config: card._config.style, attr: card.getAttribute("data-hpfc-style") };
+      card.remove();
+    }
+    return out;
+  });
+  assert.deepEqual(result.technical, { config: "technical", attr: "technical" });
+  assert.deepEqual(result.soft, { config: "soft", attr: "soft" });
+  for (const key of ["classic", "nope", "undefined"]) {
+    assert.deepEqual(result[key], { config: "classic", attr: "classic" }, key);
+  }
+});
+
 test("the editor keeps its schema object between keystrokes", async () => {
   const result = await page.evaluate(() => {
     const editor = document.createElement("heatpump-flow-card-editor");
