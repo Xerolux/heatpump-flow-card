@@ -63,6 +63,9 @@ die Beschriftung ohnehin.
 * **Rohre führen Temperaturen.** Jedes Rohr wird nach der geführten Temperatur
   eingefärbt; sind beide Enden bekannt, verläuft die Farbe entlang des Rohres –
   man sieht das Wasser auf dem Rückweg abkühlen.
+* **Drei Looks, eine Zeichnung.** `classic`, `technical` und `soft`: Linienstärken,
+  Ecken, Füllungen und zwei Symbole ändern sich – verschoben wird nichts. Eine
+  Zeile YAML oder die Auswahl unter dem Layout im Editor. Siehe [Farben und Themes](Colours-and-Themes).
 * **Heizen und Kühlen in einer Zeichnung.** Kühlt die Anlage, tragen die Rohre
   ihre kalten Farben und die Wellen der Emitter fallen kühlblau, statt rot
   aufzusteigen – ohne Zusatzverkabelung, der Statustext oder das
