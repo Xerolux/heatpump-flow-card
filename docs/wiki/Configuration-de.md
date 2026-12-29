@@ -356,6 +356,11 @@ Ein zweiter Tank für Kaltwasser neben dem Heizspeicher (#74), im breiten wie
 im schmalen Layout unter diesem gezeichnet. Er braucht einen `buffer`: Ohne
 Heizspeicher gibt es nichts, woran er stehen könnte.
 
+Im breiten Layout beginnt ein hohes Wärmepumpen-Panel neben dem Kombispeicher
+auf dessen Oberkante. Die beiden Rücklaufzweige treffen sich in einer eigenen
+gemeinsamen Leitung, sodass die Zeichnung kompakt bleibt, ohne die
+Flusslogik zu ändern oder Messwerte wegzulassen.
+
 ```yaml
 cooling_buffer:
   name: Kühlpuffer

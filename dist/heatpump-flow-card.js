@@ -10,7 +10,7 @@
 (() => {
 "use strict";
 
-const CARD_VERSION = "1.33.0";
+const CARD_VERSION = "1.33.1";
 
 console.info(
   `%c HEATPUMP-FLOW-CARD %c v${CARD_VERSION} `,
@@ -8571,15 +8571,22 @@ function buildScene(card) {
   // minimum, nor below what the heat pump's panel needs to fit the stack -
   // and the column holds both.
   const cooling = coolingBuffer(config);
-  const coldMin = cooling
-    ? Math.max(COOLING_MIN, hpHeight + (config.wood_stove ? wsHeight + G.gapY : 0) - 178)
-    : 0;
+  const directDhw = dhwFromHeatpump(config);
+  // A tall panel beside a combined Hygienik-style storage need not be
+  // lowered just to make its return port the two tanks' junction (#74).
+  // The junction gets its own lane instead; the tank stack only needs room
+  // for the panel's height, not the extra offset. Other arrangements keep
+  // their existing placement and routing, including the narrow scene.
+  const compactCooling = cooling && combined && !directDhw && !config.wood_stove && hpHeight > bufferMin;
+  const coldRequired = compactCooling
+    ? hpHeight - bufferMin - G.gapY
+    : hpHeight + (config.wood_stove ? wsHeight + G.gapY : 0) - 178;
+  const coldMin = cooling ? Math.max(COOLING_MIN, coldRequired) : 0;
   const stackMin = bufferMin + G.gapY + coldMin;
   // Hot water charged by the heat pump itself (#64) runs over the tank on a
   // pair of lanes of its own, so the tank begins below them: the plant then
   // has to be tall enough for the hot-water panel, the lanes and a tank of
   // at least its minimum height.
-  const directDhw = dhwFromHeatpump(config);
   const laneRoom = directDhw ? dhwHeight - 30 + DHW_LANE_GAP : 0;
   const contentH = Math.max(
     rightH,
@@ -8616,7 +8623,9 @@ function buildScene(card) {
   // that its return port is below the storage's return port: the hot return
   // then reaches the port from above and the cold one from below (#74).
   let hpY = G.pad + (contentH - leftHeight) / 2;
-  if (cooling) {
+  if (compactCooling) {
+    hpY = bufY;
+  } else if (cooling) {
     hpY = Math.max(bufY + (stackH - hpHeight) / 2, bufY + bufH - 56 + 12 - 130);
   }
   const wsY = hpY + hpHeight + G.gapY;
@@ -8914,9 +8923,20 @@ function buildScene(card) {
   const hpFlowField = split.flow ? config.heatpump.intermediate_flow_temp : config.heatpump.flow_temp;
   const hpReturnField = split.return ? config.heatpump.intermediate_return_temp : config.heatpump.return_temp;
   if (config.buffer && cooling) {
-    // The stubs from the heat pump into its channel move while either tank is
-    // charged (#74); the branches leave them at the heat pump's ports - the
-    // hot one rises to the storage, the cold one drops to the cooling buffer.
+    // The branches join between the two tank return ports. In the compact
+    // combined-storage layout, a third lane halfway between flow and return
+    // carries the common return up to the heat pump without drawing either
+    // branch over the other. The ordinary layout joins at the port as before.
+    const returnJunctionY = compactCooling ? Math.max(hpReturnY, bufferReturnY + 12) : hpReturnY;
+    const returnStub = returnJunctionY === hpReturnY
+      ? [[mid + 26, hpReturnY], [hpRight, hpReturnY]]
+      : [
+          [mid + 26, returnJunctionY],
+          [mid + 13, returnJunctionY],
+          [mid + 13, hpReturnY],
+          [hpRight, hpReturnY],
+        ];
+    // Both common stubs move while either tank is charged (#74).
     drawPipe(scene, {
       points: [
         [hpRight, hpFlowY],
@@ -8929,10 +8949,7 @@ function buildScene(card) {
       active: feedsBuffer,
     });
     drawPipe(scene, {
-      points: [
-        [mid + 26, hpReturnY],
-        [hpRight, hpReturnY],
-      ],
+      points: returnStub,
       role: "return",
       part: "return-hp",
       from: hpReturnField,
@@ -8955,7 +8972,7 @@ function buildScene(card) {
       points: [
         [tankX, bufferReturnY],
         [mid + 26, bufferReturnY],
-        [mid + 26, hpReturnY],
+        [mid + 26, returnJunctionY],
       ],
       role: "return",
       part: "return-hp-hot",
@@ -8981,7 +8998,7 @@ function buildScene(card) {
       points: [
         [bufX, coldReturnY],
         [mid + 26, coldReturnY],
-        [mid + 26, hpReturnY],
+        [mid + 26, returnJunctionY],
       ],
       role: "return",
       part: "return-hp-cold",

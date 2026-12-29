@@ -9241,6 +9241,83 @@ test("cooling storage status chips clear the full refrigerant panel with and wit
   }
 });
 
+test("a tall combined storage and cooling buffer use a compact wide layout without merging return branches (#74)", async () => {
+  const results = await page.evaluate(({ mount, plant, states }) => {
+    const mountCard = (0, eval)(mount);
+    const heatpump = { ...plant.heatpump, status: "sensor.hp_active_mode", power: "sensor.hp_power", thermal_power: "sensor.hp_thermal_power", compressor: "sensor.compressor_load", outside_temp: "sensor.outside_temperature", cop: "sensor.hp_cop", aux_heat: "binary_sensor.aux_heat", reason: "sensor.hp_reason", smart_grid: "sensor.hp_smart_grid", cycles_today: "sensor.hp_cycles_today", ref_discharge_temp: "sensor.hp_ref_discharge_temperature", ref_condenser_temp: "sensor.hp_ref_condenser_temperature", ref_liquid_temp: "sensor.hp_ref_liquid_line_temperature", ref_suction_temp: "sensor.hp_ref_suction_gas_temperature", ref_condenser_pressure: "sensor.hp_ref_condenser_pressure", ref_suction_pressure: "sensor.hp_ref_suction_pressure", ref_condensation_temp: "sensor.hp_ref_condensation_temperature", ref_evaporation_temp: "sensor.hp_ref_evaporation_temperature", ref_superheat: { calculate: true }, ref_subcooling: { calculate: true } };
+    const outcomes = [];
+    for (const style of ["classic", "technical", "soft"]) for (const layers of [false, true]) {
+      const config = { ...plant, style, layout: "full", pv: false, solar: false, heatpump, buffer: { ...plant.buffer, combined: true, ...(layers ? { charge: "sensor.buffer_charge" } : {}) }, dhw: { ...plant.dhw, type: "station", top: "sensor.dhw_temperature", ...(layers ? { middle: "sensor.dhw_middle", bottom: "sensor.dhw_bottom" } : {}), changeover_valve: "binary_sensor.dhw_valve" }, cooling_buffer: { temp: "sensor.cold_buffer_top" } };
+      const read = (mode, compressor, valve, circuitMode) => {
+        const view = mountCard(config, { ...states, "sensor.hp_reason": { state: "Hot water", attributes: {} }, "sensor.hp_smart_grid": { state: "Yellow", attributes: {} }, "sensor.hp_cycles_today": { state: "12", attributes: {} }, "sensor.hp_active_mode": { state: mode, attributes: {} }, "binary_sensor.compressor": { state: compressor, attributes: {} }, "binary_sensor.dhw_valve": { state: valve, attributes: {} }, "select.cooling_circuit_mode": { state: circuitMode, attributes: {} }, "binary_sensor.hp_cooling": { state: mode === "Cooling" ? "on" : "off", attributes: {} } });
+        const root = view.card.shadowRoot;
+        const path = part => root.querySelector(`.hpfc-pipe-group[data-part="${part}"] .hpfc-pipe`);
+        const parts = ["return-hp-hot", "return-hp-cold"];
+        const ends = parts.map(part => {
+          const p = path(part);
+          const last = p.getTotalLength();
+          const end = p.getPointAtLength(last);
+          const before = p.getPointAtLength(last - 5);
+          return { x: end.x, y: end.y, beforeY: before.y };
+        });
+        // The layout audit checks text/chip overlap, not pipe-on-pipe. Sample
+        // the actual rounded SVG paths; only the shared junction may touch.
+        const flowJunction = path("flow-hp-hot").getPointAtLength(0);
+        const separate = (first, second, junction) => {
+          const samples = part => {
+            const p = path(part);
+            const points = [];
+            const length = p.getTotalLength();
+            for (let distance = 0; distance <= length; distance += 2) {
+              const point = p.getPointAtLength(distance);
+              if (Math.hypot(point.x - junction.x, point.y - junction.y) > 12) points.push(point);
+            }
+            return points;
+          };
+          const left = samples(first), right = samples(second);
+          return left.every(a => right.every(b => Math.hypot(a.x - b.x, a.y - b.y) > 2));
+        };
+        const branchesSeparate = [
+          separate("flow-hp-hot", "flow-hp-cold", flowJunction),
+          separate("return-hp-hot", "return-hp-cold", ends[0]),
+          separate("return-hp", "return-hp-hot", ends[0]),
+          separate("return-hp", "return-hp-cold", ends[0]),
+        ];
+        const chips = [...root.querySelectorAll(".hpfc-status-chip")].filter(chip => chip.style.display !== "none").map(chip => chip.querySelector("rect").getBBox());
+        const flowing = part => !root.querySelector(`.hpfc-pipe-group[data-part="${part}"]`).classList.contains("hpfc-stopped");
+        const { hp, hot, hpReturn, flows } = view.out;
+        const out = { offset: hp.y - hot.y + (layers ? 44 : 26), branchesSeparate, height: root.querySelector("svg.hpfc-svg").viewBox.baseVal.height, hpHeight: hp.h, hpReturn, ends, flows, gap: Math.min(...chips.map(chip => chip.y)) - hp.y - hp.h, ref: Boolean(root.querySelector(".hpfc-ref-circuit")), hotDistribution: flowing("flow-trunk"), coldDistribution: flowing("flow-trunk-cold") };
+        view.dispose();
+        return out;
+      };
+      outcomes.push({ style, layers, standby: read("Standby", "off", "off", "heat"), cooling: read("Cooling", "on", "off", "cool"), dhw: read("Hot water", "on", "on", "cool") });
+    }
+    return outcomes;
+  }, { mount: MOUNT_COOLING_CARD_SOURCE, plant: COOLING_PLANT, states: COOLING_STATES });
+  for (const { style, layers, standby, cooling, dhw } of results) {
+    const why = `${style}/${layers}: ${JSON.stringify(standby)}`;
+    assert.ok(Math.abs(standby.offset) <= 1, why);
+    assert.ok(standby.height <= standby.hpHeight + 170, why);
+    assert.ok(standby.ref && standby.gap >= 0, why);
+    for (const item of [standby, cooling, dhw]) {
+      assert.deepEqual(item.branchesSeparate, [true, true, true, true], "supply and return paths meet only at their intended junctions");
+      assert.equal(item.ends[0].x, item.ends[1].x);
+      assert.equal(item.ends[0].y, item.ends[1].y);
+      assert.ok(item.ends[0].beforeY < item.ends[0].y, "hot return approaches from above");
+      assert.ok(item.ends[1].beforeY > item.ends[1].y, "cold return approaches from below");
+      assert.ok(Math.abs(item.hpReturn.start.x - item.ends[0].x) < 0.6 && Math.abs(item.hpReturn.start.y - item.ends[0].y) < 0.6, "common return starts at the junction");
+      assert.ok(item.height === standby.height, "operating state does not change geometry");
+    }
+    assert.deepEqual(standby.flows, [false, false, false, false, false, false]);
+    assert.equal(standby.hotDistribution, true);
+    assert.equal(standby.coldDistribution, false);
+    assert.deepEqual(cooling.flows, [true, true, false, false, true, true]);
+    assert.deepEqual(dhw.flows, [true, true, true, true, false, false]);
+    assert.equal(dhw.coldDistribution, true, "stored cooling can supply the floor during hot-water production");
+  }
+  assert.deepEqual(pageErrors, []);
+});
+
 test("unavailable cold temperature is neutral and idle branches do not borrow hot water colour (#74)", async () => {
   const result = await page.evaluate(({ plant, states }) => {
     const outcomes = [];

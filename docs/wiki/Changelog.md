@@ -6,6 +6,10 @@ in the repository, and every tagged version has its own
 [release page](https://github.com/Xerolux/heatpump-flow-card/releases) with the
 `heatpump-flow-card.js` bundle attached.
 
+## [1.33.1](https://github.com/Xerolux/heatpump-flow-card/releases/tag/v1.33.1)
+
+Tall heat-pump panels sit closer to the top of the combined storage with a cooling buffer in the wide layout (#74). A separate common return lane keeps the two branches distinct; all readings, controls and charging/distribution decisions are unchanged. No configuration edits needed.
+
 ## [1.33.0](https://github.com/Xerolux/heatpump-flow-card/releases/tag/v1.33.0)
 
 Two graphic styles for the same drawing: `technical`, a schematic with hairlines and square-capped pipes, and `soft`, a model with generous corners and light on the vessels — chosen in YAML, in the editor or on the live demo. Nothing moves, and cards without `style` look as before.

@@ -365,6 +365,11 @@ A second tank for chilled water beside the heating storage (#74), drawn under
 it in the wide and the narrow scene. It takes a `buffer`: without a heating
 storage there is nothing to stand beside.
 
+In the wide drawing, a tall heat-pump panel beside a combined heating storage
+starts at the top of that storage. The branches of the two returns meet in a
+separate common lane, so the drawing stays compact without changing routing
+logic or omitting any readings.
+
 ```yaml
 cooling_buffer:
   name: Cooling buffer

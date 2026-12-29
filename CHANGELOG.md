@@ -19,6 +19,22 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 Versions whose heading is not a link were never tagged on their own; their
 changes shipped with the next tagged release.
 
+## [1.33.1] - 2026-12-29
+
+The tall heat-pump panel now starts beside the top of a combined heating storage with a separate cooling buffer, leaving more room for the rest of the dashboard.
+
+### ⚠️ Upgrade notes
+
+- **No configuration changes.** Only this wide drawing changes; the same fields, readings, controls and flow decisions are retained. Rolling back is safe.
+
+### 🐛 Bugfixes
+
+- **Less empty space above the heat pump (#74).** A separate common return lane lets the hot and cold branches meet from opposite directions below the hot return port. The panel and status strip fit within a shorter drawing, with all three graphic styles and the independent charging and distribution animations retained.
+
+### ❤️ Thanks
+
+- **@dschense** for the real-world confirmation of the earlier fixes and the suggestion to compact the layout.
+
 ## [1.33.0] - 2026-12-29
 
 Two more looks for the same drawing: `technical`, a schematic with hairlines and square-capped pipes, and `soft`, a model with generous corners and light on the vessels. One line of YAML, or the new select in the editor.
