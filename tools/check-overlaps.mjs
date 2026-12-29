@@ -17,7 +17,7 @@
  *  R8 a hub route runs through a caption
  *
  * Options, for a quick look while drawing: --layouts=dual,full --langs=de
- * --themes=dark --stress=none
+ * --themes=dark --styles=classic --stress=none
  */
 import { chromium } from "playwright";
 import { existsSync } from "node:fs";
@@ -40,12 +40,15 @@ const layouts = [
 // Every language the card speaks: its words are not the same length.
 const languages = ["en", "de", "fr", "it", "nl", "pl", "cs"];
 const themes = ["light", "dark"];
+// The graphic styles: they must not move anything, and this proves it.
+const styles = ["classic", "technical", "soft"];
 // The stress configurations, each in the languages with the longest words.
 const stressLanguages = ["en", "de", "fr", "pl"];
 
 const chosenLayouts = arg("layouts", layouts.join(",")).split(",").filter(Boolean);
 const chosenLanguages = arg("langs", languages.join(",")).split(",").filter(Boolean);
 const chosenThemes = arg("themes", themes.join(",")).split(",").filter(Boolean);
+const chosenStyles = arg("styles", styles.join(",")).split(",").filter(Boolean);
 const stressOff = arg("stress", "all") === "none";
 
 /* ---- in the page -------------------------------------------------------- */
@@ -544,12 +547,14 @@ for (const theme of chosenThemes) {
     const errors = [];
     page.on("pageerror", (error) => errors.push(error.message));
     for (const layout of chosenLayouts) {
-      errors.length = 0;
-      await page.goto(`${preview}?layout=${layout}&theme=${theme}&lang=${lang}`);
-      await page.waitForTimeout(250);
-      await page.evaluate((name) => document.getElementById(`card-${name}`).setAttribute("id", "audit-card"), layout);
-      await check(page, `${layout} (${lang}, ${theme})`);
-      for (const error of errors) problems.push(`${layout} (${lang}, ${theme}): page error: ${error}`);
+      for (const style of chosenStyles) {
+        errors.length = 0;
+        await page.goto(`${preview}?layout=${layout}&theme=${theme}&lang=${lang}${style === "classic" ? "" : `&style=${style}`}`);
+        await page.waitForTimeout(250);
+        await page.evaluate((name) => document.getElementById(`card-${name}`).setAttribute("id", "audit-card"), layout);
+        await check(page, `${layout} (${lang}, ${theme}${style === "classic" ? "" : `, ${style}`})`);
+        for (const error of errors) problems.push(`${layout} (${lang}, ${theme}, ${style}): page error: ${error}`);
+      }
     }
     if (theme === "light" && !stressOff && stressLanguages.includes(lang)) {
       await page.goto(`${preview}?layout=full&theme=${theme}&lang=${lang}`);

@@ -24,7 +24,7 @@ it.
 | [Configuration](Configuration) | Every option, section by section |
 | [Controls](Controls) | What a tap does, mode chips, setpoints |
 | [Examples](Examples) | Ready-made configurations, including IDM |
-| [Colours and Themes](Colours-and-Themes) | The temperature ramp, theme variables |
+| [Colours and Themes](Colours-and-Themes) | The temperature ramp, theme variables, graphic styles |
 | [Troubleshooting](Troubleshooting) | Card not found, empty values, nothing moves |
 | [Development](Development) | Preview, tests, screenshots, releases |
 | [Publishing to HACS](Publishing-to-HACS) | The store checklist and how to submit |
@@ -63,6 +63,9 @@ Try the [heating curve controls](Controls) in the [live demo](https://xerolux.gi
 * **Pipes carry temperatures.** Each pipe is coloured by what it transports, and
   where both ends are known the colour fades along the pipe — you can watch the
   water cool on its way back.
+* **Three looks, one drawing.** `classic`, `technical` and `soft`: line weights,
+  corners, fills and two symbols change — nothing moves. One line of YAML, or the
+  select under the layout in the editor. See [Colours and Themes](Colours-and-Themes).
 * **Heating and cooling, one drawing.** When the plant cools, the pipes carry
   their cold colours and the emitters' waves fall in cool blue instead of
   rising red — no extra wiring, the status text or the circuit's

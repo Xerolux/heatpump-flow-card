@@ -132,6 +132,9 @@
         <button type="button" data-layout="boiler">a pellet boiler</button>
         <button type="button" data-layout="district-heating">district heating</button>
         <span class="spacer"></span>
+        <button type="button" data-style="classic" aria-pressed="true">classic</button>
+        <button type="button" data-style="technical" aria-pressed="false">technical</button>
+        <button type="button" data-style="soft" aria-pressed="false">soft</button>
         <select id="language" aria-label="Card language">
           <option value="en">English</option>
           <option value="de">Deutsch</option>
@@ -155,6 +158,8 @@
           the slope and parallel shift. Changes affect this demo only. Choose a language above
           to preview the card. Home Assistant selects it automatically.
           <a href="https://github.com/Xerolux/heatpump-flow-card/blob/main/examples/22-heating-curve.yaml">View example YAML</a>
+          The three graphic styles — <strong>classic</strong>, <strong>technical</strong> and
+          <strong>soft</strong> — change weights, corners and two symbols; nothing moves.
         </p>
         <div id="stage"></div>
       </section>
@@ -279,6 +284,7 @@
       const language = document.getElementById("language");
       let hass = demoHass(language.value);
       let current = "dual";
+      let style = "classic";
 
       function show(layout) {
         current = layout;
@@ -288,9 +294,10 @@
         if (config.timeline && window.demoTimelinePattern) {
           window.heatpumpFlowCardSeedTimeline(config, window.demoTimelinePattern());
         }
-        card.setConfig(layout === "dual"
+        const base = layout === "dual"
           ? { ...config, circuits: config.circuits.map((c, i) => i === 0 ? { ...c, ...curve } : c) }
-          : config);
+          : config;
+        card.setConfig(style === "classic" ? base : { ...base, style });
         stage.appendChild(card);
         card.hass = hass;
         title.textContent = TITLES[layout] || layout;
@@ -301,6 +308,15 @@
 
       for (const button of document.querySelectorAll("[data-layout]")) {
         button.addEventListener("click", () => show(button.dataset.layout));
+      }
+      for (const button of document.querySelectorAll("[data-style]")) {
+        button.addEventListener("click", () => {
+          style = button.dataset.style;
+          for (const other of document.querySelectorAll("[data-style]")) {
+            other.setAttribute("aria-pressed", String(other === button));
+          }
+          show(current);
+        });
       }
       language.addEventListener("change", () => {
         hass = demoHass(language.value);

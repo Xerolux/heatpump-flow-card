@@ -465,6 +465,7 @@ Designgröße würde die Zeichnung nur größer, nicht lesbarer – auf einem 4K
 | --- | --- | --- | --- |
 | `type` | string | — | `custom:heatpump-flow-card` |
 | `layout` | string | `dual` | `compact`, `single`, `dual` oder `full` |
+| `style` | string | `classic` | `technical` oder `soft` – siehe [Grafikstile](#grafikstile) |
 | `title` | string | — | Überschrift der Karte |
 | `animation` | boolean | `true` | Punkte durch die Rohre bewegen |
 | `flow_speed` | number | `1` | Geschwindigkeit, `0.1` – `5` |
@@ -791,6 +792,26 @@ und Rot ab 50 °C. Werte nahe der Raumtemperatur behalten die normale Textfarbe,
 damit sie lesbar bleiben. Mit `temperature_colors: false` gibt es das klassische
 Schema Vorlauf rot / Rücklauf blau. Eine Anlage, die °F oder K meldet, wird nach
 ihrem Celsius-Pendant gefärbt.
+
+## Grafikstile
+
+```yaml
+style: technical   # oder soft; classic ist der Standard und wird nie geschrieben
+```
+
+Drei Looks für dieselbe Zeichnung. Ein Stil ändert Linienstärken, Ecken,
+Füllungen und zwei Symbole – das Gehäuse der Wärmepumpe und den Speicher – und
+verschiebt nichts: Jedes Layout liest sich in jedem Stil gleich. Er setzt
+keine Farbe, die das Theme liefert. **`technical`** ist ein Schaltbild:
+haarfeine Panels ohne Füllung, eckige Rohre, ein Innenrahmen im Gehäuse und
+Füllstriche am Tank. **`soft`** ist ein Modell: großzügige Ecken, vollere
+Füllungen, ein Lichtstreifen am Gehäuse und ein Lichtband am Tank. Probier
+sie in der [Live-Demo](https://xerolux.github.io/heatpump-flow-card/) oder im
+visuellen Editor unter dem Layout.
+
+| `technical` | `soft` |
+| --- | --- |
+| ![Stil technical](docs/images/dual-technical.png) | ![Stil soft](docs/images/dual-soft.png) |
 
 ## Mehr
 

@@ -10,7 +10,7 @@
 (() => {
 "use strict";
 
-const CARD_VERSION = "1.32.0";
+const CARD_VERSION = "1.33.0";
 
 console.info(
   `%c HEATPUMP-FLOW-CARD %c v${CARD_VERSION} `,
@@ -860,6 +860,32 @@ const COLOR_UNKNOWN = "#9ca3af";
 const COLOR_SOLAR = "#f59e0b";
 const COLOR_PV = "#fbbf24";
 
+/* =========================================================================
+ * Graphic styles: another look, the same drawing
+ * =========================================================================
+ * A style changes how the card looks - weights, radii, fills and a few
+ * symbols - and never moves anything: every layout draws the same geometry in
+ * every style, so labels, hit areas and the overlap rules hold alike. The
+ * card wears its style as `data-hpfc-style` on its host, and CARD_STYLES
+ * overrides the class rules under it. A style never sets a colour the Home
+ * Assistant theme provides, so light and dark keep their contrast. `classic`
+ * is the look the card always had; it is the default and is never written.
+ */
+const CARD_STYLES_LIST = ["classic", "technical", "soft"];
+
+/** The style a configuration names, or `classic`. */
+function styleOf(config) {
+  return config && CARD_STYLES_LIST.includes(config.style) ? config.style : "classic";
+}
+
+/** The corner radius of a panel and of a storage tank, by style. */
+function panelRadius(style) {
+  return style === "technical" ? 3 : style === "soft" ? 22 : 16;
+}
+function tankRadius(style, radius) {
+  return style === "technical" ? 5 : style === "soft" ? radius + 8 : radius;
+}
+
 /**
  * A temperature reading in Celsius - the scale the colour ramp and the card's
  * own °C rules work in, whatever unit the sensor reports. A plant in °F would
@@ -1406,7 +1432,7 @@ function drawPanel(scene, box, title, options) {
       y: box.y,
       width: box.w,
       height: box.h,
-      rx: 16,
+      rx: panelRadius(styleOf(scene.config)),
       class: "hpfc-panel",
     })
   );
@@ -3707,6 +3733,58 @@ function drawBurner(scene, unit, cx, pellets, running) {
   return burner;
 }
 
+/**
+ * What a style adds to a symbol, inside the symbol's own box and without a
+ * word: the heat pump's housing and the storage tank. `classic` adds nothing.
+ * The marks carry no class the overlap rules read, and they stay inside the
+ * outline, so every rule holds as it does for classic.
+ */
+function drawHousingMark(scene, unit) {
+  const style = styleOf(scene.config);
+  if (style === "classic") return null;
+  const group = svgEl("g", { class: `hpfc-housing-mark hpfc-symbol-${style}` });
+  if (style === "technical") {
+    // the enclosure's inner frame
+    group.appendChild(
+      svgEl("rect", { x: unit.x + 4, y: unit.y + 4, width: unit.w - 8, height: unit.h - 8, rx: 1, class: "hpfc-mark-frame" })
+    );
+  } else if (style === "soft") {
+    // a strip of light down the left of the cabinet
+    group.appendChild(
+      svgEl("rect", { x: unit.x + 6, y: unit.y + 8, width: 7, height: unit.h - 16, rx: 3.5, class: "hpfc-mark-light" })
+    );
+  }
+  return group;
+}
+
+/** The storage tank's mark, by style: level ticks, or a band of light. */
+function drawTankMark(scene, tank) {
+  const style = styleOf(scene.config);
+  if (style === "classic") return null;
+  const group = svgEl("g", { class: `hpfc-tank-mark hpfc-symbol-${style}` });
+  // a slim vessel has no room for a mark
+  if (tank.w < 30) return group;
+  if (style === "technical") {
+    for (const share of [0.25, 0.5, 0.75]) {
+      const y = tank.y + tank.h * share;
+      group.appendChild(svgEl("line", { x1: tank.x + 6, x2: tank.x + 12, y1: y, y2: y, class: "hpfc-mark-line" }));
+    }
+  } else if (style === "soft") {
+    const radius = tankRadius(style, 26);
+    group.appendChild(
+      svgEl("rect", {
+        x: tank.x + 5,
+        y: tank.y + radius * 0.7,
+        width: 5,
+        height: tank.h - radius * 1.4,
+        rx: 2.5,
+        class: "hpfc-mark-light",
+      })
+    );
+  }
+  return group;
+}
+
 function drawHeatPump(scene, box, cfg) {
   const texts = textsFor(scene.hass());
   // The refrigerant circuit sits below the mode chip; everything above keeps its place.
@@ -3751,6 +3829,8 @@ function drawHeatPump(scene, box, cfg) {
       );
     }
   }
+  const housingMark = drawHousingMark(scene, unit);
+  if (housingMark) group.appendChild(housingMark);
   const fanCenter = { x: unit.x + unit.w / 2, y: unit.y + 32 };
   let fan = null;
   if (kind === "boiler" || kind === "pellet") {
@@ -4343,7 +4423,10 @@ function drawTank(scene, box, cfg, options) {
     class: `hpfc-node hpfc-tank${exchanger ? " hpfc-exchanger" : ""}${zoned ? " hpfc-combined" : ""}`,
   });
   scene.root.appendChild(group);
-  const radius = exchanger ? 9 : opts.radius === undefined ? 26 : opts.radius;
+  const radius = tankRadius(
+    styleOf(scene.config),
+    exchanger ? 9 : opts.radius === undefined ? 26 : opts.radius
+  );
 
   const titleHeight = opts.title ? (opts.subtitle ? 44 : 26) : 0;
   const tank = { x: box.x, y: box.y + titleHeight, w: box.w, h: box.h - titleHeight };
@@ -4430,6 +4513,8 @@ function drawTank(scene, box, cfg, options) {
       class: "hpfc-tank-outline",
     })
   );
+  const tankMark = drawTankMark(scene, tank);
+  if (tankMark) group.appendChild(tankMark);
   if (bodies) {
     group.appendChild(
       svgEl("line", {
@@ -6642,6 +6727,7 @@ function normalizeConfig(raw) {
     type: raw.type,
     title: raw.title,
     layout,
+    style: styleOf(raw),
     dense: Boolean(preset.dense),
     animation: raw.animation !== false,
     flow_speed: Number.isFinite(Number(raw.flow_speed)) ? clamp(Number(raw.flow_speed), 0.1, 5) : 1,
@@ -9890,6 +9976,53 @@ svg.hpfc-passive .hpfc-circuit.hpfc-cooling .hpfc-wave { animation-duration: 5.6
 .hpfc-component-state { font-size: 9px; font-weight: 600; fill: var(--hpfc-text); }
 .hpfc-valve.hpfc-running .hpfc-valve-body { fill: var(--info-color, #39b0e5); }
 
+/* graphic styles -------------------------------------------------------- */
+/* technical: a schematic. Hairlines, edges, nothing filled in. Only weights
+   and the card's own greys change; every colour the theme gives stays. */
+:host([data-hpfc-style="technical"]) .hpfc-panel {
+  stroke-width: 0.8;
+  stroke-linejoin: miter;
+  fill: rgba(127, 127, 127, 0);
+}
+:host([data-hpfc-style="technical"]) .hpfc-pipe {
+  stroke-width: 6;
+  stroke-linecap: butt;
+  stroke-linejoin: miter;
+}
+:host([data-hpfc-style="technical"]) .hpfc-dots { stroke-width: 2.6; }
+:host([data-hpfc-style="technical"]) .hpfc-energy .hpfc-pipe { stroke-width: 4; }
+:host([data-hpfc-style="technical"]) .hpfc-tank-outline { stroke-width: 1; }
+:host([data-hpfc-style="technical"]) .hpfc-hp-body { stroke-width: 1.2; }
+:host([data-hpfc-style="technical"]) .hpfc-grille { stroke-width: 1; stroke-dasharray: 4 3; opacity: 0.9; }
+:host([data-hpfc-style="technical"]) .hpfc-fan-ring,
+:host([data-hpfc-style="technical"]) .hpfc-pump-body { stroke-width: 1; }
+:host([data-hpfc-style="technical"]) .hpfc-zoom { border-radius: 4px; }
+
+/* soft: a model. Generous corners, fuller fills, a quiet shadow under the
+   vessels and a softer stream in the pipes. Nothing that moves carries a
+   shadow, so the animation stays cheap. */
+:host([data-hpfc-style="soft"]) .hpfc-panel {
+  stroke-width: 1.25;
+  stroke-linejoin: round;
+  fill: rgba(127, 127, 127, 0.2);
+}
+:host([data-hpfc-style="soft"]) .hpfc-pipe { stroke-width: 9; opacity: 0.92; }
+:host([data-hpfc-style="soft"]) .hpfc-dots { stroke-width: 4.6; }
+:host([data-hpfc-style="soft"]) .hpfc-tank-outline,
+:host([data-hpfc-style="soft"]) .hpfc-hp-body {
+  filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.12));
+}
+:host([data-hpfc-style="soft"]) .hpfc-tank-outline { stroke-width: 1.75; }
+:host([data-hpfc-style="soft"]) .hpfc-hp-body { stroke-width: 1.25; fill: rgba(127, 127, 127, 0.2); }
+:host([data-hpfc-style="soft"]) .hpfc-grille { stroke-width: 2.25; }
+:host([data-hpfc-style="soft"]) .hpfc-zoom { border-radius: 10px; }
+
+/* what a style adds to a symbol: a frame in the housing's own line, light
+   on the tank's fill, and light on the cabinet */
+.hpfc-mark-frame { fill: none; stroke: var(--hpfc-stroke); stroke-width: 0.8; opacity: 0.9; }
+.hpfc-mark-line { stroke: #ffffff; stroke-opacity: 0.6; stroke-width: 1; }
+.hpfc-mark-light { fill: #ffffff; fill-opacity: 0.34; }
+
 /* Out of view, everything stands still; the timeline resumes where it was. */
 .hpfc-offscreen, .hpfc-offscreen * { animation-play-state: paused !important; }
 
@@ -10067,6 +10200,9 @@ class HeatpumpFlowCard extends HTMLElement {
     }
     const root = this.shadowRoot;
     root.innerHTML = "";
+    // the style is worn on the host: the stylesheet overrides under it, and
+    // the zoomed copy inside the card inherits it
+    this.setAttribute("data-hpfc-style", styleOf(this._config));
     const style = document.createElement("style");
     style.textContent = CARD_STYLES;
     root.appendChild(style);
@@ -10621,6 +10757,11 @@ const EDITOR_TEXTS = {
     timeline_on: "A strip under the plant: what it did minute by minute - heating, hot water, defrost, cooling or standby - kept in this browser while the dashboard is open.",
     flow_speed: "Flow speed",
     electrics_style: "Energy bus style",
+    style: "Graphic style",
+    styles_hint: "Changes how the card looks — line weights, corners, fills and two symbols. Nothing moves.",
+    styles_classic: "Classic",
+    styles_technical: "Technical",
+    styles_soft: "Soft",
     style_tiles: "Tiles (classic)",
     flow_threshold: "Power flow deadband (W)",
     style_flow: "Round nodes on a line",
@@ -10790,6 +10931,11 @@ const EDITOR_TEXTS = {
     timeline_on: "Ein Streifen unter der Anlage: was sie Minute für Minute tat – Heizen, Warmwasser, Abtauen, Kühlen oder Bereitschaft –, in diesem Browser festgehalten, solange das Dashboard offen ist.",
     flow_speed: "Fließgeschwindigkeit",
     electrics_style: "Stil des Strombusses",
+    style: "Grafikstil",
+    styles_hint: "Ändert, wie die Karte aussieht – Linienstärken, Ecken, Füllungen und zwei Symbole. Nichts verschiebt sich.",
+    styles_classic: "Klassisch",
+    styles_technical: "Technisch",
+    styles_soft: "Sanft",
     style_tiles: "Kacheln (klassisch)",
     flow_threshold: "Totzone für Leistungsflüsse (W)",
     style_flow: "Runde Knoten auf einer Linie",
@@ -10959,6 +11105,11 @@ const EDITOR_TEXTS = {
     timeline_on: "Une bande sous l'installation : ce qu'elle a fait minute par minute – chauffage, eau chaude, dégivrage, refroidissement ou veille –, gardée dans ce navigateur tant que le tableau de bord est ouvert.",
     flow_speed: "Vitesse du flux",
     electrics_style: "Style du bus d'énergie",
+    style: "Style graphique",
+    styles_hint: "Change l'apparence de la carte — épaisseurs des traits, angles, remplissages et deux symboles. Rien ne bouge.",
+    styles_classic: "Classique",
+    styles_technical: "Technique",
+    styles_soft: "Douce",
     style_tiles: "Tuiles (classique)",
     flow_threshold: "Zone morte du flux (W)",
     style_flow: "Nœuds ronds sur une ligne",
@@ -11128,6 +11279,11 @@ const EDITOR_TEXTS = {
     timeline_on: "Una striscia sotto l'impianto: cosa ha fatto minuto per minuto – riscaldamento, acqua calda, sbrinamento, raffrescamento o standby –, tenuta in questo browser finché il pannello è aperto.",
     flow_speed: "Velocità del flusso",
     electrics_style: "Stile del bus energetico",
+    style: "Stile grafico",
+    styles_hint: "Cambia l'aspetto della carta — spessori delle linee, angoli, riempimenti e due simboli. Nulla si sposta.",
+    styles_classic: "Classico",
+    styles_technical: "Tecnico",
+    styles_soft: "Morbido",
     style_tiles: "Riquadri (classico)",
     flow_threshold: "Zona morta del flusso (W)",
     style_flow: "Nodi rotondi su una linea",
@@ -11297,6 +11453,11 @@ const EDITOR_TEXTS = {
     timeline_on: "Een strook onder de installatie: wat hij minuut voor minuut deed – verwarmen, warm water, ontdooien, koelen of stand-by –, in deze browser bewaard zolang het dashboard open is.",
     flow_speed: "Stroomsnelheid",
     electrics_style: "Stijl van de energiebus",
+    style: "Grafische stijl",
+    styles_hint: "Verandert hoe de kaart eruitziet — lijndikten, hoeken, vullingen en twee symbolen. Niets verschuift.",
+    styles_classic: "Klassiek",
+    styles_technical: "Technisch",
+    styles_soft: "Zacht",
     style_tiles: "Tegels (klassiek)",
     flow_threshold: "Dode zone van de stroom (W)",
     style_flow: "Ronde knooppunten op een lijn",
@@ -11466,6 +11627,11 @@ const EDITOR_TEXTS = {
     timeline_on: "Pasek pod instalacją: co robiła minuta po minucie – ogrzewanie, ciepła woda, odmrażanie, chłodzenie czy czuwanie –, przechowywany w tej przeglądarce, dopóki pulpit jest otwarty.",
     flow_speed: "Prędkość przepływu",
     electrics_style: "Styl magistrali energetycznej",
+    style: "Styl graficzny",
+    styles_hint: "Zmienia wygląd karty — grubość linii, narożniki, wypełnienia i dwa symbole. Nic się nie przesuwa.",
+    styles_classic: "Klasyczny",
+    styles_technical: "Techniczny",
+    styles_soft: "Miękki",
     style_tiles: "Kafelki (klasycznie)",
     flow_threshold: "Strefa martwa przepływu (W)",
     style_flow: "Okrągłe węzły na linii",
@@ -11638,6 +11804,11 @@ const EDITOR_TEXTS = {
     timeline_on: "Pruh pod zařízením: co dělalo minutu po minutě — topení, teplá voda, odmrazování, chlazení nebo pohotovost — ukládané v tomto prohlížeči, dokud je panel otevřený.",
     flow_speed: "Rychlost toku",
     electrics_style: "Styl energetické sběrnice",
+    style: "Grafický styl",
+    styles_hint: "Mění, jak karta vypadá — tloušťku čar, rohy, výplně a dva symboly. Nic se neposouvá.",
+    styles_classic: "Klasický",
+    styles_technical: "Technický",
+    styles_soft: "Měkký",
     style_tiles: "Dlaždice (klasické)",
     flow_threshold: "Necitlivost toku výkonu (W)",
     style_flow: "Kulaté uzly na lince",
@@ -12320,6 +12491,20 @@ class HeatpumpFlowCardEditor extends HTMLElement {
         },
       },
       {
+        name: "style",
+        selector: {
+          select: {
+            mode: "dropdown",
+            options: [
+              { value: "classic", label: texts.styles_classic },
+              { value: "technical", label: texts.styles_technical },
+              { value: "soft", label: texts.styles_soft },
+            ],
+          },
+        },
+        description: texts.styles_hint,
+      },
+      {
         name: "",
         type: "grid",
         schema: [
@@ -12448,6 +12633,7 @@ class HeatpumpFlowCardEditor extends HTMLElement {
       title: config.title || "",
       preset: chosen,
       layout,
+      style: styleOf(config),
       animation: config.animation !== false,
       temperature_colors: config.temperature_colors !== false,
       controls: config.controls !== false,
@@ -12570,6 +12756,7 @@ class HeatpumpFlowCardEditor extends HTMLElement {
       "title",
       "preset",
       "layout",
+      "style",
       "animation",
       "temperature_colors",
       "controls",
@@ -12594,6 +12781,8 @@ class HeatpumpFlowCardEditor extends HTMLElement {
     const found = data.preset && PRESETS[data.preset] && this._hass ? resolvePreset(data.preset, this._hass) : null;
     if (data.title) config.title = data.title;
     config.layout = data.layout || "dual";
+    // the classic look is the default and is never written down
+    if (data.style && data.style !== "classic") config.style = data.style;
     if (data.animation === false) config.animation = false;
     if (data.temperature_colors === false) config.temperature_colors = false;
     if (data.controls === false) config.controls = false;

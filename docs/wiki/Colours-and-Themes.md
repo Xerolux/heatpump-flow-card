@@ -74,6 +74,32 @@ my_theme:
   hpfc-panel-color: "rgba(56,189,248,0.08)"
 ```
 
+## Graphic styles
+
+```yaml
+style: technical   # or soft; classic is the default
+```
+
+A style changes how the card looks and never moves anything: every layout
+draws the same geometry in every style, in every language and theme. A style
+never sets a colour your theme provides, so light and dark keep their
+contrast; it changes line weights, corners, fills and two symbols — the heat
+pump's housing and the storage tank.
+
+| Style | Panels | Pipes | Housing | Storage tank |
+| --- | --- | --- | --- | --- |
+| `classic` | 1 px stroke, faint fill | 8 px, round | rounded cabinet, grille | as always |
+| `technical` | hairline outline, no fill, sharp corners | 6 px, square caps, small dots | inner frame, dashed grille | flat-capped, level ticks |
+| `soft` | 1.25 px stroke, fuller fill, generous corners | 9 px, brighter dots | strip of light | band of light |
+
+Text keeps its width in every style — same font, same size, same spacing —
+so nothing that reads well in one style collides in another. Choose the style
+in the visual editor under the layout; `classic` is never written to the YAML.
+
+![Technical style](https://raw.githubusercontent.com/Xerolux/heatpump-flow-card/main/docs/images/dual-technical.png)
+
+![Soft style](https://raw.githubusercontent.com/Xerolux/heatpump-flow-card/main/docs/images/dual-soft.png)
+
 ## Dark mode
 
 ![Dark theme](https://raw.githubusercontent.com/Xerolux/heatpump-flow-card/main/docs/images/dual-dark.png)
