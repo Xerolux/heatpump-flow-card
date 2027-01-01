@@ -26,6 +26,8 @@ dhw:
   name: Hot water
   # drinking water heated on demand by the station, from the storage's top zone
   type: station
+  # Feedback for the two charging zones of the combined storage (#81).
+  changeover_valve: sensor.heating_hot_water_valve_web
   temp: sensor.dhw_temp_top
   top: sensor.dhw_temp_top
   bottom: sensor.dhw_temp_bottom

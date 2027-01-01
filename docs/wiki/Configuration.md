@@ -263,12 +263,18 @@ dhw:
   top: sensor.dhw_top
 ```
 
-The heat pump charges into the top zone; the heating circuits draw from below
-the line, so the distributor leaves the tank there. The hot-water panel has no
+With the actual heating/hot-water valve configured as `dhw.changeover_valve`,
+the heat pump's common supply divides into two charging routes (#81): heating
+below the plate, hot water above it. At standby or with unknown valve feedback
+neither route animates. Without that field the original single-inlet schematic
+remains; the card does not invent a second port. The heating circuits draw from
+below the line, so the distributor leaves the tank there. The hot-water panel has no
 tank of its own here — it shows a tap on the one pipe that carries the hot
 water out of the zone, moving while someone draws or the circulation runs. A
 fresh-water station on the storage (`type: station`) keeps its exchanger in the
 panel and gets its loop back into the zone, as does a hot-water `circulation`.
+The station loop follows its pump, flow rate or circulation feedback independently
+of the heat pump's charging valve; a hot-water charge is not a tap draw.
 The tank grows for its zones: never below 330 units, 400 where the hot-water
 zone carries three layers. An element of either zone takes a band at the
 zone's bottom and the pills keep the room above it; where they would not fit

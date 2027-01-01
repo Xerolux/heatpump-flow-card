@@ -556,8 +556,8 @@ window.previewConfigs["dhw-from-heatpump"] = {
 };
 
 // A combined (layered) storage (#64): one tank whose top zone holds the hot
-// water and whose lower zone is the heating buffer - the heat pump charges
-// the top, the circuits draw from below the line, and the hot-water panel
+// water and whose lower zone is the heating buffer - the valve selects the
+// charging zone, the circuits draw below the line, and the hot-water panel
 // shows what leaves the zone.
 window.previewConfigs["combined-storage"] = {
   type: "custom:heatpump-flow-card",
@@ -582,6 +582,7 @@ window.previewConfigs["combined-storage"] = {
     target_temp: "number.dhw_setpoint",
     pump: "binary_sensor.dhw_pump",
     flow_rate: "sensor.dhw_flow_rate",
+    changeover_valve: "sensor.demo_valve_heating",
   },
   circuits: [radiators, underfloor],
 };
@@ -643,7 +644,7 @@ window.previewConfigs["cooling-buffer"] = {
   title: "A cooling buffer beside the combined storage",
   heatpump: { ...heatpump, status: "sensor.hp_active_mode" },
   buffer: { ...window.previewConfigs["combined-storage"].buffer, heater: undefined, heater_power: undefined },
-  dhw: { ...window.previewConfigs["combined-storage"].dhw, flow_rate: undefined },
+  dhw: { ...window.previewConfigs["combined-storage"].dhw, flow_rate: undefined, changeover_valve: "sensor.demo_valve_water" },
   cooling_buffer: { top: "sensor.cold_buffer_top", bottom: "sensor.cold_buffer_bottom" },
   circuits: [
     {

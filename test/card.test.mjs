@@ -9356,3 +9356,136 @@ test("unavailable cold temperature is neutral and idle branches do not borrow ho
     assert.deepEqual(item.active.stopped, [false, false, true, true], "unknown temperature does not suppress valid charge feedback");
   }
 });
+
+test("combined storage routes charging below or above the plate independently of station draw (#81)", async () => {
+  const results = await page.evaluate(({ plant, states }) => {
+    const results = [];
+    for (const layout of ["dhw-dual", "narrow", "full"]) for (const style of ["classic", "technical", "soft"]) for (const cold of [false, true]) {
+      const card = document.createElement("heatpump-flow-card");
+      card.setConfig({ ...plant, layout, style, pv: false, solar: false,
+        heatpump: { ...plant.heatpump, status: "sensor.hp_active_mode" },
+        buffer: { ...plant.buffer, combined: true },
+        dhw: { ...plant.dhw, type: "station", changeover_valve: "sensor.diverter", pump: "binary_sensor.station", flow_rate: "sensor.station_flow" },
+        cooling_buffer: cold ? { temp: "sensor.cold_buffer_top" } : false,
+      });
+      document.body.appendChild(card);
+      const hass = window.makeHass("de");
+      const state = (state) => ({ state, attributes: {} });
+      const read = (mode, compressor, valve, pump, flow) => {
+        hass.states = { ...hass.states, ...states,
+          "sensor.hp_active_mode": state(mode), "binary_sensor.compressor": state(compressor),
+          "binary_sensor.hp_cooling": state(mode === "Cooling" ? "on" : "off"),
+          "sensor.diverter": state(valve), "binary_sensor.station": state(pump),
+          "sensor.station_flow": state(flow),
+        };
+        card.hass = { ...hass };
+        const root = card.shadowRoot;
+        const part = name => root.querySelector(`.hpfc-pipe-group[data-part="${name}"]`);
+        const flowing = name => part(name) ? !part(name).classList.contains("hpfc-stopped") : null;
+        const path = name => part(name)?.querySelector(".hpfc-pipe");
+        const end = name => path(name)?.getPointAtLength(path(name).getTotalLength());
+        const start = name => path(name)?.getPointAtLength(0);
+        const point = p => p && [p.x, p.y];
+        const common = cold ? "flow-hp-hot" : "flow-hp";
+        const junction = end(common);
+        const samples = name => {
+          const p = path(name);
+          if (!p || !junction) return [];
+          const points = [];
+          for (let d = 0; d < p.getTotalLength(); d += 2) {
+            const point = p.getPointAtLength(d);
+            if (Math.hypot(point.x - junction.x, point.y - junction.y) > 12) points.push(point);
+          }
+          return points;
+        };
+        const paths = [common, "flow-hp-heating-zone", "flow-hp-dhw-zone"].map(samples);
+        const separate = paths.every((a, i) => paths.slice(i + 1).every(b =>
+          a.every(x => b.every(y => Math.hypot(x.x - y.x, x.y - y.y) > 2))));
+        const line = root.querySelector(".hpfc-zone-line").getBBox().y;
+        return { common: flowing(common), heating: flowing("flow-hp-heating-zone"), separate,
+          water: flowing("flow-hp-dhw-zone"), cold: flowing("flow-hp-cold"), station: flowing("flow-dhw"),
+          line, upper: point(end("flow-hp-dhw-zone")), lower: point(end("flow-hp-heating-zone")),
+          junction: [point(end(common)), point(start("flow-hp-dhw-zone")), point(start("flow-hp-heating-zone"))],
+          valve: Boolean(root.querySelector(".hpfc-diverter")), stationReturn: flowing("return-dhw"),
+        };
+      };
+      results.push({ layout, style, cold,
+        heat: read("Heating", "on", "Heizen", "off", "0"),
+        water: read("Hot water", "on", "Warmwasser", "off", "0"),
+        draw: read("Heating", "on", "Heizen", "on", "8"),
+        standby: read("Standby", "off", "Warmwasser", "off", "0"),
+        conflictingStandby: read("Standby", "on", "Warmwasser", "off", "0"),
+        idleDraw: read("Standby", "off", "Warmwasser", "on", "8"),
+        unknown: read("Heating", "on", "unavailable", "off", "0"),
+        defrost: read("Defrosting", "on", "Heizen", "off", "0"),
+        cooling: read("Cooling", "on", "Heizen", "off", "0"),
+      });
+      card.remove();
+    }
+    return results;
+  }, { plant: COOLING_PLANT, states: COOLING_STATES });
+  for (const result of results) {
+    const why = `${result.layout}/${result.style}/${result.cold}`;
+    const { heat, water, draw, standby, conflictingStandby, idleDraw, unknown, defrost, cooling } = result;
+    assert.ok(heat.valve && heat.upper && heat.lower && heat.separate, why);
+    assert.ok(heat.upper[1] < heat.line && heat.lower[1] > heat.line, why);
+    assert.equal(heat.upper[0], heat.lower[0], why);
+    assert.deepEqual(heat.junction, [heat.junction[0], heat.junction[0], heat.junction[0]], why);
+    const activity = row => [row.common, row.heating, row.water, row.station];
+    assert.deepEqual(activity(heat), [true, true, false, false], why);
+    assert.deepEqual(activity(water), [true, false, true, false], why);
+    assert.deepEqual(activity(draw), [true, true, false, true], why);
+    assert.deepEqual(activity(standby), [false, false, false, false], why);
+    assert.deepEqual(activity(conflictingStandby), [false, false, false, false], why);
+    assert.deepEqual(activity(idleDraw), [false, false, false, true], why);
+    assert.deepEqual(activity(unknown), [true, false, false, false], why);
+    assert.equal(defrost.heating, false, why);
+    assert.equal(defrost.water, false, why);
+    if (result.cold) {
+      assert.deepEqual(activity(cooling), [false, false, false, false], why);
+      assert.equal(cooling.cold, true, why);
+    }
+    if (result.layout !== "narrow") {
+      assert.equal(draw.stationReturn, true, why);
+      assert.equal(water.stationReturn, false, why);
+    }
+  }
+  assert.deepEqual(pageErrors, []);
+});
+
+test("combined charging uses configured binary polarity and preserves the unconfigured single-port schematic (#81)", async () => {
+  const cases = await page.evaluate(({ plant, states }) => {
+    const cases = [];
+    for (const layout of ["dhw-dual", "narrow"]) for (const invert of [false, true, null]) {
+      const card = document.createElement("heatpump-flow-card");
+      card.setConfig({ ...plant, layout, pv: false, solar: false, cooling_buffer: false,
+        buffer: { ...plant.buffer, combined: true },
+        dhw: { ...plant.dhw, type: "station", changeover_valve: invert === null ? undefined : { entity: "binary_sensor.test_diverter", invert } },
+      });
+      document.body.appendChild(card);
+      const hass = window.makeHass("en");
+      const read = state => {
+        hass.states = { ...hass.states, ...states,
+          "binary_sensor.compressor": { state: "on", attributes: {} },
+          "binary_sensor.test_diverter": { state, attributes: {} },
+        };
+        card.hass = { ...hass };
+        const root = card.shadowRoot;
+        const flow = name => {
+          const g = root.querySelector(`.hpfc-pipe-group[data-part="${name}"]`);
+          return g ? !g.classList.contains("hpfc-stopped") : null;
+        };
+        return [flow("flow-hp-heating-zone"), flow("flow-hp-dhw-zone")];
+      };
+      cases.push({ invert, on: read("on"), off: read("off"), unknown: read("unknown") });
+      card.remove();
+    }
+    return cases;
+  }, { plant: COOLING_PLANT, states: COOLING_STATES });
+  for (const { invert, on, off, unknown } of cases) {
+    assert.deepEqual(on, invert === null ? [null, null] : [invert, !invert]);
+    assert.deepEqual(off, invert === null ? [null, null] : [!invert, invert]);
+    assert.deepEqual(unknown, invert === null ? [null, null] : [false, false]);
+  }
+  assert.deepEqual(pageErrors, []);
+});

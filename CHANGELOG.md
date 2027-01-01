@@ -19,6 +19,23 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 Versions whose heading is not a link were never tagged on their own; their
 changes shipped with the next tagged release.
 
+## [1.33.2] - 2027-01-02
+
+Combined storage with a heating/hot-water changeover valve now shows its two charging routes.
+
+### ⚠️ Upgrade notes
+
+- **No new configuration field.** Existing `dhw.changeover_valve` feedback selects the two branches. Without that field the previous single-inlet schematic remains. For a fresh-water station in a combined storage, use pump, flow-rate or circulation feedback to show draw independently.
+
+### 🐛 Bugfixes
+
+- **Correct combined-storage charging (#81).** A common primary supply branches at the valve: heating below the dividing plate, DHW above it. Standby and unknown valve feedback do not animate either branch. The separate station loop no longer animates just because the heat pump charges the tank.
+- **Wide and narrow layouts.** The new supply branches also preserve separate cold-buffer charging and heating-circuit distribution; existing return routing, data and controls are unchanged.
+
+### ❤️ Thanks
+
+- **@dipumann** for the detailed report and the reference hydraulic diagram.
+
 ## [1.33.1] - 2026-12-29
 
 The tall heat-pump panel now starts beside the top of a combined heating storage with a separate cooling buffer, leaving more room for the rest of the dashboard.
@@ -1423,3 +1440,5 @@ controller that reports to Home Assistant
 [1.6.0]: https://github.com/Xerolux/heatpump-flow-card/compare/v1.3.1...v1.6.0
 [1.3.1]: https://github.com/Xerolux/heatpump-flow-card/compare/v1.3.0...v1.3.1
 [1.3.0]: https://github.com/Xerolux/heatpump-flow-card/releases/tag/v1.3.0
+
+[1.33.2]: https://github.com/Xerolux/heatpump-flow-card/compare/v1.33.1...v1.33.2

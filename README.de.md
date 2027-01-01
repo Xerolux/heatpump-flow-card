@@ -532,9 +532,11 @@ die Heizkreise direkt.
 Warmwasser hält und dessen untere Zone der Heizpuffer ist (#64). Der Tank wird
 mit zwei Zonen und einer gestrichelten Linie dazwischen gezeichnet – die
 Schichtsensoren des `dhw`-Abschnitts sind die Pillen der oberen Zone, die des
-Puffers die der unteren. Die Wärmepumpe lädt oben, die Heizkreise ziehen unter
-der Linie, und das Warmwasser-Panel zeigt einen Hahn an einem Rohr aus der Zone
-statt eines eigenen Tanks. Ein Heizstab in einer der Zonen nimmt ein Band am
+Puffers die der unteren. Mit `dhw.changeover_valve` verzweigt der Vorlauf in
+die obere Warmwasserzone oder die untere Heizzone (#81). Nur der bestätigte
+Ladepfad bewegt sich. Ohne konfiguriertes Ventil bleibt das ursprüngliche Schema
+mit einem Einlass. Die Heizkreise ziehen unter der Linie; Hahn oder
+Frischwasserstation sind separat mit der oberen Zone verbunden. Ein Heizstab in einer der Zonen nimmt ein Band am
 Grund der Zone.
 
 ### `dhw`

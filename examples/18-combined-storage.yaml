@@ -1,6 +1,6 @@
 # A combined (layered) storage: one tank whose top zone holds the hot water
-# and whose lower zone is the heating buffer (#64). The heat pump charges the
-# top, the heating circuits draw from below the line, and the hot-water panel
+# and whose lower zone is the heating buffer (#64). The changeover valve
+# selects the charging zone (#81), the circuits draw below the line, and the hot-water panel
 # shows what leaves the zone - a tap instead of a tank.
 #
 #   buffer.combined: true   draws the buffer as two zones. The `dhw` section
@@ -23,8 +23,6 @@ heatpump:
   flow_temp: sensor.hp_flow_temperature
   return_temp: sensor.hp_return_temperature
   outside_temp: sensor.outside_temperature
-  # The valve that routes the heat pump to the zone or the circuits (#58)
-  changeover_valve: sensor.changeover_valve
 
 buffer:
   name: Combined storage 750 l
@@ -39,6 +37,8 @@ buffer:
 
 dhw:
   name: Hot water
+  # The actual heating/hot-water changeover feedback, not a command.
+  changeover_valve: sensor.changeover_valve
   entity: water_heater.hot_water
   temp: sensor.dhw_temperature
   top: sensor.dhw_top            # the hot-water zone's layers

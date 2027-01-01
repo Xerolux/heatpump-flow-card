@@ -134,7 +134,7 @@ const detect = () => {
   const say = (atom) => `${atom.kind} "${atom.text || atom.title || atom.owner}"${atom.title ? ` (${atom.title.slice(0, 24)})` : ""}`;
   const hits = [];
   const plate = new Set(["badge", "pill", "chip", "status chip", "aux plate", "device plate"]);
-  const icon = new Set(["pump", "valve", "status dot", "heat wave"]);
+  const icon = new Set(["pump", "valve", "diverter", "status dot", "heat wave"]);
   for (let i = 0; i < list.length; i++) {
     for (let j = i + 1; j < list.length; j++) {
       const a = list[i];
@@ -311,6 +311,19 @@ const stressConfig = (name) => {
     };
     return config;
   }
+  // #81: both primary charging paths and the separate station, with flow
+  // and return badges, on the wide and narrow layouts.
+  if (name === "combined-valve-wide" || name === "combined-valve-narrow" || name === "combined-valve-cooling") {
+    const config = copy(c[name === "combined-valve-cooling" ? "cooling-buffer" : "combined-storage"]);
+    config.layout = name === "combined-valve-narrow" ? "narrow" : "full";
+    config.pv = false;
+    config.solar = false;
+    config.dhw.type = "station";
+    config.dhw.changeover_valve = "sensor.combined_valve";
+    config.dhw.flow_rate = "sensor.dhw_flow_rate";
+    config.heatpump.flow_rate = "sensor.hp_flow_rate";
+    return config;
+  }
   // a cooling buffer under a combined storage (#74) on the one-column scene,
   // with the heat pump cooling into it and long names all round
   if (name === "cooling-buffer-narrow") {
@@ -457,6 +470,9 @@ const STRESS = [
   "dhw-layers-narrow",
   "dhw-direct",
   "combined-narrow",
+  "combined-valve-wide",
+  "combined-valve-narrow",
+  "combined-valve-cooling",
   "cooling-buffer-narrow",
   "cooling-buffer-full-status",
   "dhw-station-everything",
@@ -467,6 +483,9 @@ const STRESS = [
 
 /* Readings the stress configurations name that the demo does not have. */
 const STRESS_STATES = {
+  "sensor.combined_valve": { state: "Heizen", attributes: {} },
+  "sensor.dhw_flow_rate": { state: "8.5", attributes: { unit_of_measurement: "l/min" } },
+  "sensor.hp_flow_rate": { state: "18.5", attributes: { unit_of_measurement: "l/min" } },
   "sensor.dhw_charge": { state: "64", attributes: { unit_of_measurement: "%" } },
   "sensor.dhw_middle_temperature": { state: "46", attributes: { unit_of_measurement: "°C" } },
   "switch.tank_heater": { state: "on", attributes: {} },
