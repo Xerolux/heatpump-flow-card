@@ -19,6 +19,22 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 Versions whose heading is not a link were never tagged on their own; their
 changes shipped with the next tagged release.
 
+## [1.33.3] - 2027-01-02
+
+Recognize the iDM Web changeover valve's DHW priority feedback from the field retest of #81.
+
+### ⚠️ Upgrade notes
+
+- **No configuration changes.** Existing `dhw.changeover_valve` bindings keep their meaning. No change to device settings or control.
+
+### 🐛 Bugfixes
+
+- **Warm-water route with iDM `Vorrang` (#81).** Treat this exact valve state as DHW (case-insensitive, ignoring surrounding whitespace). The upper combined-storage charging branch now follows it. Heating, standby, defrost, unknown readings, binary polarity and independent station draw retain their behavior.
+
+### ❤️ Thanks
+
+- **@dipumann** for testing heating and standby on the real Hygienik and reporting the exact DHW valve state.
+
 ## [1.33.2] - 2027-01-02
 
 Combined storage with a heating/hot-water changeover valve now shows its two charging routes.
@@ -1442,3 +1458,5 @@ controller that reports to Home Assistant
 [1.3.0]: https://github.com/Xerolux/heatpump-flow-card/releases/tag/v1.3.0
 
 [1.33.2]: https://github.com/Xerolux/heatpump-flow-card/compare/v1.33.1...v1.33.2
+
+[1.33.3]: https://github.com/Xerolux/heatpump-flow-card/compare/v1.33.2...v1.33.3

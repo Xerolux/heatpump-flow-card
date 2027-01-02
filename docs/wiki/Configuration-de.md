@@ -325,8 +325,8 @@ tatsächlich tut – beim iPump der einzige Hinweis, ein Aktivmodus-Sensor, der
 `hotwater` meldet, solange der Tank lädt; ein Wert mit „Wasser“/“ww“/“dhw“
 zählt als Laden, Heizen/Kühlen/Abtauen/Bereitschaft als nicht (#51)),
 `changeover_valve` (das Umschaltventil, das die Wärmepumpe entweder auf die
-Heizkreise oder auf den Tank schaltet, #58: ein Wert mit „Wasser“/“ww“/“dhw“
-oder ein binäres `on` heißt Warmwasser – solange die Wärmepumpe läuft, lädt
+Heizkreise oder auf den Tank schaltet, #58: ein Wert mit „Wasser“/“ww“/“dhw“,
+der genaue iDM-Web-Ventilwert `Vorrang` oder ein binäres `on` heißt Warmwasser – solange die Wärmepumpe läuft, lädt
 der Tank, und jeder Heizkreis **ohne eigene Pumpe** steht still; ein Kreis mit
 benannter Pumpe zeigt weiter, was sie meldet; ein Heiz- oder Kühlwort oder ein
 binäres `off` heißt, dass der Tank nicht geladen wird; eine Zahl über null

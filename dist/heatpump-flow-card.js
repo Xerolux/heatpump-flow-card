@@ -10,7 +10,7 @@
 (() => {
 "use strict";
 
-const CARD_VERSION = "1.33.2";
+const CARD_VERSION = "1.33.3";
 
 console.info(
   `%c HEATPUMP-FLOW-CARD %c v${CARD_VERSION} `,
@@ -3331,6 +3331,9 @@ function valveOnHotWater(hass, field) {
   if (VALVE_HEATING_WORDS.has(text)) return flip(false);
   const num = Number(text.replace(",", "."));
   if (Number.isFinite(num)) return flip(num > 0);
+  // iDM M63 Web feedback names the DHW priority position "Vorrang" (#81).
+  // Match this physical valve label only; do not broaden generic mode detection.
+  if (text === "vorrang") return true;
   const category = modeCategory(hass, field);
   if (category === "water") return true;
   if (category && category !== "auto") return false;

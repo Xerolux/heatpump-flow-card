@@ -6,6 +6,10 @@ in the repository, and every tagged version has its own
 [release page](https://github.com/Xerolux/heatpump-flow-card/releases) with the
 `heatpump-flow-card.js` bundle attached.
 
+## [1.33.3](https://github.com/Xerolux/heatpump-flow-card/releases/tag/v1.33.3)
+
+Recognize the actual iDM Web valve state `Vorrang` as DHW, so the upper combined-storage inlet animates during charging (#81). No configuration change or generic operating-mode alias.
+
 ## [1.33.2](https://github.com/Xerolux/heatpump-flow-card/releases/tag/v1.33.2)
 
 The configured heating/hot-water changeover valve now routes combined-storage charging into the correct zone (#81), with the fresh-water station loop independent and neither charging branch active in standby. No new configuration field.
