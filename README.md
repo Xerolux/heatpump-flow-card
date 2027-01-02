@@ -514,10 +514,12 @@ drawn on the hot water's lane, its needle following `changeover_valve`.
 `combined: true` is a combined (layered) storage: one tank whose top zone holds
 the hot water and whose lower zone is the heating buffer (#64). The tank is
 drawn with two zones and a dashed line between them — the `dhw` section's layer
-sensors are the top zone's pills, the buffer's the lower zone's. The heat pump
-charges the top, the heating circuits draw from below the line, and the
-hot-water panel shows a tap on a pipe out of the zone instead of a tank of its
-own. An element in either zone takes a band at the zone's bottom.
+sensors are the top zone's pills, the buffer's the lower zone's. With
+`dhw.changeover_valve` the primary supply branches to the upper hot-water zone
+or the lower heating zone (#81); only the confirmed charging route moves.
+Without valve feedback configured, the original single-inlet schematic remains.
+The heating circuits draw from below the line, and the hot-water panel shows
+a tap or station on a separate pipe out of the upper zone. An element in either zone takes a band at the zone's bottom.
 
 ### `dhw`
 

@@ -653,3 +653,7 @@ window.demoStates["binary_sensor.cooling_circuit_pump"] = {
   state: "on",
   attributes: {},
 };
+
+// Separate synthetic feedback for the two combined storage demo scenes (#81).
+window.demoStates["sensor.demo_valve_heating"] = { entity_id: "sensor.demo_valve_heating", state: "Heating", attributes: {} };
+window.demoStates["sensor.demo_valve_water"] = { entity_id: "sensor.demo_valve_water", state: "Hot water", attributes: {} };

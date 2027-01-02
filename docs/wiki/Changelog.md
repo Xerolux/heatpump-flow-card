@@ -6,6 +6,10 @@ in the repository, and every tagged version has its own
 [release page](https://github.com/Xerolux/heatpump-flow-card/releases) with the
 `heatpump-flow-card.js` bundle attached.
 
+## [1.33.2](https://github.com/Xerolux/heatpump-flow-card/releases/tag/v1.33.2)
+
+The configured heating/hot-water changeover valve now routes combined-storage charging into the correct zone (#81), with the fresh-water station loop independent and neither charging branch active in standby. No new configuration field.
+
 ## [1.33.1](https://github.com/Xerolux/heatpump-flow-card/releases/tag/v1.33.1)
 
 Tall heat-pump panels sit closer to the top of the combined storage with a cooling buffer in the wide layout (#74). A separate common return lane keeps the two branches distinct; all readings, controls and charging/distribution decisions are unchanged. No configuration edits needed.

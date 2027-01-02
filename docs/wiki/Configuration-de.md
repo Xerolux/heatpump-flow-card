@@ -272,13 +272,19 @@ dhw:
   top: sensor.dhw_top
 ```
 
-Die Wärmepumpe lädt in die obere Zone; die Heizkreise ziehen unter der Linie,
-der Verteiler verlässt den Tank dort. Das Warmwasser-Panel hat hier keinen
+Ist das tatsächliche Ventil Heizung/Warmwasser als `dhw.changeover_valve`
+konfiguriert, teilt sich der gemeinsame Vorlauf in zwei Ladepfade (#81):
+Heizen unterhalb der Trennplatte, Warmwasser darüber. Im Standby oder bei
+unbekannter Ventilstellung läuft keiner der beiden Ladepfade. Ohne diese
+Angabe bleibt das ursprüngliche Schema mit einem Einlass. Die Heizkreise
+ziehen unter der Linie; der Verteiler verlässt den Tank dort. Das Warmwasser-Panel hat hier keinen
 eigenen Tank – es zeigt einen Hahn an dem einen Rohr, das das Warmwasser aus
 der Zone führt, bewegung, solange Wasser gezapft oder die Zirkulation läuft.
 Eine Frischwasserstation am Speicher (`type: station`) behält ihren
 Wärmetauscher im Panel und bekommt ihre Rückführung in die Zone, ebenso eine
-Warmwasser-`circulation`. Der Tank wächst für seine Zonen: nie unter 330
+Warmwasser-`circulation`. Der Stationskreislauf folgt unabhängig der
+Pumpen-, Durchfluss- oder Zirkulationsrückmeldung; eine Warmwasserladung
+ist keine Zapfung. Der Tank wächst für seine Zonen: nie unter 330
 Einheiten, 400, wo die Warmwasserzone drei Schichten trägt. Ein Heizstab in
 einer der Zonen nimmt ein Band am Grund der Zone, die Pillen den Raum darüber;
 wo sie dort nicht passen, entfällt der Heizstab. `dhw.source` hat nichts zu

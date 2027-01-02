@@ -10,7 +10,7 @@
 (() => {
 "use strict";
 
-const CARD_VERSION = "1.33.1";
+const CARD_VERSION = "1.33.2";
 
 console.info(
   `%c HEATPUMP-FLOW-CARD %c v${CARD_VERSION} `,
@@ -4390,7 +4390,7 @@ function drawDiverterValve(scene, x, y, field, options) {
   });
   scene.root.appendChild(group);
   group.appendChild(svgEl("circle", { cx: 0, cy: 0, r: 9, class: "hpfc-diverter-body" }));
-  group.appendChild(svgEl("path", { d: "M -9 0 H 9 M 0 0 V 9", class: "hpfc-diverter-ports" }));
+  group.appendChild(svgEl("path", { d: opts.split ? "M -9 0 H 0 M 0 -9 V 9" : "M -9 0 H 9 M 0 0 V 9", class: "hpfc-diverter-ports" }));
   const needle = svgEl("path", {
     d: "M -2 0 H 6 M 3.5 -2.5 L 6 0 L 3.5 2.5",
     class: "hpfc-diverter-needle",
@@ -4398,9 +4398,11 @@ function drawDiverterValve(scene, x, y, field, options) {
   group.appendChild(needle);
   if (field && field.entity) {
     scene.add(() => {
-      const onHotWater = routedValveOnHotWater(scene, scene.hass(), field);
+      const onHotWater = opts.route ? opts.route(scene.hass()) : routedValveOnHotWater(scene, scene.hass(), field);
       needle.classList.toggle("hpfc-known", onHotWater !== null);
-      needle.style.transform = onHotWater === false ? `rotate(${opts.upright ? 180 : 90}deg)` : "";
+      needle.style.transform = opts.split
+        ? `rotate(${onHotWater === true ? -90 : 90}deg)`
+        : onHotWater === false ? `rotate(${opts.upright ? 180 : 90}deg)` : "";
     });
   }
   return group;
@@ -6185,6 +6187,14 @@ function drawDhw(scene, box, cfg, options) {
   group.classList.add("hpfc-dhw");
 
   const running = (hass) => {
+    // In a combined storage, the station draws from the upper zone. Its
+    // pump/flow/circulation is independent of the heat pump charging that zone.
+    if (opts.combined && cfg.type === "station") {
+      const rate = numberValue(hass, cfg.flow_rate);
+      return (rate !== null && rate > (cfg.flow_rate.threshold ?? 0.5)) ||
+        Boolean(cfg.pump && cfg.pump.entity && isActive(hass, cfg.pump)) ||
+        Boolean(cfg.circulation && cfg.circulation.entity && isActive(hass, cfg.circulation));
+    }
     // A mode that says off parks the tank, whatever anything else reports.
     if (modeSaysOff(hass, cfg.mode)) return false;
     // A `status` that reports the plant is actually making hot water - the
@@ -7632,6 +7642,46 @@ function combinedZones(box, titleHeight) {
   };
 }
 
+/** A configured valve identifies a combined storage with two charging ports. */
+function routedCombinedStorage(config) {
+  return combinedStorage(config) && Boolean(config.dhw.changeover_valve && config.dhw.changeover_valve.entity);
+}
+
+/**
+ * The two primary supply branches of a stratified combined storage (#81).
+ * The common inlet goes to a three-way valve; one branch enters each zone.
+ * A distinct feed lane prevents overlap with the separate cooling branch
+ * even if the heat pump's port is above both storage ports. The return is
+ * unchanged: the card does not invent a second return or a different sensor.
+ */
+function drawCombinedSupply(scene, { startX, startY, mid, tankX, upperY, lowerY, field, active, part, valveOffset = 40 }) {
+  const branchX = mid + valveOffset;
+  const feedX = mid + 12;
+  const junctionY = clamp(startY, upperY + 20, lowerY - 20);
+  const valve = scene.config.dhw.changeover_valve;
+  const route = (hass) => {
+    if (!active(hass) || heatPumpMode(hass, scene.config.heatpump) === "defrost") return null;
+    return routedValveOnHotWater(scene, hass, valve);
+  };
+  const points = [[startX, startY], [feedX, startY]];
+  if (junctionY !== startY) points.push([feedX, junctionY]);
+  points.push([branchX, junctionY]);
+  drawPipe(scene, { points, role: "flow", part, from: field, to: field, active });
+  drawPipe(scene, {
+    points: [[branchX, junctionY], [branchX, upperY], [tankX, upperY]],
+    role: "flow", part: "flow-hp-dhw-zone",
+    from: field, to: scene.config.dhw.top || scene.config.dhw.temp,
+    active: (hass) => route(hass) === true,
+  });
+  drawPipe(scene, {
+    points: [[branchX, junctionY], [branchX, lowerY], [tankX, lowerY]],
+    role: "flow", part: "flow-hp-heating-zone",
+    from: field, to: scene.config.buffer.top,
+    active: (hass) => route(hass) === false,
+  });
+  drawDiverterValve(scene, branchX, junctionY, valve, { split: true, route });
+}
+
 /**
  * The temperature pills on a heat pump's pipes. `unit` is where its own flow
  * and return leave the cabinet, `tank` the side the heating circuit draws
@@ -7794,7 +7844,9 @@ function buildNarrowScene(card, config) {
     (config.heatpump.aux_heat || config.heatpump.aux_heat_power ? 42 : 0) +
     Math.max(0, heatPumpReadoutCount(config.heatpump) - 3) * 38 +
     refCircuitHeight(config.heatpump);
-  const tankGap = 64;
+  // Keep the valve clear of the narrow layout's primary temperature and
+  // flow-rate badges, which extend from the heat-pump ports.
+  const tankGap = 64 + (routedCombinedStorage(config) ? 66 : 0);
   const bufX = config.buffer ? G.pad + G.hp.w + tankGap : null;
   const flowRailX = (config.buffer ? bufX + G.buffer.w : G.pad + G.hp.w) + 34;
   const consumerW = flowRailX - 12 - G.pad;
@@ -7962,7 +8014,9 @@ function buildNarrowScene(card, config) {
   // reaches the buffer (#64). Without a valve the pipes follow the heat pump.
   const feedsBuffer = directDhw
     ? (hass) => heatpump.running(hass) && !(scene.flags.heatingPaused && scene.flags.heatingPaused(hass))
-    : heatpump.running;
+    : routedCombinedStorage(config)
+      ? (hass) => heatpump.running(hass) && !["idle", "off"].includes(heatPumpMode(hass, config.heatpump))
+      : heatpump.running;
   // With a cooling buffer the heat pump's water goes to one tank or the
   // other (#74): the storage while it heats, the cooling buffer while it cools.
   const chargesCold = cooling ? coolingCharge(scene, config.cooling_buffer) : null;
@@ -8140,18 +8194,23 @@ function buildNarrowScene(card, config) {
       to: hpReturnField,
       active: feedsBuffer,
     });
-    drawPipe(scene, {
-      points: [
-        [mid, hpFlowY],
-        [mid, bufferFlowY],
-        [tankX, bufferFlowY],
-      ],
-      role: "flow",
-      part: "flow-hp-hot",
-      from: hpFlowField,
-      to: config.buffer.top,
-      active: feedsHeating,
-    });
+    if (routedCombinedStorage(config)) {
+      drawCombinedSupply(scene, { startX: mid, startY: hpFlowY, mid, tankX,
+        upperY: bufferFlowY, lowerY: railFlowY, field: hpFlowField, active: feedsHeating, part: "flow-hp-hot", valveOffset: 64 });
+    } else {
+      drawPipe(scene, {
+        points: [
+          [mid, hpFlowY],
+          [mid, bufferFlowY],
+          [tankX, bufferFlowY],
+        ],
+        role: "flow",
+        part: "flow-hp-hot",
+        from: hpFlowField,
+        to: config.buffer.top,
+        active: feedsHeating,
+      });
+    }
     drawPipe(scene, {
       points: [
         [tankX, bufferReturnY],
@@ -8193,18 +8252,23 @@ function buildNarrowScene(card, config) {
       active: chargesCold,
     });
   } else if (config.buffer) {
-    drawPipe(scene, {
-      points: [
-        [hpRight, hpFlowY],
-        [mid, hpFlowY],
-        [mid, bufferFlowY],
-        [tankX, bufferFlowY],
-      ],
-      role: "flow",
-      from: split.flow ? config.heatpump.intermediate_flow_temp : config.heatpump.flow_temp,
-      to: config.buffer.top,
-      active: feedsBuffer,
-    });
+    if (routedCombinedStorage(config)) {
+      drawCombinedSupply(scene, { startX: hpRight, startY: hpFlowY, mid, tankX,
+        upperY: bufferFlowY, lowerY: railFlowY, field: hpFlowField, active: feedsHeating, part: "flow-hp", valveOffset: 64 });
+    } else {
+      drawPipe(scene, {
+        points: [
+          [hpRight, hpFlowY],
+          [mid, hpFlowY],
+          [mid, bufferFlowY],
+          [tankX, bufferFlowY],
+        ],
+        role: "flow",
+        from: hpFlowField,
+        to: config.buffer.top,
+        active: feedsBuffer,
+      });
+    }
     drawPipe(scene, {
       points: [
         [tankX, bufferReturnY],
@@ -8529,7 +8593,7 @@ function buildScene(card) {
   const srcX = x;
   if (showSources) x += G.pv.w + G.sourceGap;
   const hpX = x;
-  x += G.hp.w + (config.wood_stove ? G.hpGapWithWoodStove : G.hpGap);
+  x += G.hp.w + (config.wood_stove ? G.hpGapWithWoodStove : G.hpGap) + (routedCombinedStorage(config) ? 42 : 0);
   let bufX = null;
   if (config.buffer) {
     bufX = x;
@@ -8726,7 +8790,9 @@ function buildScene(card) {
   // reaches the buffer (#64). Without a valve the pipes follow the heat pump.
   const feedsBuffer = directDhw
     ? (hass) => heatpump.running(hass) && !(scene.flags.heatingPaused && scene.flags.heatingPaused(hass))
-    : heatpump.running;
+    : routedCombinedStorage(config)
+      ? (hass) => heatpump.running(hass) && !["idle", "off"].includes(heatPumpMode(hass, config.heatpump))
+      : heatpump.running;
   // With a cooling buffer the heat pump's water goes to one tank or the
   // other (#74): the storage while it heats, the cooling buffer while it
   // cools. The stubs to the heat pump follow either.
@@ -8907,8 +8973,8 @@ function buildScene(card) {
   const bufferFlowY = config.buffer ? bufY + 56 : hpFlowY;
   const bufferReturnY = config.buffer ? bufY + bufH - 56 : hpReturnY;
   // A combined storage's heating circuits draw from its heating zone, below
-  // the line: the distributor leaves the tank there, while the heat pump
-  // keeps charging into the hot-water zone on top.
+  // the line: the distributor leaves the tank there. With a configured
+  // changeover valve the primary supply also has a port in that zone.
   const zones = combined
     ? combinedZones({ x: tankX, y: bufY, w: tankW, h: bufH }, config.buffer.charge ? 44 : 26)
     : null;
@@ -8956,18 +9022,23 @@ function buildScene(card) {
       to: hpReturnField,
       active: feedsBuffer,
     });
-    drawPipe(scene, {
-      points: [
-        [mid, hpFlowY],
-        [mid, bufferFlowY],
-        [tankX, bufferFlowY],
-      ],
-      role: "flow",
-      part: "flow-hp-hot",
-      from: hpFlowField,
-      to: config.buffer.top,
-      active: feedsHeating,
-    });
+    if (routedCombinedStorage(config)) {
+      drawCombinedSupply(scene, { startX: mid, startY: hpFlowY, mid, tankX,
+        upperY: bufferFlowY, lowerY: railFlowY, field: hpFlowField, active: feedsHeating, part: "flow-hp-hot" });
+    } else {
+      drawPipe(scene, {
+        points: [
+          [mid, hpFlowY],
+          [mid, bufferFlowY],
+          [tankX, bufferFlowY],
+        ],
+        role: "flow",
+        part: "flow-hp-hot",
+        from: hpFlowField,
+        to: config.buffer.top,
+        active: feedsHeating,
+      });
+    }
     drawPipe(scene, {
       points: [
         [tankX, bufferReturnY],
@@ -9009,18 +9080,23 @@ function buildScene(card) {
       active: chargesCold,
     });
   } else if (config.buffer) {
-    drawPipe(scene, {
-      points: [
-        [hpRight, hpFlowY],
-        [mid, hpFlowY],
-        [mid, bufferFlowY],
-        [tankX, bufferFlowY],
-      ],
-      role: "flow",
-      from: split.flow ? config.heatpump.intermediate_flow_temp : config.heatpump.flow_temp,
-      to: config.buffer.top,
-      active: feedsBuffer,
-    });
+    if (routedCombinedStorage(config)) {
+      drawCombinedSupply(scene, { startX: hpRight, startY: hpFlowY, mid, tankX,
+        upperY: bufferFlowY, lowerY: railFlowY, field: hpFlowField, active: feedsHeating, part: "flow-hp" });
+    } else {
+      drawPipe(scene, {
+        points: [
+          [hpRight, hpFlowY],
+          [mid, hpFlowY],
+          [mid, bufferFlowY],
+          [tankX, bufferFlowY],
+        ],
+        role: "flow",
+        from: hpFlowField,
+        to: config.buffer.top,
+        active: feedsBuffer,
+      });
+    }
     drawPipe(scene, {
       points: [
         [tankX, bufferReturnY],

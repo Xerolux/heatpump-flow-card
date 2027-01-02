@@ -104,8 +104,9 @@ dhw:
 Not a layout of its own either, but one switch in any layout that has both a
 buffer tank and hot water: `buffer: { combined: true }` draws one tank whose
 top zone holds the hot water and whose lower zone is the heating buffer — the
-heat pump charges the top, the circuits draw from below the line, and the
-hot-water panel shows a tap on a pipe out of the zone.
+circuits draw from below the line, and the hot-water panel shows a tap on a
+pipe out of the zone. With the actual changeover valve configured in
+`dhw.changeover_valve`, charging follows its upper or lower route (#81).
 
 ```yaml
 layout: dhw-dual
@@ -116,6 +117,7 @@ buffer:
 dhw:
   temp: sensor.dhw_temperature
   top: sensor.dhw_top
+  changeover_valve: sensor.heating_hot_water_valve
 ```
 
 ![a combined storage](https://raw.githubusercontent.com/Xerolux/heatpump-flow-card/main/docs/images/combined-storage.png)

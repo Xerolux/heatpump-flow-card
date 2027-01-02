@@ -59,10 +59,11 @@ dhw:
   temp: sensor.dhw_temperature        # the hot-water zone
   top: sensor.dhw_top
   bottom: sensor.dhw_bottom
+  changeover_valve: sensor.changeover_valve
 ```
 
-The rest of the file is an ordinary `dhw-dual` card with the changeover valve
-of #58 named.
+The rest of the file is an ordinary `dhw-dual` card. The actual changeover
+valve selects the charging branch for the heating or hot-water zone (#81).
 
 ## A hydraulic separator
 
