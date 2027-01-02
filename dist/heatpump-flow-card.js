@@ -7654,8 +7654,8 @@ function routedCombinedStorage(config) {
  * even if the heat pump's port is above both storage ports. The return is
  * unchanged: the card does not invent a second return or a different sensor.
  */
-function drawCombinedSupply(scene, { startX, startY, mid, tankX, upperY, lowerY, field, active, part }) {
-  const branchX = mid + 40;
+function drawCombinedSupply(scene, { startX, startY, mid, tankX, upperY, lowerY, field, active, part, valveOffset = 40 }) {
+  const branchX = mid + valveOffset;
   const feedX = mid + 12;
   const junctionY = clamp(startY, upperY + 20, lowerY - 20);
   const valve = scene.config.dhw.changeover_valve;
@@ -7844,7 +7844,9 @@ function buildNarrowScene(card, config) {
     (config.heatpump.aux_heat || config.heatpump.aux_heat_power ? 42 : 0) +
     Math.max(0, heatPumpReadoutCount(config.heatpump) - 3) * 38 +
     refCircuitHeight(config.heatpump);
-  const tankGap = 64 + (routedCombinedStorage(config) ? 42 : 0);
+  // Keep the valve clear of the narrow layout's primary temperature and
+  // flow-rate badges, which extend from the heat-pump ports.
+  const tankGap = 64 + (routedCombinedStorage(config) ? 66 : 0);
   const bufX = config.buffer ? G.pad + G.hp.w + tankGap : null;
   const flowRailX = (config.buffer ? bufX + G.buffer.w : G.pad + G.hp.w) + 34;
   const consumerW = flowRailX - 12 - G.pad;
@@ -8194,7 +8196,7 @@ function buildNarrowScene(card, config) {
     });
     if (routedCombinedStorage(config)) {
       drawCombinedSupply(scene, { startX: mid, startY: hpFlowY, mid, tankX,
-        upperY: bufferFlowY, lowerY: railFlowY, field: hpFlowField, active: feedsHeating, part: "flow-hp-hot" });
+        upperY: bufferFlowY, lowerY: railFlowY, field: hpFlowField, active: feedsHeating, part: "flow-hp-hot", valveOffset: 64 });
     } else {
       drawPipe(scene, {
         points: [
@@ -8252,7 +8254,7 @@ function buildNarrowScene(card, config) {
   } else if (config.buffer) {
     if (routedCombinedStorage(config)) {
       drawCombinedSupply(scene, { startX: hpRight, startY: hpFlowY, mid, tankX,
-        upperY: bufferFlowY, lowerY: railFlowY, field: hpFlowField, active: feedsHeating, part: "flow-hp" });
+        upperY: bufferFlowY, lowerY: railFlowY, field: hpFlowField, active: feedsHeating, part: "flow-hp", valveOffset: 64 });
     } else {
       drawPipe(scene, {
         points: [
