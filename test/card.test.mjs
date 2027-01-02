@@ -9489,3 +9489,61 @@ test("combined charging uses configured binary polarity and preserves the unconf
   }
   assert.deepEqual(pageErrors, []);
 });
+
+test("iDM Web valve Vorrang selects only the upper DHW zone (#81 field retest)", async () => {
+  const results = await page.evaluate(({ plant, states }) => {
+    const results = [];
+    for (const layout of ["dhw-dual", "narrow", "full"]) for (const style of ["classic", "technical", "soft"]) for (const cold of [false, true]) {
+      const card = document.createElement("heatpump-flow-card");
+      card.setConfig({ ...plant, layout, style, pv: false, solar: false,
+        heatpump: { ...plant.heatpump, status: "sensor.hp_active_mode" },
+        buffer: { ...plant.buffer, combined: true },
+        // Textual positions name the physical route, even with binary inversion configured.
+        dhw: { ...plant.dhw, type: "station", changeover_valve: { entity: "sensor.diverter", invert: true }, pump: "binary_sensor.station", flow_rate: "sensor.station_flow" },
+        cooling_buffer: cold ? { temp: "sensor.cold_buffer_top" } : false,
+      });
+      document.body.appendChild(card);
+      const hass = window.makeHass("de");
+      const state = state => ({ state, attributes: {} });
+      const read = (mode, compressor, valve, pump = "off", flow = "0") => {
+        hass.states = { ...hass.states, ...states,
+          "sensor.hp_active_mode": state(mode), "binary_sensor.compressor": state(compressor),
+          "binary_sensor.hp_cooling": state("off"), "sensor.diverter": state(valve),
+          "binary_sensor.station": state(pump), "sensor.station_flow": state(flow),
+        };
+        card.hass = { ...hass };
+        const root = card.shadowRoot;
+        const active = name => {
+          const part = root.querySelector(`.hpfc-pipe-group[data-part="${name}"]`);
+          return part ? !part.classList.contains("hpfc-stopped") : null;
+        };
+        return [active(cold ? "flow-hp-hot" : "flow-hp"), active("flow-hp-heating-zone"), active("flow-hp-dhw-zone"), active("flow-dhw")];
+      };
+      results.push({ layout, style, cold,
+        heat: read("Heating", "on", "Heizen"),
+        dhw: read("DHW", "on", "Vorrang"),
+        trimmed: read("DHW", "on", " VORRANG "),
+        normal: read("DHW", "on", "Warmwasser"),
+        standby: read("Standby", "off", "Vorrang"),
+        defrost: read("Defrosting", "on", "Vorrang"),
+        unknown: read("DHW", "on", "Vorrangmodus"),
+        unavailable: read("DHW", "on", "unavailable"),
+        stationDraw: read("DHW", "on", "Vorrang", "on", "8"),
+        inactiveDraw: read("Standby", "off", "Vorrang", "on", "8"),
+      });
+      card.remove();
+    }
+    return results;
+  }, { plant: COOLING_PLANT, states: COOLING_STATES });
+  for (const r of results) {
+    const why = `${r.layout}/${r.style}/${r.cold}`;
+    assert.deepEqual(r.heat, [true, true, false, false], why);
+    for (const key of ["dhw", "trimmed", "normal"]) assert.deepEqual(r[key], [true, false, true, false], `${why}/${key}`);
+    assert.deepEqual(r.standby, [false, false, false, false], why);
+    assert.deepEqual(r.defrost.slice(1, 3), [false, false], why);
+    for (const key of ["unknown", "unavailable"]) assert.deepEqual(r[key], [true, false, false, false], `${why}/${key}`);
+    assert.deepEqual(r.stationDraw, [true, false, true, true], why);
+    assert.deepEqual(r.inactiveDraw, [false, false, false, true], why);
+  }
+  assert.deepEqual(pageErrors, []);
+});
